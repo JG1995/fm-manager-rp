@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using FmManagerRp.Adapter.Fm;
@@ -57,6 +58,7 @@ internal sealed class FmUi : IFmUi
     private readonly Type _lengthType;
     private readonly Type _lengthUnitType;
     private readonly Type _styleLengthType;
+    private readonly Type _styleFloatType;
     private readonly Type _styleEnumOpenType;
     private readonly Type _trickleDownType;
     private readonly Type _eventCallbackOpenType;
@@ -75,6 +77,7 @@ internal sealed class FmUi : IFmUi
         _lengthType = Find("UnityEngine.UIElements.Length");
         _lengthUnitType = Find("UnityEngine.UIElements.LengthUnit");
         _styleLengthType = Find("UnityEngine.UIElements.StyleLength");
+        _styleFloatType = Find("UnityEngine.UIElements.StyleFloat");
         _styleEnumOpenType = Find("UnityEngine.UIElements.StyleEnum`1");
         _trickleDownType = Find("UnityEngine.UIElements.TrickleDown");
         _eventCallbackOpenType = Find("UnityEngine.UIElements.EventCallback`1");
@@ -106,52 +109,87 @@ internal sealed class FmUi : IFmUi
                 return null;
             }
 
-            var find = _objectType.GetMethods(Static)
-                .FirstOrDefault(method => (method.Name == "FindObjectsOfType" || method.Name == "FindObjectsByType")
-                    && method.GetParameters().Length >= 1
-                    && method.GetParameters()[0].ParameterType == typeof(Type)
-                    && method.ReturnType.IsArray);
-            Array? documents = null;
-            if (find is not null)
+            var il2cppType = ToIl2CppType(documentType);
+            if (il2cppType is null)
             {
-                var parameters = find.GetParameters();
-                var arguments = new object?[parameters.Length];
-                arguments[0] = documentType;
-                for (var index = 1; index < parameters.Length; index++)
-                {
-                    arguments[index] = parameters[index].ParameterType.IsValueType
-                        ? Activator.CreateInstance(parameters[index].ParameterType)
-                        : null;
-                }
-
-                documents = find.Invoke(null, arguments) as Array;
+                return null;
             }
 
-            if (documents is null || documents.Length == 0)
+            var documents = new List<object>();
+            foreach (var method in _objectType.GetMethods(Static).Where(method =>
+                (method.Name == "FindObjectsOfType" || method.Name == "FindObjectsByType")
+                && method.GetParameters().Length >= 1
+                && (method.GetParameters()[0].ParameterType == typeof(Type)
+                    || method.GetParameters()[0].ParameterType.IsInstanceOfType(il2cppType))))
+            {
+                try
+                {
+                    var parameters = method.GetParameters();
+                    var arguments = new object?[parameters.Length];
+                    arguments[0] = parameters[0].ParameterType == typeof(Type) ? documentType : il2cppType;
+                    for (var index = 1; index < parameters.Length; index++)
+                    {
+                        arguments[index] = parameters[index].ParameterType.IsValueType
+                            ? Activator.CreateInstance(parameters[index].ParameterType)
+                            : null;
+                    }
+
+                    documents.AddRange(FmReflection.Enumerate(method.Invoke(null, arguments)));
+                }
+                catch (Exception)
+                {
+                    // Try the next discovery method.
+                }
+            }
+
+            if (documents.Count == 0)
             {
                 var resources = FmReflection.TryFind("UnityEngine.CoreModule", "UnityEngine.Resources");
                 var findAll = resources?.GetMethods(Static)
                     .FirstOrDefault(method => method.Name == "FindObjectsOfTypeAll"
                         && method.GetParameters().Length == 1
-                        && method.GetParameters()[0].ParameterType == typeof(Type));
-                documents = findAll?.Invoke(null, new object[] { documentType }) as Array;
-            }
-
-            if (documents is null)
-            {
-                return null;
+                        && (method.GetParameters()[0].ParameterType == typeof(Type)
+                            || method.GetParameters()[0].ParameterType.IsInstanceOfType(il2cppType)));
+                if (findAll is not null)
+                {
+                    try
+                    {
+                        var parameters = findAll.GetParameters();
+                        var argument = parameters[0].ParameterType == typeof(Type) ? (object)documentType : il2cppType;
+                        documents.AddRange(FmReflection.Enumerate(findAll.Invoke(null, new object[] { argument })));
+                    }
+                    catch (Exception)
+                    {
+                        // No roots found below.
+                    }
+                }
             }
 
             object? best = null;
             var bestChildren = -1;
-            foreach (var document in documents)
+            foreach (var candidate in documents)
             {
+                if (candidate is null)
+                {
+                    continue;
+                }
+
+                var document = CastToDocument(candidate, documentType);
                 if (document is null)
                 {
                     continue;
                 }
 
-                var root = GetProperty(document, "rootVisualElement");
+                object? root;
+                try
+                {
+                    root = GetProperty(document, "rootVisualElement");
+                }
+                catch (Exception)
+                {
+                    root = null;
+                }
+
                 if (root is null)
                 {
                     continue;
@@ -166,6 +204,51 @@ internal sealed class FmUi : IFmUi
             }
 
             return best;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static object? CastToDocument(object candidate, Type documentType)
+    {
+        if (documentType.IsInstanceOfType(candidate))
+        {
+            return candidate;
+        }
+
+        var tryCast = candidate.GetType().GetMethods(Instance)
+            .FirstOrDefault(method => method.Name == "TryCast"
+                && method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 0);
+        if (tryCast is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return tryCast.MakeGenericMethod(documentType).Invoke(candidate, null);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static object? ToIl2CppType(Type managedType)
+    {
+        var il2CppType = FmReflection.TryFind("Il2CppInterop.Runtime", "Il2CppInterop.Runtime.Il2CppType");
+        var from = il2CppType?.GetMethod("From", Static, null, new[] { typeof(Type) }, null);
+        if (from is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return from.Invoke(null, new object[] { managedType });
         }
         catch (Exception)
         {
@@ -324,10 +407,27 @@ internal sealed class FmUi : IFmUi
             return;
         }
 
-        var unit = Enum.Parse(_lengthUnitType, percent ? "Percent" : "Pixel");
-        var length = Activator.CreateInstance(_lengthType, new[] { (object)value, unit })!;
-        var styleLength = Activator.CreateInstance(_styleLengthType, new[] { length })!;
-        _styleInterfaceType.GetMethod("set_" + property, Instance)?.Invoke(style, new[] { styleLength });
+        var setter = _styleInterfaceType.GetMethod("set_" + property, Instance);
+        if (setter is null)
+        {
+            return;
+        }
+
+        var parameterType = setter.GetParameters()[0].ParameterType;
+        if (parameterType == _styleLengthType)
+        {
+            var unit = Enum.Parse(_lengthUnitType, percent ? "Percent" : "Pixel");
+            var length = Activator.CreateInstance(_lengthType, new[] { (object)value, unit })!;
+            var styleLength = Activator.CreateInstance(_styleLengthType, new[] { length })!;
+            setter.Invoke(style, new[] { styleLength });
+            return;
+        }
+
+        if (parameterType == _styleFloatType)
+        {
+            var styleFloat = Activator.CreateInstance(_styleFloatType, new[] { (object)value })!;
+            setter.Invoke(style, new[] { styleFloat });
+        }
     }
 
     public void StyleEnum(object element, string property, string enumTypeName, string enumValue)

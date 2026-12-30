@@ -47,6 +47,7 @@ internal sealed class FmTypes
     public MethodInfo CloseChannel { get; private set; } = null!;
     public MethodInfo SendEvent { get; private set; } = null!;
     public MethodInfo ProcessReplies { get; private set; } = null!;
+    public MethodInfo SendRequests { get; private set; } = null!;
     public MethodInfo WaitForReplies { get; private set; } = null!;
     public MethodInfo OnChannelDataChanged { get; private set; } = null!;
     public MethodInfo SpanLength { get; private set; } = null!;
@@ -169,6 +170,9 @@ internal sealed class FmTypes
             ProcessReplies = Member(
                 subsystem.GetMethod("ProcessReplies", Instance, null, Type.EmptyTypes, null),
                 "GameInteropSubsystem.ProcessReplies"),
+            SendRequests = Member(
+                subsystem.GetMethod("SendRequests", Instance, null, Type.EmptyTypes, null),
+                "GameInteropSubsystem.SendRequests"),
             WaitForReplies = Member(
                 subsystem.GetMethod("WaitForReplies", new[] { typeof(int) }),
                 "GameInteropSubsystem.WaitForReplies"),

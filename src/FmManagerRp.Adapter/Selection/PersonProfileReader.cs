@@ -50,7 +50,7 @@ public sealed class PersonProfileReader
         if (!TryReadString(uid, layout.PersonNameMember, allowNull: false, out var name, out var error)
             || !TryReadString(uid, layout.PersonSurnameMember, allowNull: false, out var surname, out error)
             || !TryReadString(uid, layout.PersonInitialSurnameMember, allowNull: true, out _, out error)
-            || !TryReadBoolean(uid, layout.PersonHasCommonNameMember, out var hasCommonName, out error)
+            || !TryReadOptionalBoolean(uid, layout.PersonHasCommonNameMember, out var hasCommonName, out error)
             || !TryReadBoolean(uid, layout.PersonHasNicknameMember, out _, out error)
             || !TryReadInteger(uid, layout.PersonGenderMember, out var gender, out error)
             || !TryReadBoolean(uid, layout.GeneratedMember, out var isGenerated, out error)
@@ -98,11 +98,16 @@ public sealed class PersonProfileReader
     private static (string FirstName, string SecondName, string CommonName) ResolveIdentityNames(
         string name,
         string surname,
-        bool hasCommonName)
+        bool? hasCommonName)
     {
         var trimmedName = name.Trim();
         var trimmedSurname = surname.Trim();
-        if (hasCommonName)
+        // The live FM27 descriptor does not always list HasCommonName; when absent, treat a
+        // display name that does not end with the surname as a common-name style identity.
+        var usesCommonName = hasCommonName ?? (trimmedSurname.Length > 0
+            && trimmedName != trimmedSurname
+            && !trimmedName.EndsWith(" " + trimmedSurname, StringComparison.Ordinal));
+        if (usesCommonName)
         {
             return (trimmedName, trimmedSurname, trimmedName);
         }
@@ -116,6 +121,28 @@ public sealed class PersonProfileReader
         }
 
         return (firstName, trimmedSurname, string.Empty);
+    }
+
+    private bool TryReadOptionalBoolean(int uid, string member, out bool? value, out string? error)
+    {
+        var read = _interop.ReadPersonMember(uid, member);
+        if (!read.Succeeded || read.Value is null or InteropNullValue or InteropInvalidValue)
+        {
+            value = null;
+            error = null;
+            return true;
+        }
+
+        if (read.Value is not InteropBooleanValue booleanValue)
+        {
+            value = null;
+            error = $"Person {uid} member '{member}' is not a boolean.";
+            return false;
+        }
+
+        value = booleanValue.Value;
+        error = null;
+        return true;
     }
 
     private bool TryReadString(

@@ -81,7 +81,6 @@ public sealed class SelectionContractCatalog
             "FM.UI.PersonReference." + layout.PersonNameMember,
             "FM.UI.PersonReference." + layout.PersonSurnameMember,
             "FM.UI.PersonReference." + layout.PersonInitialSurnameMember,
-            "FM.UI.PersonReference." + layout.PersonHasCommonNameMember,
             "FM.UI.PersonReference." + layout.PersonHasNicknameMember,
             "FM.UI.PersonReference." + layout.PersonGenderMember,
             "FM.UI.PersonReference." + layout.PersonPlayingHistoryMember,

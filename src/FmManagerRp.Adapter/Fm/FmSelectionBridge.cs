@@ -395,17 +395,18 @@ internal sealed partial class FmSelectionBridge : IDisposable
         }
     }
 
-    private static void CaptureSessionGuid(object reference)
+    private static void CaptureSessionGuid(object[] __args)
     {
         var bridge = Volatile.Read(ref s_active);
-        if (bridge is null || bridge._disposed || reference is null)
+        if (bridge is null || bridge._disposed || __args is null || __args.Length == 0 || __args[0] is null)
         {
             return;
         }
 
         try
         {
-            bridge.ObserveSessionReference(reference);
+            // Harmony binds by parameter name; capture the first OpenChannel argument as the reference.
+            bridge.ObserveSessionReference(__args[0]);
         }
         catch (Exception)
         {

@@ -96,6 +96,7 @@ internal sealed partial class FmSelectionBridge
         {
             try
             {
+                _types.SendRequests.Invoke(subsystem, null);
                 _types.ProcessReplies.Invoke(subsystem, null);
             }
             catch (Exception)

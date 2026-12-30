@@ -398,6 +398,11 @@ public sealed class ManagerCreationUiHost : IDisposable
         if (_root is not null)
         {
             _ui.Add(_root, _actionOverlay);
+            _log.LogInfo($"Use Existing Person action attached to {_root.GetType().Name}.");
+        }
+        else
+        {
+            _log.LogWarning("Manager creation opened but no UI Toolkit root visual element was found.");
         }
     }
 
