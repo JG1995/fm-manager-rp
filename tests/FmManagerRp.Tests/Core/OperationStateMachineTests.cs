@@ -1,5 +1,6 @@
 using System;
 using FmManagerRp.Core.Journal;
+using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
 using FmManagerRp.Core.People;
 using Xunit;
@@ -9,7 +10,7 @@ namespace FmManagerRp.Tests.Core;
 public sealed class OperationStateMachineTests
 {
     private static readonly PersonIdentity Original = new(100, "Alex", "Morgan", "Al");
-    private static readonly PersonIdentity Manager = new(200, "Alex", "Morgan", "Al");
+    private static readonly ManagerPersona ManagerPersona = new("Alex", "Morgan");
 
     private readonly DateTimeOffset _clock = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
     private readonly OperationStateMachine _machine;
@@ -57,7 +58,7 @@ public sealed class OperationStateMachineTests
         var later = _clock.AddMinutes(1);
         var clockMachine = new OperationStateMachine(() => later);
 
-        var transition = clockMachine.VerifyIdentity(started, Original, Manager);
+        var transition = clockMachine.VerifyIdentity(started, Original, 200, ManagerPersona);
 
         Assert.True(transition.Succeeded);
         Assert.Equal(OperationState.IdentityVerified, transition.Record!.State);
@@ -71,9 +72,9 @@ public sealed class OperationStateMachineTests
     public void VerifyIdentity_MismatchedName_MarksFailedWithoutAdvancing()
     {
         var started = _machine.StartIdentityOperation("27.1", 100).Record!;
-        var mismatch = new PersonIdentity(200, "Someone", "Else", "Other");
+        var mismatch = new ManagerPersona("Someone", "Else");
 
-        var transition = _machine.VerifyIdentity(started, Original, mismatch);
+        var transition = _machine.VerifyIdentity(started, Original, 200, mismatch);
 
         Assert.True(transition.Succeeded);
         Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
@@ -88,7 +89,7 @@ public sealed class OperationStateMachineTests
     {
         var started = _machine.StartIdentityOperation("27.1", 100).Record!;
 
-        var transition = _machine.VerifyIdentity(started, Original, Original);
+        var transition = _machine.VerifyIdentity(started, Original, Original.Uid, ManagerPersona);
 
         Assert.True(transition.Succeeded);
         Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
@@ -101,7 +102,7 @@ public sealed class OperationStateMachineTests
     {
         var verified = Verify();
 
-        var transition = _machine.VerifyIdentity(verified, Original, Manager);
+        var transition = _machine.VerifyIdentity(verified, Original, 200, ManagerPersona);
 
         Assert.False(transition.Succeeded);
         Assert.Null(transition.Record);
@@ -113,7 +114,7 @@ public sealed class OperationStateMachineTests
         var started = _machine.StartIdentityOperation("27.1", 100).Record!;
         var otherOriginal = new PersonIdentity(101, "Alex", "Morgan", "Al");
 
-        var transition = _machine.VerifyIdentity(started, otherOriginal, Manager);
+        var transition = _machine.VerifyIdentity(started, otherOriginal, 200, ManagerPersona);
 
         Assert.False(transition.Succeeded);
         Assert.Null(transition.Record);
@@ -148,7 +149,8 @@ public sealed class OperationStateMachineTests
         var failed = _machine.VerifyIdentity(
             pending,
             Original,
-            new PersonIdentity(200, "Someone", "Else", "Other")).Record!;
+            200,
+            new ManagerPersona("Someone", "Else")).Record!;
 
         Assert.False(_machine.BeginHistory(pending).Succeeded);
         Assert.False(_machine.BeginHistory(failed).Succeeded);
@@ -242,5 +244,6 @@ public sealed class OperationStateMachineTests
         _machine.VerifyIdentity(
             _machine.StartIdentityOperation("27.1", 100).Record!,
             Original,
-            Manager).Record!;
+            200,
+            ManagerPersona).Record!;
 }

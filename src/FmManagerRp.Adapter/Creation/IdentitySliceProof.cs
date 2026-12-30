@@ -197,12 +197,8 @@ public sealed class IdentitySliceProof
         }
 
         var snapshot = personaRead.Value!;
-        var readback = new PersonIdentity(
-            managerUidRead.Value,
-            snapshot.FirstName,
-            snapshot.SecondName,
-            string.Empty);
-        var verification = IdentityVerifier.Verify(expectedOriginal.Identity, readback);
+        var readback = new ManagerPersona(snapshot.FirstName, snapshot.SecondName);
+        var verification = IdentityVerifier.VerifyManager(expectedOriginal.Identity, managerUidRead.Value, readback);
         if (!verification.Matches)
         {
             return Failed(verification.Error!, record, managerUidRead.Value, originalUnchanged);
@@ -243,8 +239,8 @@ public sealed class IdentitySliceProof
         }
 
         var snapshot = personaRead.Value!;
-        var readback = new PersonIdentity(managerUid, snapshot.FirstName, snapshot.SecondName, string.Empty);
-        var transition = _stateMachine.VerifyIdentity(pending, original.Identity, readback);
+        var readbackManagerPersona = new ManagerPersona(snapshot.FirstName, snapshot.SecondName);
+        var transition = _stateMachine.VerifyIdentity(pending, original.Identity, managerUid, readbackManagerPersona);
         if (!transition.Succeeded)
         {
             return Failed(transition.Error!, pending, managerUid, originalUnchanged);

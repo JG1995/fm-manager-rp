@@ -1,5 +1,6 @@
 using System;
 using FmManagerRp.Core.Journal;
+using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.People;
 
 namespace FmManagerRp.Core.Operations;
@@ -41,7 +42,8 @@ public sealed class OperationStateMachine
     public OperationTransition VerifyIdentity(
         OperationRecord record,
         PersonIdentity expectedOriginal,
-        PersonIdentity managerReadback)
+        int managerUid,
+        ManagerPersona managerReadback)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(expectedOriginal);
@@ -57,9 +59,9 @@ public sealed class OperationStateMachine
             return OperationTransition.Rejected("The expected original identity does not match the captured original UID.");
         }
 
-        var verification = IdentityVerifier.Verify(expectedOriginal, managerReadback);
-        var distinctManagerUid = managerReadback.Uid > 0 && managerReadback.Uid != record.OriginalUid
-            ? managerReadback.Uid
+        var verification = IdentityVerifier.VerifyManager(expectedOriginal, managerUid, managerReadback);
+        var distinctManagerUid = managerUid > 0 && managerUid != record.OriginalUid
+            ? managerUid
             : (int?)null;
         var next = record with
         {

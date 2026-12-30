@@ -1,3 +1,4 @@
+using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
 using FmManagerRp.Core.People;
 using Xunit;
@@ -9,52 +10,63 @@ public sealed class IdentityVerifierTests
     private static readonly PersonIdentity Original = new(100, "Alex", "Morgan", "Al");
 
     [Fact]
-    public void Verify_MatchingDistinctIdentity_Succeeds()
+    public void VerifyManager_MatchingDistinctManager_Succeeds()
     {
-        var result = IdentityVerifier.Verify(Original, new PersonIdentity(200, "Alex", "Morgan", "Al"));
+        var result = IdentityVerifier.VerifyManager(Original, 200, new ManagerPersona("Alex", "Morgan"));
 
         Assert.True(result.Matches);
         Assert.Null(result.Error);
     }
 
     [Fact]
-    public void Verify_EqualUid_FailsClosed()
+    public void VerifyManager_EqualUid_FailsClosed()
     {
-        var result = IdentityVerifier.Verify(Original, new PersonIdentity(100, "Alex", "Morgan", "Al"));
+        var result = IdentityVerifier.VerifyManager(Original, 100, new ManagerPersona("Alex", "Morgan"));
 
         Assert.False(result.Matches);
         Assert.Contains("UID", result.Error, System.StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("Alexander", "Morgan", "Al")]
-    [InlineData("Alex", "Morgans", "Al")]
-    [InlineData("Alex", "Morgan", "Alexander")]
-    public void Verify_MismatchedNameField_Fails(string firstName, string secondName, string commonName)
+    [InlineData("Alexander", "Morgan")]
+    [InlineData("Alex", "Morgans")]
+    public void VerifyManager_MismatchedNameField_Fails(string firstName, string secondName)
     {
-        var result = IdentityVerifier.Verify(Original, new PersonIdentity(200, firstName, secondName, commonName));
+        var result = IdentityVerifier.VerifyManager(Original, 200, new ManagerPersona(firstName, secondName));
 
         Assert.False(result.Matches);
         Assert.False(string.IsNullOrWhiteSpace(result.Error));
     }
 
     [Fact]
-    public void Verify_UnicodeText_MustMatchExactly()
+    public void VerifyManager_UnicodeText_MustMatchExactly()
     {
         var original = new PersonIdentity(100, "José", "Müller", "若");
-        var matching = IdentityVerifier.Verify(original, new PersonIdentity(200, "José", "Müller", "若"));
-        var composed = IdentityVerifier.Verify(original, new PersonIdentity(200, "Jose\u0301", "Müller", "若"));
+        var matching = IdentityVerifier.VerifyManager(original, 200, new ManagerPersona("José", "Müller"));
+        var composed = IdentityVerifier.VerifyManager(original, 200, new ManagerPersona("Jose\u0301", "Müller"));
 
         Assert.True(matching.Matches);
         Assert.False(composed.Matches);
     }
 
     [Fact]
-    public void Verify_NonPositiveUid_FailsClosed()
+    public void VerifyManager_UncapturedCommonName_DoesNotBlockManagerPersona()
     {
-        var result = IdentityVerifier.Verify(Original, new PersonIdentity(0, "Alex", "Morgan", "Al"));
+        var result = IdentityVerifier.VerifyManager(Original, 200, new ManagerPersona("Alex", "Morgan"));
 
-        Assert.False(result.Matches);
-        Assert.False(string.IsNullOrWhiteSpace(result.Error));
+        Assert.True(result.Matches);
+    }
+
+    [Fact]
+    public void VerifyManager_NonPositiveUid_FailsClosed()
+    {
+        var nonPositiveManager = IdentityVerifier.VerifyManager(Original, 0, new ManagerPersona("Alex", "Morgan"));
+        var nonPositiveOriginal = IdentityVerifier.VerifyManager(
+            new PersonIdentity(0, "Alex", "Morgan", "Al"),
+            200,
+            new ManagerPersona("Alex", "Morgan"));
+
+        Assert.False(nonPositiveManager.Matches);
+        Assert.False(nonPositiveOriginal.Matches);
     }
 }
