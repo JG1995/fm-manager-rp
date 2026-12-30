@@ -414,11 +414,7 @@ public sealed class ExistingPersonIdentityCreation
         var originalRead = _dispatcher.Invoke(() => _profiles.ReadPerson(pending.OriginalUid));
         if (!originalRead.Succeeded || originalRead.Value is null)
         {
-            return PersistFailure(
-                pending,
-                originalRead.Error ?? "The original person is unavailable.",
-                managerUid,
-                false);
+            return Failed(originalRead.Error ?? "The original person is unavailable.", pending, managerUid, false);
         }
 
         var originalUnchanged = IsOriginalUnchanged(pending.OriginalUid);
@@ -436,11 +432,7 @@ public sealed class ExistingPersonIdentityCreation
         var personaRead = _dispatcher.Invoke(_managerCreation.ReadPersona);
         if (!personaRead.Succeeded || personaRead.Value is null)
         {
-            return PersistFailure(
-                pending,
-                personaRead.Error ?? "The manager persona is unavailable.",
-                managerUid,
-                originalUnchanged);
+            return Failed(personaRead.Error ?? "The manager persona is unavailable.", pending, managerUid, originalUnchanged);
         }
 
         var transition = _stateMachine.VerifyIdentity(
