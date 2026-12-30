@@ -1038,6 +1038,44 @@ public sealed class IdentityCreationTests
     }
 
     [Fact]
+    public void Resume_VerifiedJournalFromFreshServiceWithChangedOriginal_ReportsOriginalUnconfirmed()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        Assert.Equal(IdentityCreationStatus.Verified, env.Creation.CompleteCreation().Status);
+        env.Interop.People[1001]["FirstName"] = InteropValue.FromString("Changed");
+
+        var outcome = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.False(outcome.OriginalUnchanged);
+        Assert.DoesNotContain("The original is unchanged.", outcome.Error, StringComparison.Ordinal);
+        Assert.Contains("could not be confirmed unchanged", outcome.Error, StringComparison.Ordinal);
+        Assert.Equal(OperationState.IdentityVerificationFailed, env.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void Resume_PendingJournalFromFreshServiceWithChangedOriginal_ReportsOriginalUnconfirmed()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        Assert.True(env.Interop.CommitManagerCreation().Succeeded);
+        env.Interop.People[1001]["FirstName"] = InteropValue.FromString("Changed");
+
+        var outcome = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.False(outcome.OriginalUnchanged);
+        Assert.DoesNotContain("The original is unchanged.", outcome.Error, StringComparison.Ordinal);
+        Assert.Contains("could not be confirmed unchanged", outcome.Error, StringComparison.Ordinal);
+        Assert.Equal(OperationState.IdentityVerificationFailed, env.Journal.Read().Record!.State);
+    }
+
+    [Fact]
     public void Resume_VerifiedJournalWithUnreadableOriginal_KeepsJournalAndRecovers()
     {
         using var env = new IdentityCreationEnvironment();

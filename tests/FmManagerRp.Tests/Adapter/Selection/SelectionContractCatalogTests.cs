@@ -79,6 +79,26 @@ public sealed class SelectionContractCatalogTests
         Assert.Contains("FM.UI.PersonReference.IsRetired", contract.Compatibility.RequiredInteropMembers);
     }
 
+    [Theory]
+    [InlineData("PlayingHistory")]
+    [InlineData("NonPlayingHistory")]
+    public void Contract_RequiresPersonHistoryMembers(string memberName)
+    {
+        var contract = SelectionContractCatalog.Current;
+        var member = "FM.UI.PersonReference." + memberName;
+
+        Assert.Contains(member, contract.Compatibility.RequiredInteropMembers);
+
+        var resolvedMembers = contract.Compatibility.RequiredInteropMembers
+            .Where(resolved => !string.Equals(resolved, member, StringComparison.Ordinal))
+            .ToArray();
+        var resolution = SelectionContractCatalog.Resolve(contract.GameBuild, resolvedMembers);
+
+        Assert.False(resolution.IsSupported);
+        Assert.Null(resolution.Contract);
+        Assert.Contains(resolution.Reasons, reason => reason.Contains(member, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Contract_UsesCapturedRecordKindsAndReferenceIdentifiers()
     {

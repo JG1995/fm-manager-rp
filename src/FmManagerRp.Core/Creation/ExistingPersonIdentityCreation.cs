@@ -300,10 +300,8 @@ public sealed class ExistingPersonIdentityCreation
             return Failed(originalRead.Error ?? "The original person is unavailable.", record, managerUid, false);
         }
 
-        var originalUnchanged = _capturedOriginal is null
-            || _capturedOriginal.Identity.Uid != record.OriginalUid
-            || PersonRecordComparer.AreEquivalent(_capturedOriginal, originalRead.Value);
-        if (!originalUnchanged)
+        var capturedComparison = CompareCapturedOriginal(record.OriginalUid, originalRead.Value);
+        if (capturedComparison == false)
         {
             return InvalidateIdentity(
                 record,
@@ -311,6 +309,8 @@ public sealed class ExistingPersonIdentityCreation
                 managerUid,
                 false);
         }
+
+        var originalUnchanged = capturedComparison == true;
 
         var createdRead = ReadCreatedManagerUid();
         if (createdRead.Status is CreatedManagerUidReadStatus.Unreadable or CreatedManagerUidReadStatus.Invalid)
@@ -364,7 +364,7 @@ public sealed class ExistingPersonIdentityCreation
             IdentityCreationStatus.Verified,
             record,
             managerUid,
-            originalUnchanged,
+            true,
             null);
     }
 
@@ -422,10 +422,8 @@ public sealed class ExistingPersonIdentityCreation
             return Failed(originalRead.Error ?? "The original person is unavailable.", pending, managerUid, false);
         }
 
-        var originalUnchanged = _capturedOriginal is null
-            || _capturedOriginal.Identity.Uid != pending.OriginalUid
-            || PersonRecordComparer.AreEquivalent(_capturedOriginal, originalRead.Value);
-        if (!originalUnchanged)
+        var capturedComparison = CompareCapturedOriginal(pending.OriginalUid, originalRead.Value);
+        if (capturedComparison == false)
         {
             return PersistFailure(
                 pending,
@@ -434,6 +432,7 @@ public sealed class ExistingPersonIdentityCreation
                 false);
         }
 
+        var originalUnchanged = capturedComparison == true;
         var personaRead = _dispatcher.Invoke(_managerCreation.ReadPersona);
         if (!personaRead.Succeeded || personaRead.Value is null)
         {
@@ -450,6 +449,7 @@ public sealed class ExistingPersonIdentityCreation
             return Failed(transition.Error!, pending, managerUid, originalUnchanged);
         }
 
+        originalUnchanged = originalUnchanged || transition.Record!.State == OperationState.IdentityVerified;
         return PersistOutcome(transition.Record!, managerUid, originalUnchanged);
     }
 
@@ -553,17 +553,17 @@ public sealed class ExistingPersonIdentityCreation
         return record;
     }
 
+    private bool? CompareCapturedOriginal(int originalUid, PersonRecord liveOriginal) =>
+        _capturedOriginal is null
+            ? null
+            : _capturedOriginal.Identity.Uid != originalUid
+                || PersonRecordComparer.AreEquivalent(_capturedOriginal, liveOriginal);
+
     private bool IsOriginalUnchanged(int originalUid)
     {
         var read = _dispatcher.Invoke(() => _profiles.ReadPerson(originalUid));
-        if (!read.Succeeded || read.Value is null)
-        {
-            return false;
-        }
-
-        return _capturedOriginal is null
-            || _capturedOriginal.Identity.Uid != originalUid
-            || PersonRecordComparer.AreEquivalent(_capturedOriginal, read.Value);
+        return read.Succeeded && read.Value is not null
+            && CompareCapturedOriginal(originalUid, read.Value) != false;
     }
 
     private CreatedManagerUidReadResult ReadCreatedManagerUid() =>
