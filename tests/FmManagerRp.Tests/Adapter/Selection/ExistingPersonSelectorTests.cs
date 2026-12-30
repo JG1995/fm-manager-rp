@@ -309,6 +309,16 @@ public sealed class ExistingPersonSelectorTests
                 offMainThreadCalls.Add(name);
             }
         };
+        var offMainThreadViewCalls = new List<string>();
+        var viewCalls = new List<string>();
+        env.View.OnCallback = name =>
+        {
+            viewCalls.Add(name);
+            if (!env.Dispatcher.IsMainThread)
+            {
+                offMainThreadViewCalls.Add(name);
+            }
+        };
         Exception? error = null;
         ExistingPersonSelectorController? controller = null;
         var worker = new Thread(() =>
@@ -342,6 +352,8 @@ public sealed class ExistingPersonSelectorTests
         Assert.Equal(1, env.View.CloseCount);
         Assert.Equal(1002, env.View.Result!.SelectedPerson!.Identity.Uid);
         Assert.Empty(offMainThreadCalls);
+        Assert.NotEmpty(viewCalls);
+        Assert.Empty(offMainThreadViewCalls);
     }
 
     private sealed class SelectorEnvironment : IDisposable
@@ -399,10 +411,17 @@ public sealed class ExistingPersonSelectorTests
 
         public int CloseCount { get; private set; }
 
-        public void Render(SelectorSnapshot snapshot) => Snapshots.Add(snapshot);
+        public Action<string>? OnCallback { get; set; }
+
+        public void Render(SelectorSnapshot snapshot)
+        {
+            OnCallback?.Invoke("Render");
+            Snapshots.Add(snapshot);
+        }
 
         public void Close(ExistingPersonSelectionResult result)
         {
+            OnCallback?.Invoke("Close");
             Result = result;
             CloseCount++;
         }

@@ -1,4 +1,5 @@
 using System;
+using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.People;
 using FmManagerRp.Core.Selection;
 
@@ -15,16 +16,19 @@ public sealed class ExistingPersonSelectorController
 {
     private readonly PersonSelectorSession _session;
     private readonly IExistingPersonSelectorView _view;
+    private readonly IMainThreadDispatcher _dispatcher;
     private readonly Func<PersonPreview, ConfirmationValidation> _confirmValidator;
     private bool _closed;
 
     internal ExistingPersonSelectorController(
         PersonSelectorSession session,
         IExistingPersonSelectorView view,
+        IMainThreadDispatcher dispatcher,
         Func<PersonPreview, ConfirmationValidation> confirmValidator)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _view = view ?? throw new ArgumentNullException(nameof(view));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _confirmValidator = confirmValidator ?? throw new ArgumentNullException(nameof(confirmValidator));
     }
 
@@ -123,12 +127,21 @@ public sealed class ExistingPersonSelectorController
         if (outcome is not null && outcome.Closed)
         {
             _closed = true;
-            _view.Close(outcome.Confirmed && outcome.SelectedPerson is not null
+            var result = outcome.Confirmed && outcome.SelectedPerson is not null
                 ? ExistingPersonSelectionResult.ConfirmedSelection(outcome.SelectedPerson)
-                : ExistingPersonSelectionResult.Cancelled());
+                : ExistingPersonSelectionResult.Cancelled();
+            InvokeOnMainThread(() => _view.Close(result));
             return;
         }
 
-        _view.Render(Snapshot);
+        var snapshot = Snapshot;
+        InvokeOnMainThread(() => _view.Render(snapshot));
     }
+
+    private void InvokeOnMainThread(Action action) =>
+        _dispatcher.Invoke(() =>
+        {
+            action();
+            return true;
+        });
 }

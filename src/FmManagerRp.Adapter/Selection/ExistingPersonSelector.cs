@@ -49,7 +49,7 @@ public sealed class ExistingPersonSelector
             : new PersonSelectorSession(
                 Array.Empty<PersonCandidate>(),
                 catalog.Error ?? "The live person source is unavailable.");
-        var controller = new ExistingPersonSelectorController(session, view, ValidateConfirmation);
+        var controller = new ExistingPersonSelectorController(session, view, _dispatcher, ValidateConfirmation);
         controller.PublishInitial();
         return controller;
     }
