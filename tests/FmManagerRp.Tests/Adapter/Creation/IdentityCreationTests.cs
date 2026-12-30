@@ -165,8 +165,7 @@ public sealed class IdentityCreationTests
         Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
         Assert.False(outcome.Succeeded);
         Assert.False(string.IsNullOrWhiteSpace(outcome.Error));
-        Assert.Contains("original", outcome.Error, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("unchanged", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("original is unchanged", outcome.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("not ready for history transfer", outcome.Error, StringComparison.OrdinalIgnoreCase);
         Assert.True(outcome.OriginalUnchanged);
         Assert.Equal(journalBefore, outcome.Record);
@@ -218,8 +217,7 @@ public sealed class IdentityCreationTests
         Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
         Assert.False(outcome.Succeeded);
         Assert.False(string.IsNullOrWhiteSpace(outcome.Error));
-        Assert.Contains("original", outcome.Error, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("unchanged", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("original is unchanged", outcome.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("not ready for history transfer", outcome.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(CreatedManagerUid, outcome.ManagerUid);
         Assert.True(outcome.OriginalUnchanged);

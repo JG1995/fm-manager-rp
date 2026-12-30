@@ -564,8 +564,8 @@ public sealed class ExistingPersonIdentityCreation
     private static string IdentityFailureCopy(string error, bool originalUnchanged)
     {
         var originalState = originalUnchanged
-            ? "The original person is unchanged."
-            : "The original person could not be confirmed unchanged.";
+            ? "The original is unchanged."
+            : "The original could not be confirmed unchanged.";
         return $"{error} {originalState} The operation is not ready for history transfer.";
     }
 
