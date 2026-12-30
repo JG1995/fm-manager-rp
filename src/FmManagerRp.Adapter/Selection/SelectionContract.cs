@@ -37,7 +37,11 @@ public sealed record SelectionLayout(
     NonPlayingHistoryEntryLayout NonPlayingHistoryLayout,
     string ManagerPersonaUidMember,
     string ManagerFirstNameMember,
-    string ManagerSecondNameMember);
+    string ManagerSecondNameMember,
+    string GeneratedMember,
+    string NewgenMember,
+    string HumanManagedMember,
+    string RetiredMember);
 
 public sealed record SelectionContract(
     int Version,

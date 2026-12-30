@@ -16,7 +16,11 @@
             "Role": "Head of Youth",
             "Club": "Synthetic Athletic"
           }
-        ]
+        ],
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false
       }
     }
   ],

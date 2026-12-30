@@ -1,0 +1,251 @@
+{
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "gameBuild": "27.2.1.2536568",
+  "searchMembers": {
+    "PersonList": [
+      {
+        "recordKind": 1,
+        "uid": 1001
+      },
+      {
+        "recordKind": 1,
+        "uid": 1002
+      },
+      {
+        "recordKind": 1,
+        "uid": 1003
+      },
+      {
+        "recordKind": 1,
+        "uid": 1004
+      },
+      {
+        "recordKind": 1,
+        "uid": 1005
+      },
+      {
+        "recordKind": 1,
+        "uid": 1006
+      },
+      {
+        "recordKind": 1,
+        "uid": 1007
+      },
+      {
+        "recordKind": 1,
+        "uid": 1008
+      },
+      {
+        "recordKind": 1,
+        "uid": 1009
+      },
+      {
+        "recordKind": 1,
+        "uid": 1010
+      },
+      {
+        "recordKind": 1,
+        "uid": 1011
+      }
+    ],
+    "PersonListCount": 11,
+    "PersonFilter": null,
+    "PersonSearchIsShortlist": false
+  },
+  "people": [
+    {
+      "members": {
+        "UID": 1001,
+        "FirstName": "Álex",
+        "SecondName": "Sørensen",
+        "CommonName": "Álex",
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false,
+        "PlayingHistory": [
+          {
+            "Year": 2025,
+            "Club": "Synthetic Athletic",
+            "Division": "Fictional Premier",
+            "Appearances": 21,
+            "Goals": 4
+          },
+          {
+            "Year": 2024,
+            "Club": "FC Fiktiv",
+            "Division": "Fictional First",
+            "Appearances": 14,
+            "Goals": 1
+          }
+        ],
+        "NonPlayingHistory": []
+      }
+    },
+    {
+      "members": {
+        "UID": 1002,
+        "FirstName": "Mia",
+        "SecondName": "O'Neil",
+        "CommonName": "Mia",
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false,
+        "PlayingHistory": [],
+        "NonPlayingHistory": []
+      }
+    },
+    {
+      "members": {
+        "UID": 1003,
+        "FirstName": "若林",
+        "SecondName": "蓮",
+        "CommonName": null,
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false,
+        "PlayingHistory": [],
+        "NonPlayingHistory": [
+          {
+            "Year": 2025,
+            "Role": "Head of Youth",
+            "Club": "Synthetic Athletic"
+          }
+        ]
+      }
+    },
+    {
+      "members": {
+        "UID": 1004,
+        "FirstName": "Genny",
+        "SecondName": "Generated",
+        "CommonName": "Genny",
+        "IsGenerated": true,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false,
+        "PlayingHistory": [],
+        "NonPlayingHistory": []
+      }
+    },
+    {
+      "members": {
+        "UID": 1005,
+        "FirstName": "Neo",
+        "SecondName": "Newgen",
+        "CommonName": "Neo",
+        "IsGenerated": false,
+        "IsNewgen": true,
+        "IsHumanManaged": false,
+        "IsRetired": false,
+        "PlayingHistory": [],
+        "NonPlayingHistory": []
+      }
+    },
+    {
+      "members": {
+        "UID": 1006,
+        "FirstName": "Hugo",
+        "SecondName": "Manager",
+        "CommonName": "Hugo",
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": true,
+        "IsRetired": false,
+        "PlayingHistory": [],
+        "NonPlayingHistory": []
+      }
+    },
+    {
+      "members": {
+        "UID": 1007,
+        "FirstName": "Retired",
+        "SecondName": "Real",
+        "CommonName": "Retired Real",
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": true,
+        "PlayingHistory": [
+          {
+            "Year": 2024,
+            "Club": "Fútbol Ñandú",
+            "Division": "Liga Única",
+            "Appearances": 30,
+            "Goals": 12
+          }
+        ],
+        "NonPlayingHistory": []
+      }
+    },
+    {
+      "members": {
+        "UID": 1008,
+        "FirstName": "Álex",
+        "SecondName": "Sørensen",
+        "CommonName": "Álex",
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false,
+        "PlayingHistory": [],
+        "NonPlayingHistory": [
+          {
+            "Year": 2023,
+            "Role": "Scout",
+            "Club": "Fictional United"
+          }
+        ]
+      }
+    },
+    {
+      "members": {
+        "UID": 1009,
+        "FirstName": "Broken",
+        "CommonName": null,
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false,
+        "PlayingHistory": [],
+        "NonPlayingHistory": []
+      }
+    },
+    {
+      "members": {
+        "UID": 1010,
+        "FirstName": "Unreadable",
+        "SecondName": "History",
+        "CommonName": null,
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false,
+        "NonPlayingHistory": []
+      }
+    },
+    {
+      "members": {
+        "UID": 1011,
+        "FirstName": "Åsa",
+        "SecondName": "Öberg",
+        "CommonName": "Åsa",
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false,
+        "PlayingHistory": [],
+        "NonPlayingHistory": []
+      }
+    }
+  ],
+  "managerPersonaMembers": {
+    "UID": 501,
+    "FirstName": "Placeholder",
+    "SecondName": "Manager"
+  },
+  "finalizeManagerUid": 2005
+}

@@ -60,6 +60,65 @@ public sealed class PersonProfileReaderTests
     }
 
     [Fact]
+    public void Read_RealPersonFixture_ReturnsRealTraits()
+    {
+        var interop = SelectionFixtures.Load("person-active-player.json");
+
+        var result = CreateReader(interop).Read(1001);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(PersonTraits.Real, result.Value!.Traits);
+    }
+
+    [Fact]
+    public void Read_RetiredTrait_IsPreserved()
+    {
+        var interop = SelectionFixtures.Load("person-active-player.json");
+        interop.People[1001]["IsRetired"] = InteropValue.FromBoolean(true);
+
+        var result = CreateReader(interop).Read(1001);
+
+        Assert.True(result.Succeeded);
+        Assert.True(result.Value!.Traits!.IsRetired);
+    }
+
+    [Theory]
+    [InlineData("IsGenerated")]
+    [InlineData("IsNewgen")]
+    [InlineData("IsHumanManaged")]
+    [InlineData("IsRetired")]
+    public void Read_MissingTraitMember_FailsClosed(string member)
+    {
+        var interop = SelectionFixtures.Load("person-active-player.json");
+        interop.People[1001].Remove(member);
+
+        var result = CreateReader(interop).Read(1001);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains(member, result.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("IsGenerated")]
+    [InlineData("IsNewgen")]
+    [InlineData("IsHumanManaged")]
+    [InlineData("IsRetired")]
+    public void Read_NullOrNonBooleanTraitMember_FailsClosed(string member)
+    {
+        var interop = SelectionFixtures.Load("person-active-player.json");
+        interop.People[1001][member] = InteropValue.Null;
+
+        var nullResult = CreateReader(interop).Read(1001);
+        Assert.False(nullResult.Succeeded);
+        Assert.Contains(member, nullResult.Error, StringComparison.Ordinal);
+
+        interop.People[1001][member] = InteropValue.FromInteger(1);
+        var wrongTypeResult = CreateReader(interop).Read(1001);
+        Assert.False(wrongTypeResult.Succeeded);
+        Assert.Contains(member, wrongTypeResult.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Read_MissingPlayingHistoryMember_FailsClosedRatherThanEmpty()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");

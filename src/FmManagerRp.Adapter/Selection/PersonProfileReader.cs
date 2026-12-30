@@ -44,7 +44,11 @@ public sealed class PersonProfileReader
 
         if (!TryReadString(uid, layout.FirstNameMember, allowNull: false, out var firstName, out var error)
             || !TryReadString(uid, layout.SecondNameMember, allowNull: false, out var secondName, out error)
-            || !TryReadString(uid, layout.CommonNameMember, allowNull: true, out var commonName, out error))
+            || !TryReadString(uid, layout.CommonNameMember, allowNull: true, out var commonName, out error)
+            || !TryReadBoolean(uid, layout.GeneratedMember, out var isGenerated, out error)
+            || !TryReadBoolean(uid, layout.NewgenMember, out var isNewgen, out error)
+            || !TryReadBoolean(uid, layout.HumanManagedMember, out var isHumanManaged, out error)
+            || !TryReadBoolean(uid, layout.RetiredMember, out var isRetired, out error))
         {
             return SelectionResults.Failure<PersonRecord>(error!);
         }
@@ -63,7 +67,8 @@ public sealed class PersonProfileReader
 
         var identity = new PersonIdentity(uid, firstName!, secondName!, commonName ?? string.Empty);
         var history = new PersonHistory(playing, nonPlaying);
-        return SelectionResults.Success(new PersonRecord(identity, history));
+        var traits = new PersonTraits(isGenerated, isNewgen, isHumanManaged, isRetired);
+        return SelectionResults.Success(new PersonRecord(identity, history, traits));
     }
 
     private bool TryReadString(
@@ -102,6 +107,35 @@ public sealed class PersonProfileReader
         }
 
         value = stringValue.Value;
+        error = null;
+        return true;
+    }
+
+    private bool TryReadBoolean(int uid, string member, out bool value, out string? error)
+    {
+        var read = _interop.ReadPersonMember(uid, member);
+        if (!read.Succeeded || read.Value is null)
+        {
+            value = false;
+            error = read.Error ?? $"Person {uid} member '{member}' is unavailable.";
+            return false;
+        }
+
+        if (read.Value is InteropNullValue)
+        {
+            value = false;
+            error = $"Person {uid} member '{member}' is missing.";
+            return false;
+        }
+
+        if (read.Value is not InteropBooleanValue booleanValue)
+        {
+            value = false;
+            error = $"Person {uid} member '{member}' is not a boolean.";
+            return false;
+        }
+
+        value = booleanValue.Value;
         error = null;
         return true;
     }

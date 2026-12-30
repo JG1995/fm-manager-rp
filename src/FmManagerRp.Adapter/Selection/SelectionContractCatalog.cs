@@ -58,7 +58,11 @@ public sealed class SelectionContractCatalog
             NonPlayingHistoryLayout: nonPlayingLayout,
             ManagerPersonaUidMember: "UID",
             ManagerFirstNameMember: "FirstName",
-            ManagerSecondNameMember: "SecondName");
+            ManagerSecondNameMember: "SecondName",
+            GeneratedMember: "IsGenerated",
+            NewgenMember: "IsNewgen",
+            HumanManagedMember: "IsHumanManaged",
+            RetiredMember: "IsRetired");
 
         var requiredMembers = new[]
         {
@@ -67,6 +71,10 @@ public sealed class SelectionContractCatalog
             "FM.UI.PersonReference." + layout.FirstNameMember,
             "FM.UI.PersonReference." + layout.SecondNameMember,
             "FM.UI.PersonReference." + layout.CommonNameMember,
+            "FM.UI.PersonReference." + layout.GeneratedMember,
+            "FM.UI.PersonReference." + layout.NewgenMember,
+            "FM.UI.PersonReference." + layout.HumanManagedMember,
+            "FM.UI.PersonReference." + layout.RetiredMember,
             "FM.UI.PersonSearchReference",
             "FM.UI.PersonSearchReference." + layout.SearchResultsMember,
             "FM.UI.PersonSearchReference." + layout.SearchCountMember,

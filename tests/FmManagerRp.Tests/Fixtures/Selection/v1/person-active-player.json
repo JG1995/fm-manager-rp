@@ -25,7 +25,11 @@
             "Goals": 1
           }
         ],
-        "NonPlayingHistory": []
+        "NonPlayingHistory": [],
+        "IsGenerated": false,
+        "IsNewgen": false,
+        "IsHumanManaged": false,
+        "IsRetired": false
       }
     }
   ]

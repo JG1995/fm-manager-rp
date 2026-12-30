@@ -65,6 +65,21 @@ public sealed class SelectionContractCatalogTests
     }
 
     [Fact]
+    public void Contract_IncludesPersonEligibilityMembers()
+    {
+        var contract = SelectionContractCatalog.Current;
+
+        Assert.Equal("IsGenerated", contract.Layout.GeneratedMember);
+        Assert.Equal("IsNewgen", contract.Layout.NewgenMember);
+        Assert.Equal("IsHumanManaged", contract.Layout.HumanManagedMember);
+        Assert.Equal("IsRetired", contract.Layout.RetiredMember);
+        Assert.Contains("FM.UI.PersonReference.IsGenerated", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.PersonReference.IsNewgen", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.PersonReference.IsHumanManaged", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.PersonReference.IsRetired", contract.Compatibility.RequiredInteropMembers);
+    }
+
+    [Fact]
     public void Contract_UsesCapturedRecordKindsAndReferenceIdentifiers()
     {
         var layout = SelectionContractCatalog.Current.Layout;

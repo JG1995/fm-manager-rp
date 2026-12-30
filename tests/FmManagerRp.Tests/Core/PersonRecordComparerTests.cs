@@ -42,6 +42,15 @@ public sealed class PersonRecordComparerTests
         Assert.False(PersonRecordComparer.AreEquivalent(first, first with { History = null }));
     }
 
+    [Fact]
+    public void AreEquivalent_ChangedTraits_ReturnsFalse()
+    {
+        var first = Record("Club A") with { Traits = PersonTraits.Real };
+        var second = first with { Traits = new PersonTraits(false, false, false, true) };
+
+        Assert.False(PersonRecordComparer.AreEquivalent(first, second));
+    }
+
     private static PersonRecord Record(string club) => new(
         Identity,
         new PersonHistory(

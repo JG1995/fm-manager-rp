@@ -21,6 +21,11 @@ public static class PersonRecordComparer
             return false;
         }
 
+        if (first.Traits != second.Traits)
+        {
+            return false;
+        }
+
         if (first.History is null || second.History is null)
         {
             return first.History is null && second.History is null;
