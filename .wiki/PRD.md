@@ -4,7 +4,7 @@
 
 This document translates the vision in [CONCEPT.md](./CONCEPT.md) into testable requirements for **FM Manager RP 0.1.0**. It describes what the native new-career MVP must do and how we will know it is ready to ship.
 
-For detailed requirements and the Build Order, see [Existing-Person Manager](features/existing-person-manager.md). For when work is scheduled, see [TODO.md](./TODO.md).
+For detailed requirements and the Build Orders, see [Existing-Person Selection](features/existing-person-selection.md), [Existing-Person History](features/existing-person-history.md), and [Retire Original Person](features/retire-original-person.md). For when work is scheduled, see [TODO.md](./TODO.md).
 
 ---
 
@@ -96,39 +96,40 @@ The user segments are defined in [CONCEPT.md](./CONCEPT.md). These use cases cov
 
 ## 6. Functional Requirements
 
-Each requirement links to the feature specification that delivers it.
+Each requirement links to the feature specification or specifications that deliver it.
 
 ### 6.1 Existing-person selection
 
 | ID | Requirement | Priority | Use case | Feature spec |
 | --- | --- | --- | --- | --- |
-| FR-001 | The system shall provide an existing-person selection action within new-career manager creation. | Must | UC-01 | [existing-person-manager](features/existing-person-manager.md) |
-| FR-002 | The system shall search people available to the career being created and limit eligible results to real, non-generated people with the required readable data. | Must | UC-01 | [existing-person-manager](features/existing-person-manager.md) |
-| FR-003 | The system shall show the selected person's identity and playing/non-playing history before the selection is applied. | Must | UC-02 | [existing-person-manager](features/existing-person-manager.md) |
-| FR-004 | The system shall leave ordinary manager-creation controls editable after applying a selection. | Must | UC-01 | [existing-person-manager](features/existing-person-manager.md) |
+| FR-001 | The system shall provide an existing-person selection action within new-career manager creation. | Must | UC-01 | [existing-person-selection](features/existing-person-selection.md) |
+| FR-002 | The system shall search people available to the career being created and limit eligible results to real, non-generated people with the required readable data. | Must | UC-01 | [existing-person-selection](features/existing-person-selection.md) |
+| FR-003 | The system shall show the selected person's identity and playing/non-playing history before the selection is applied. | Must | UC-02 | [existing-person-selection](features/existing-person-selection.md) |
+| FR-004 | The system shall leave ordinary manager-creation controls editable after applying a selection. | Must | UC-01 | [existing-person-selection](features/existing-person-selection.md) |
 
 ### 6.2 Manager identity and history
 
 | ID | Requirement | Priority | Use case | Feature spec |
 | --- | --- | --- | --- | --- |
-| FR-010 | The system shall pre-populate supported manager-creation fields with the selected person's identity and relevant career information. | Must | UC-01 | [existing-person-manager](features/existing-person-manager.md) |
-| FR-011 | The system shall create a separate human-manager record with the selected identity and complete playing/non-playing history while leaving attributes and other football-profile decisions to normal manager-creation rules. | Must | UC-01 | [existing-person-manager](features/existing-person-manager.md) |
+| FR-010 | The system shall pre-populate supported manager-creation fields with the selected person's identity and relevant career information. | Must | UC-01 | [existing-person-selection](features/existing-person-selection.md) |
+| FR-011 | The system shall create a separate human-manager record with the selected identity while leaving attributes and other football-profile decisions to normal manager-creation rules. | Must | UC-01 | [existing-person-selection](features/existing-person-selection.md) |
+| FR-012 | The system shall transfer the selected person's complete playing and non-playing history to the new human manager and verify its fidelity before the original can be retired. | Must | UC-01 | [existing-person-history](features/existing-person-history.md) |
 
 ### 6.3 Original-person lifecycle
 
 | ID | Requirement | Priority | Use case | Feature spec |
 | --- | --- | --- | --- | --- |
-| FR-020 | After the new career and human manager exist, the system shall retire the original through FM's native retirement action. | Must | UC-03 | [existing-person-manager](features/existing-person-manager.md) |
-| FR-021 | The system shall not send a second retirement action for an original that is already retired. | Must | UC-03 | [existing-person-manager](features/existing-person-manager.md) |
-| FR-022 | The system shall verify the retirement outcome and shall not report successful completion when the original remains active or the outcome is unknown. | Must | UC-03, UC-04 | [existing-person-manager](features/existing-person-manager.md) |
+| FR-020 | After the new career and human manager exist, the system shall retire the original through FM's native retirement action. | Must | UC-03 | [retire-original-person](features/retire-original-person.md) |
+| FR-021 | The system shall not send a second retirement action for an original that is already retired. | Must | UC-03 | [retire-original-person](features/retire-original-person.md) |
+| FR-022 | The system shall verify the retirement outcome and shall not report successful completion when the original remains active or the outcome is unknown. | Must | UC-03, UC-04 | [retire-original-person](features/retire-original-person.md) |
 
 ### 6.4 Compatibility and persistence
 
 | ID | Requirement | Priority | Use case | Feature spec |
 | --- | --- | --- | --- | --- |
-| FR-030 | The system shall preserve the manager's transferred identity/history and the original's retired state through save, reload, and Continue. | Must | UC-01, UC-03 | [existing-person-manager](features/existing-person-manager.md) |
-| FR-031 | The system shall disable operations and report an explicit error when the game build, required data, or required interop behavior is unsupported. | Must | UC-04 | [existing-person-manager](features/existing-person-manager.md) |
-| FR-032 | The system shall record observed post-retirement media appearances by the original for later immersion work without treating them as a failed MVP creation. | Must | UC-03 | [existing-person-manager](features/existing-person-manager.md) |
+| FR-030 | The system shall preserve the manager's transferred identity/history and the original's retired state through save, reload, and Continue. | Must | UC-01, UC-03 | [selection](features/existing-person-selection.md), [history](features/existing-person-history.md), [retirement](features/retire-original-person.md) |
+| FR-031 | The system shall disable operations and report an explicit error when the game build, required data, or required interop behavior is unsupported. | Must | UC-04 | [selection](features/existing-person-selection.md), [history](features/existing-person-history.md), [retirement](features/retire-original-person.md) |
+| FR-032 | The system shall record observed post-retirement media appearances by the original for later immersion work without treating them as a failed MVP creation. | Must | UC-03 | [retire-original-person](features/retire-original-person.md) |
 
 ---
 
@@ -185,7 +186,7 @@ Each requirement links to the feature specification that delivers it.
 
 ## 10. Open Questions
 
-None. Technical contracts that still need live discovery are covered by the linked feature's Build Order rather than unresolved product decisions.
+None. Technical contracts that still need live discovery are covered by the linked feature Build Orders rather than unresolved product decisions.
 
 ---
 
