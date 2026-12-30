@@ -626,4 +626,123 @@ public sealed class IdentityCreationTests
         Assert.Equal(OperationState.IdentityVerificationFailed, env.Journal.Read().Record!.State);
         Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
     }
+
+    [Fact]
+    public void Resume_VerifiedJournalWithUnreadableManagerUid_KeepsJournalAndRecovers()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        Assert.Equal(IdentityCreationStatus.Verified, env.Creation.CompleteCreation().Status);
+        var verifiedJournal = env.Journal.Read().Record!;
+        env.Interop.CreatedManagerUidReadShouldFail = true;
+        env.Interop.CreatedManagerUidReadFailure = "The manager UID is unreadable.";
+
+        var outcome = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("unreadable", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(CreatedManagerUid, outcome.ManagerUid);
+        Assert.Equal(verifiedJournal, outcome.Record);
+        Assert.Equal(verifiedJournal, env.Journal.Read().Record);
+        Assert.Equal(OperationState.IdentityVerified, env.Journal.Read().Record!.State);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+
+        env.Interop.CreatedManagerUidReadShouldFail = false;
+        var recovered = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Verified, recovered.Status);
+        Assert.Equal(verifiedJournal, recovered.Record);
+        Assert.Equal(verifiedJournal, env.Journal.Read().Record);
+        Assert.Equal(1, env.Interop.CommitCount);
+        Assert.Equal(2, env.Interop.PersonaWriteCount);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+    }
+
+    [Fact]
+    public void Resume_VerifiedJournalWithInvalidManagerUid_KeepsJournalAndRecovers()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        Assert.Equal(IdentityCreationStatus.Verified, env.Creation.CompleteCreation().Status);
+        var verifiedJournal = env.Journal.Read().Record!;
+        env.Interop.SetCreatedManagerUid(0);
+
+        var outcome = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("positive", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(CreatedManagerUid, outcome.ManagerUid);
+        Assert.Equal(verifiedJournal, outcome.Record);
+        Assert.Equal(verifiedJournal, env.Journal.Read().Record);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+
+        env.Interop.SetCreatedManagerUid(CreatedManagerUid);
+        var recovered = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Verified, recovered.Status);
+        Assert.Equal(verifiedJournal, recovered.Record);
+        Assert.Equal(verifiedJournal, env.Journal.Read().Record);
+    }
+
+    [Fact]
+    public void Resume_VerifiedJournalWithUnreadablePersona_KeepsJournalAndRecovers()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        Assert.Equal(IdentityCreationStatus.Verified, env.Creation.CompleteCreation().Status);
+        var verifiedJournal = env.Journal.Read().Record!;
+        var firstName = env.Interop.ManagerPersonaMembers["FirstName"];
+        env.Interop.ManagerPersonaMembers.Remove("FirstName");
+
+        var outcome = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("FirstName", outcome.Error, StringComparison.Ordinal);
+        Assert.Equal(verifiedJournal, outcome.Record);
+        Assert.Equal(verifiedJournal, env.Journal.Read().Record);
+        Assert.Equal(OperationState.IdentityVerified, env.Journal.Read().Record!.State);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+
+        env.Interop.ManagerPersonaMembers["FirstName"] = firstName;
+        var recovered = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Verified, recovered.Status);
+        Assert.Equal(verifiedJournal, recovered.Record);
+        Assert.Equal(verifiedJournal, env.Journal.Read().Record);
+    }
+
+    [Fact]
+    public void Resume_VerifiedJournalWithUnreadableOriginal_KeepsJournalAndRecovers()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        Assert.Equal(IdentityCreationStatus.Verified, env.Creation.CompleteCreation().Status);
+        var verifiedJournal = env.Journal.Read().Record!;
+        var originalMembers = env.Interop.People[1001];
+        env.Interop.People.Remove(1001);
+
+        var outcome = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.False(outcome.OriginalUnchanged);
+        Assert.Equal(verifiedJournal, outcome.Record);
+        Assert.Equal(verifiedJournal, env.Journal.Read().Record);
+        Assert.Equal(OperationState.IdentityVerified, env.Journal.Read().Record!.State);
+
+        env.Interop.People[1001] = originalMembers;
+        var recovered = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Verified, recovered.Status);
+        Assert.True(recovered.OriginalUnchanged);
+        Assert.Equal(verifiedJournal, recovered.Record);
+        Assert.Equal(verifiedJournal, env.Journal.Read().Record);
+    }
 }
