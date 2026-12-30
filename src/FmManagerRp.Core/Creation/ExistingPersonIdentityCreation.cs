@@ -354,11 +354,14 @@ public sealed class ExistingPersonIdentityCreation
 
     private IdentityCreationOutcome ResumeFailed(OperationRecord record)
     {
+        var originalUnchanged = IsOriginalUnchanged(record.OriginalUid);
         return Failed(
-            record.Outcome ?? "Manager identity verification failed.",
+            IdentityFailureCopy(
+                record.Outcome ?? "Manager identity verification failed.",
+                originalUnchanged),
             record,
             record.NewManagerUid,
-            IsOriginalUnchanged(record.OriginalUid));
+            originalUnchanged);
     }
 
     private IdentityCreationOutcome VerifyCreatedManager(OperationRecord pending)
@@ -473,14 +476,18 @@ public sealed class ExistingPersonIdentityCreation
         if (!write.Succeeded)
         {
             return Failed(
-                $"The operation outcome could not be recorded: {write.Error}",
+                IdentityFailureCopy(
+                    $"The operation outcome could not be recorded: {write.Error}",
+                    originalUnchanged),
                 transition.Record,
                 managerUid,
                 originalUnchanged);
         }
 
         return Failed(
-            transition.Record!.Outcome ?? error,
+            IdentityFailureCopy(
+                transition.Record!.Outcome ?? error,
+                originalUnchanged),
             transition.Record,
             managerUid,
             originalUnchanged);
@@ -494,11 +501,13 @@ public sealed class ExistingPersonIdentityCreation
         var write = _journal.Write(record);
         if (!write.Succeeded)
         {
-            return Failed(
-                $"The operation outcome could not be recorded: {write.Error}",
-                record,
-                managerUid,
-                originalUnchanged);
+            var writeError = $"The operation outcome could not be recorded: {write.Error}";
+            if (record.State == OperationState.IdentityVerificationFailed)
+            {
+                writeError = IdentityFailureCopy(writeError, originalUnchanged);
+            }
+
+            return Failed(writeError, record, managerUid, originalUnchanged);
         }
 
         return record.State == OperationState.IdentityVerified
@@ -509,7 +518,9 @@ public sealed class ExistingPersonIdentityCreation
                 originalUnchanged,
                 null)
             : Failed(
-                record.Outcome ?? "Manager identity verification failed.",
+                IdentityFailureCopy(
+                    record.Outcome ?? "Manager identity verification failed.",
+                    originalUnchanged),
                 record,
                 managerUid,
                 originalUnchanged);
@@ -549,6 +560,14 @@ public sealed class ExistingPersonIdentityCreation
 
     private CreatedManagerUidReadResult ReadCreatedManagerUid() =>
         _dispatcher.Invoke(_managerCreation.ReadCreatedManagerUid);
+
+    private static string IdentityFailureCopy(string error, bool originalUnchanged)
+    {
+        var originalState = originalUnchanged
+            ? "The original person is unchanged."
+            : "The original person could not be confirmed unchanged.";
+        return $"{error} {originalState} The operation is not ready for history transfer.";
+    }
 
     private static IdentityCreationOutcome Failed(
         string error,
