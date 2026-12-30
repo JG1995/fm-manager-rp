@@ -361,6 +361,57 @@ public sealed class IdentityCreationTests
     }
 
     [Fact]
+    public void CancelCreation_WithCreatedManagerPresent_VerifiesInsteadOfAbandoning()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        Assert.True(env.Interop.CommitManagerCreation().Succeeded);
+
+        var outcome = env.Creation.CancelCreation();
+
+        Assert.Equal(IdentityCreationStatus.Verified, outcome.Status);
+        Assert.True(outcome.Succeeded);
+        Assert.Equal(CreatedManagerUid, outcome.ManagerUid);
+        Assert.True(outcome.OriginalUnchanged);
+        Assert.Equal(OperationState.IdentityVerified, outcome.Record!.State);
+        Assert.Equal(OperationState.IdentityVerified, env.Journal.Read().Record!.State);
+        Assert.Equal(1, env.Interop.CommitCount);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+    }
+
+    [Fact]
+    public void CancelCreation_WhenLiveManagerUidUnreadable_KeepsPendingJournal()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        var pendingJournal = env.Journal.Read().Record!;
+        env.Interop.CreatedManagerUidReadShouldFail = true;
+        env.Interop.CreatedManagerUidReadFailure = "The manager UID is unreadable.";
+
+        var outcome = env.Creation.CancelCreation();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("unreadable", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(outcome.ManagerUid);
+        Assert.True(outcome.OriginalUnchanged);
+        Assert.Equal(pendingJournal, outcome.Record);
+        Assert.Equal(pendingJournal, env.Journal.Read().Record);
+        Assert.Equal(OperationState.IdentityPending, env.Journal.Read().Record!.State);
+        Assert.Equal(0, env.Interop.CommitCount);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+
+        env.Interop.CreatedManagerUidReadShouldFail = false;
+        var cancelled = env.CreateService().CancelCreation();
+
+        Assert.Equal(IdentityCreationStatus.Cancelled, cancelled.Status);
+        Assert.Equal(JournalReadStatus.Missing, env.Journal.Read().Status);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+    }
+
+    [Fact]
     public void CompleteCreation_WithoutPendingJournal_FailsBeforeCommit()
     {
         using var env = new IdentityCreationEnvironment();

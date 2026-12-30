@@ -172,19 +172,7 @@ public sealed class ExistingPersonIdentityCreation
                 IsOriginalUnchanged(pending.OriginalUid));
         }
 
-        var abandoned = AbandonPending(pending, out var cleanupError);
-        var originalUnchanged = IsOriginalUnchanged(pending.OriginalUid);
-        if (cleanupError is not null)
-        {
-            return Failed(cleanupError, abandoned, null, originalUnchanged);
-        }
-
-        return new IdentityCreationOutcome(
-            IdentityCreationStatus.Cancelled,
-            abandoned,
-            null,
-            originalUnchanged,
-            null);
+        return ResolvePendingCreation(pending, cancelWhenUncreated: true);
     }
 
     public IdentityCreationOutcome Resume()
@@ -224,24 +212,19 @@ public sealed class ExistingPersonIdentityCreation
         };
     }
 
-    private IdentityCreationOutcome ResumePending(OperationRecord pending)
+    private IdentityCreationOutcome ResumePending(OperationRecord pending) =>
+        ResolvePendingCreation(pending, cancelWhenUncreated: false);
+
+    private IdentityCreationOutcome ResolvePendingCreation(
+        OperationRecord pending,
+        bool cancelWhenUncreated)
     {
         var createdRead = ReadCreatedManagerUid();
         if (createdRead.Status == CreatedManagerUidReadStatus.Missing)
         {
-            var abandoned = AbandonPending(pending, out var cleanupError);
-            var originalUnchanged = IsOriginalUnchanged(pending.OriginalUid);
-            if (cleanupError is not null)
-            {
-                return Failed(cleanupError, abandoned, null, originalUnchanged);
-            }
-
-            return new IdentityCreationOutcome(
-                IdentityCreationStatus.Abandoned,
-                abandoned,
-                null,
-                originalUnchanged,
-                null);
+            return AbandonToOutcome(
+                pending,
+                cancelWhenUncreated ? IdentityCreationStatus.Cancelled : IdentityCreationStatus.Abandoned);
         }
 
         if (createdRead.Status != CreatedManagerUidReadStatus.Read || !createdRead.Uid.HasValue)
@@ -264,6 +247,25 @@ public sealed class ExistingPersonIdentityCreation
         }
 
         return VerifyManagerIdentity(pending, managerUid);
+    }
+
+    private IdentityCreationOutcome AbandonToOutcome(
+        OperationRecord pending,
+        IdentityCreationStatus status)
+    {
+        var abandoned = AbandonPending(pending, out var cleanupError);
+        var originalUnchanged = IsOriginalUnchanged(pending.OriginalUid);
+        if (cleanupError is not null)
+        {
+            return Failed(cleanupError, abandoned, null, originalUnchanged);
+        }
+
+        return new IdentityCreationOutcome(
+            status,
+            abandoned,
+            null,
+            originalUnchanged,
+            null);
     }
 
     private IdentityCreationOutcome ResumeVerified(OperationRecord record)
