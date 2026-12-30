@@ -124,6 +124,30 @@ public sealed class IdentityCreationTests
     }
 
     [Fact]
+    public void Resume_PendingJournalWithUnreadableManagerUid_FailsWithoutClearingJournal()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        Assert.True(env.Interop.CommitManagerCreation().Succeeded);
+        var pendingJournal = env.Journal.Read().Record!;
+        env.Interop.CreatedManagerUidReadShouldFail = true;
+        env.Interop.CreatedManagerUidReadFailure = "The manager UID is unreadable.";
+
+        var outcome = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("unreadable", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(pendingJournal, outcome.Record);
+        Assert.Equal(JournalReadStatus.Valid, env.Journal.Read().Status);
+        Assert.Equal(OperationState.IdentityPending, env.Journal.Read().Record!.State);
+        Assert.Equal(1, env.Interop.CommitCount);
+        Assert.Equal(2, env.Interop.PersonaWriteCount);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+    }
+
+    [Fact]
     public void Resume_AfterExitAfterManagerCreation_PreservesFailedIdentityJournal()
     {
         using var env = new IdentityCreationEnvironment();

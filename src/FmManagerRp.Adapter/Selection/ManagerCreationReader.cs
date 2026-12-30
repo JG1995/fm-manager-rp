@@ -52,6 +52,12 @@ public sealed class ManagerCreationReader
         var read = _interop.ReadCreatedManagerUid();
         if (!read.Succeeded)
         {
+            return SelectionResults.Failure<int?>(
+                read.Error ?? "The created manager UID is unreadable.");
+        }
+
+        if (read.Value is InteropNullValue)
+        {
             return SelectionResults.Success<int?>(null);
         }
 

@@ -150,6 +150,10 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
 
     public string PersonaWriteFailure { get; set; } = "Manager persona could not be updated.";
 
+    public bool CreatedManagerUidReadShouldFail { get; set; }
+
+    public string CreatedManagerUidReadFailure { get; set; } = "The created manager UID is unreadable.";
+
     public int CommitCount { get; private set; }
 
     public int PersonaWriteCount { get; private set; }
@@ -191,9 +195,14 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
     public InteropReadResult ReadCreatedManagerUid()
     {
         OnInteropCall?.Invoke("ReadCreatedManagerUid");
+        if (CreatedManagerUidReadShouldFail)
+        {
+            return InteropReadResult.Failure(CreatedManagerUidReadFailure);
+        }
+
         return _hasCreatedManagerUid
             ? InteropReadResult.Success(InteropValue.FromInteger(_createdManagerUid))
-            : InteropReadResult.Failure("The created manager UID is unavailable.");
+            : InteropReadResult.Success(InteropValue.Null);
     }
 
     public InteropActionResult WriteManagerPersonaMember(string member, InteropValue value)

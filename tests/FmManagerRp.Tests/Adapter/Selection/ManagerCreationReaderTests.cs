@@ -63,6 +63,33 @@ public sealed class ManagerCreationReaderTests
     }
 
     [Fact]
+    public void ReadCreatedManagerUidIfPresent_Missing_ReturnsNull()
+    {
+        var interop = SelectionFixtures.Load("manager-creation.json");
+        interop.ClearCreatedManagerUid();
+
+        var result = CreateReader(interop).ReadCreatedManagerUidIfPresent();
+
+        Assert.True(result.Succeeded);
+        Assert.Null(result.Value);
+        Assert.Null(result.Error);
+    }
+
+    [Fact]
+    public void ReadCreatedManagerUidIfPresent_ReadFailure_FailsClosed()
+    {
+        var interop = SelectionFixtures.Load("manager-creation.json");
+        interop.CreatedManagerUidReadShouldFail = true;
+        interop.CreatedManagerUidReadFailure = "Created manager UID unreadable.";
+
+        var result = CreateReader(interop).ReadCreatedManagerUidIfPresent();
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Value);
+        Assert.Equal("Created manager UID unreadable.", result.Error);
+    }
+
+    [Fact]
     public void ReadNewManagerUid_DistinctPositiveUid_Succeeds()
     {
         var interop = SelectionFixtures.Load("manager-creation.json");

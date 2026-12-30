@@ -247,9 +247,9 @@ public sealed class ExistingPersonIdentityCreation
         var createdRead = _dispatcher.Invoke(_creationReader.ReadCreatedManagerUidIfPresent);
         if (!createdRead.Succeeded)
         {
-            return PersistFailure(
+            return Failed(
+                createdRead.Error ?? "The created manager UID is unreadable.",
                 pending,
-                createdRead.Error ?? "The created manager UID is unavailable or invalid.",
                 null,
                 IsOriginalUnchanged(pending.OriginalUid));
         }
