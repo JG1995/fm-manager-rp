@@ -14,41 +14,55 @@ public sealed class ExistingPersonSelector
     public const string EntryActionLabel = "Use Existing Person";
 
     private readonly IMainThreadDispatcher _dispatcher;
+    private readonly SelectionCompatibility _compatibility;
+    private readonly SelectionContract _contract;
     private readonly PersonCatalogReader _catalogReader;
     private readonly PersonProfileReader _profileReader;
 
     public ExistingPersonSelector(
         ISelectionInterop interop,
         SelectionContract contract,
-        IMainThreadDispatcher dispatcher)
+        IMainThreadDispatcher dispatcher,
+        SelectionCompatibility? compatibility = null)
     {
         if (interop is null)
         {
             throw new ArgumentNullException(nameof(interop));
         }
 
-        if (contract is null)
-        {
-            throw new ArgumentNullException(nameof(contract));
-        }
-
+        _contract = contract ?? throw new ArgumentNullException(nameof(contract));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _compatibility = compatibility ?? SelectionCompatibility.CurrentRuntime;
         _catalogReader = new PersonCatalogReader(interop, contract);
         _profileReader = new PersonProfileReader(interop, contract);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1822:Mark members as static",
+        Justification = "The selector binding exposes the label on the instance.")]
     public string ActionLabel => EntryActionLabel;
 
     public ExistingPersonSelectorController Open(IExistingPersonSelectorView view)
     {
         ArgumentNullException.ThrowIfNull(view);
 
-        var catalog = _dispatcher.Invoke(_catalogReader.Read);
-        var session = catalog.Succeeded
-            ? new PersonSelectorSession(catalog.Value!.Candidates)
-            : new PersonSelectorSession(
-                Array.Empty<PersonCandidate>(),
-                catalog.Error ?? "The live person source is unavailable.");
+        var compatibilityError = _compatibility.Check(_contract);
+        PersonSelectorSession session;
+        if (compatibilityError is not null)
+        {
+            session = new PersonSelectorSession(Array.Empty<PersonCandidate>(), compatibilityError);
+        }
+        else
+        {
+            var catalog = _dispatcher.Invoke(_catalogReader.Read);
+            session = catalog.Succeeded
+                ? new PersonSelectorSession(catalog.Value!.Candidates)
+                : new PersonSelectorSession(
+                    Array.Empty<PersonCandidate>(),
+                    catalog.Error ?? "The live person source is unavailable.");
+        }
+
         var controller = new ExistingPersonSelectorController(session, view, _dispatcher, ValidateConfirmation);
         controller.PublishInitial();
         return controller;

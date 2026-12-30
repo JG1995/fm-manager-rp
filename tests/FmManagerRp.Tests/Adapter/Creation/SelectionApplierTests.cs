@@ -60,7 +60,7 @@ public sealed class SelectionApplierTests
     public void Apply_AfterSelectorConfirmation_PrepopulatesManagerCreationAndJournalsSelectedPerson()
     {
         using var env = new IdentityCreationEnvironment();
-        var selector = new ExistingPersonSelector(env.Interop, env.Contract, env.Dispatcher);
+        var selector = new ExistingPersonSelector(env.Interop, env.Contract, env.Dispatcher, env.Compatibility);
         var view = new RecordingView();
         var controller = selector.Open(view);
         controller.SetSearchText("Åsa");

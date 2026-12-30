@@ -31,8 +31,9 @@ internal sealed class IdentityCreationEnvironment : IDisposable
         JournalPath = Path.Combine(_directory, "operation.json");
         Journal = new OperationJournal(JournalPath);
         Compatibility = compatibilityResolver is null
-            ? null
-            : new SelectionCompatibility(compatibilityResolver);
+            ? new SelectionCompatibility(new DelegateSelectionRuntimeProbe(
+                () => SelectionContractResolution.Supported(Contract)))
+            : new SelectionCompatibility(new DelegateSelectionRuntimeProbe(compatibilityResolver));
         Creation = IdentityCreationComposition.Create(
             Interop,
             Contract,
@@ -54,7 +55,7 @@ internal sealed class IdentityCreationEnvironment : IDisposable
 
     public OperationJournal Journal { get; }
 
-    public SelectionCompatibility? Compatibility { get; }
+    public SelectionCompatibility Compatibility { get; }
 
     public ExistingPersonIdentityCreation Creation { get; }
 

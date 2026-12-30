@@ -5,17 +5,15 @@ namespace FmManagerRp.Adapter.Selection;
 
 public sealed class SelectionCompatibility
 {
-    private readonly Func<SelectionContractResolution> _resolver;
+    private readonly ISelectionRuntimeProbe _probe;
 
-    public SelectionCompatibility(Func<SelectionContractResolution> resolver)
+    public SelectionCompatibility(ISelectionRuntimeProbe probe)
     {
-        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        _probe = probe ?? throw new ArgumentNullException(nameof(probe));
     }
 
-    public static SelectionCompatibility CurrentRuntime { get; } = new(() =>
-        SelectionContractCatalog.Resolve(
-            SelectionContractCatalog.Current.GameBuild,
-            SelectionContractCatalog.Current.Compatibility.RequiredInteropMembers));
+    public static SelectionCompatibility CurrentRuntime { get; } =
+        new(UnavailableSelectionRuntimeProbe.Instance);
 
     public string? Check(SelectionContract contract)
     {
@@ -26,7 +24,7 @@ public sealed class SelectionCompatibility
             return $"Unsupported selection contract version {contract.Version}.";
         }
 
-        var resolution = _resolver();
+        var resolution = _probe.Resolve();
         if (resolution.IsSupported
             && resolution.Contract is not null
             && resolution.Contract.Version == contract.Version

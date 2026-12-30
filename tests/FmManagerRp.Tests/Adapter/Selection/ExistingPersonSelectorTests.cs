@@ -356,19 +356,90 @@ public sealed class ExistingPersonSelectorTests
         Assert.Empty(offMainThreadViewCalls);
     }
 
+    [Fact]
+    public void Open_WithoutLiveRuntimeProbe_ReportsIncompatibilityWithoutReadingSource()
+    {
+        using var env = new SelectorEnvironment("search-candidates.json");
+        var selector = new ExistingPersonSelector(env.Interop, env.Contract, env.Dispatcher);
+        var view = new RecordingView();
+        var calls = new List<string>();
+        env.Interop.OnInteropCall = calls.Add;
+
+        selector.Open(view);
+
+        var snapshot = Assert.Single(view.Snapshots);
+        Assert.Equal(SelectorMode.Unavailable, snapshot.Mode);
+        Assert.Empty(snapshot.Results);
+        Assert.Contains("probe", snapshot.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(calls);
+        env.AssertManagerUnchanged();
+    }
+
+    [Fact]
+    public void Open_UnsupportedRuntimeBuild_ShowsIncompatibilityWithoutReadingSource()
+    {
+        var current = SelectionContractCatalog.Current;
+        var probe = new DelegateSelectionRuntimeProbe(() =>
+            SelectionContractCatalog.Resolve("27.9.9.9999999", current.Compatibility.RequiredInteropMembers.ToArray()));
+        using var env = new SelectorEnvironment("search-candidates.json", runtimeProbe: probe);
+        var calls = new List<string>();
+        env.Interop.OnInteropCall = calls.Add;
+
+        var controller = env.Selector.Open(env.View);
+
+        Assert.Equal(SelectorMode.Unavailable, controller.Snapshot.Mode);
+        Assert.Contains("build", controller.Snapshot.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(calls);
+        controller.HandleKey(SelectorInputKey.Escape);
+        Assert.Equal(1, env.View.CloseCount);
+        Assert.False(env.View.Result!.Confirmed);
+        env.AssertManagerUnchanged();
+    }
+
+    [Fact]
+    public void Open_MissingRequiredInteropMemberRuntime_ShowsIncompatibilityWithoutReadingSource()
+    {
+        var current = SelectionContractCatalog.Current;
+        var missing = current.Compatibility.RequiredInteropMembers.First();
+        var members = current.Compatibility.RequiredInteropMembers
+            .Where(member => !string.Equals(member, missing, StringComparison.Ordinal))
+            .ToArray();
+        var probe = new DelegateSelectionRuntimeProbe(() =>
+            SelectionContractCatalog.Resolve(current.GameBuild, members));
+        using var env = new SelectorEnvironment("search-candidates.json", runtimeProbe: probe);
+        var calls = new List<string>();
+        env.Interop.OnInteropCall = calls.Add;
+
+        var controller = env.Selector.Open(env.View);
+
+        Assert.Equal(SelectorMode.Unavailable, controller.Snapshot.Mode);
+        Assert.Contains(missing, controller.Snapshot.Error, StringComparison.Ordinal);
+        Assert.Empty(calls);
+        env.AssertManagerUnchanged();
+    }
+
     private sealed class SelectorEnvironment : IDisposable
     {
         private readonly string _directory;
         private readonly Dictionary<string, InteropValue> _managerPersonaBefore;
 
-        public SelectorEnvironment(string fixture, SelectionContract? contract = null)
+        public SelectorEnvironment(
+            string fixture,
+            SelectionContract? contract = null,
+            ISelectionRuntimeProbe? runtimeProbe = null)
         {
             _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "FmManagerRpTests", Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(_directory);
             Interop = SelectionFixtures.Load(fixture);
             Contract = contract ?? SelectionContractCatalog.Current;
             Dispatcher = new MainThreadDispatcher();
-            Selector = new ExistingPersonSelector(Interop, Contract, Dispatcher);
+            var probe = runtimeProbe ?? new DelegateSelectionRuntimeProbe(
+                () => SelectionContractResolution.Supported(Contract));
+            Selector = new ExistingPersonSelector(
+                Interop,
+                Contract,
+                Dispatcher,
+                new SelectionCompatibility(probe));
             View = new RecordingView();
             _managerPersonaBefore = new Dictionary<string, InteropValue>(Interop.ManagerPersonaMembers, StringComparer.Ordinal);
         }
