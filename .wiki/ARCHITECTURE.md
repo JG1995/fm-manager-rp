@@ -4,7 +4,7 @@
 
 This document describes how **FM Manager RP** is meant to be put together and why. The product requirements live in [PRD.md](./PRD.md). The implementation sequence is divided into [Existing-Person Selection](features/existing-person-selection.md), [Existing-Person History](features/existing-person-history.md), and [Retire Original Person](features/retire-original-person.md).
 
-No implementation exists yet. The first feature Build Order establishes the toolchain and this architecture together.
+The first feature Build Order step establishes the .NET 6 toolchain, the core/adapter split, and the enforcement tests for these rules; the product features remain unbuilt.
 
 ---
 
@@ -92,8 +92,7 @@ FM interop, UI, and native-action calls run on FM's required main thread. CPU-on
 
 ## 3. Where the Code Differs
 
-- **Entire implementation remains unbuilt:** No core, plugin, adapter, journal, or automated tests exist yet. Close this gap through the Build Orders in [existing-person-selection.md](features/existing-person-selection.md), [existing-person-history.md](features/existing-person-history.md), and [retire-original-person.md](features/retire-original-person.md), not by copying ValueScout's application architecture wholesale.
-- **Commands are not recorded yet:** `AGENTS.md` correctly says `None yet.` Replace that entry when step 1 establishes the actual restore, build, test, typecheck, lint, and format commands.
+- **Feature behavior remains unbuilt:** The step-1 scaffold provides the .NET 6 solution, game-independent core models and rules, BepInEx adapter shell, main-thread dispatcher, compatibility gate, live-source resolver, operation state machine, and atomic journal. Eligibility/search, manager creation, history transfer, and retirement are still unbuilt; close these gaps through the Build Orders in [existing-person-selection.md](features/existing-person-selection.md), [existing-person-history.md](features/existing-person-history.md), and [retire-original-person.md](features/retire-original-person.md), not by copying ValueScout's application architecture wholesale.
 - **Native contracts are unverified:** Exact manager-creation, detailed-history, and retirement payloads require live capture. The adapter must not expose guessed contracts as supported behavior.
 - **Detailed non-playing history is not yet implemented:** Existing research identifies playing history more completely than non-playing history. The source adapter and mapping tests must close this gap before FR-011 can be accepted.
 
@@ -104,8 +103,9 @@ FM interop, UI, and native-action calls run on FM's required main thread. CPU-on
 - **Native BepInEx plugin instead of a companion application:** This gives the player the requested in-FM journey and reuses proven local integration patterns. It accepts patch-sensitive reverse engineering and Windows-only live testing. Revisit only if the manager-creation vertical slice proves that native UI or lifecycle integration cannot work.
 - **Separate manager followed by native retirement:** FM creates its normal human-manager record, then the original is retired. This is more likely to preserve manager-specific state than reusing the original and is safer than direct deletion. It can leave immersion-breaking media appearances, which 0.1.0 explicitly accepts and records. Revisit after the core flow works and observed media cases justify a native removed-record or media-suppression feature.
 - **Identity/history without full football-profile copying:** Normal manager-creation rules continue to control attributes and other football-profile decisions. This keeps the MVP focused and avoids a large mapping/validation surface. Revisit only through a new product requirement.
+- **Selection creates only identity and the journal handoff:** Existing-Person Selection pre-populates supported identity/career fields, verifies the distinct manager identity, and leaves the original untouched. It hands an `IdentityVerified` journaled manager to Existing-Person History, which later hands a `HistoryVerified` operation to Retire Original Person. This keeps selection independently testable and prevents premature retirement; revisit only if a later lifecycle feature must merge the boundaries.
 - **Live new-career data over an offline person index:** Native data reflects the actual career setup and avoids stale UID mappings. Read-only parsers can supplement missing fields but cannot independently authorize selection. Revisit if manager-creation person search proves unavailable and a spec accepts a narrower database compatibility contract.
 - **A minimal local operation journal:** The journal makes a crash between creation and retirement visible and recoverable without storing a second career database. It adds a small persistence boundary. Revisit only if FM itself provides a durable equivalent transaction.
 - **Runtime member resolution and fail-closed compatibility:** Reflection-based resolution allows builds without proprietary FM assemblies and reduces patch fragility. It sacrifices compile-time checking for those members, so adapter fixtures and live acceptance are mandatory.
-- **Native FM UI instead of a custom design system:** The selector should feel like manager creation and inherit FM's interaction conventions. `DESIGN.md` remains a template until custom visual design is actually needed.
+- **Native FM UI instead of a custom design system (rule 9):** The selector uses FM's native manager-creation controls so it feels like manager creation and inherits FM's interaction conventions. `DESIGN.md` remains a template until custom visual design is actually needed.
 - **Research reuse without runtime coupling:** ValueScout and the editor work provide proven formats and spike techniques, but this project remains a focused mod rather than another ValueScout client feature. Shared libraries are introduced only when two real implementations need the same stable contract.

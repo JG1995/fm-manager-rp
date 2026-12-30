@@ -1,0 +1,34 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{csproj,props,targets,yml,yaml,json,sln}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+dotnet_sort_system_directives_first = true
+dotnet_separate_import_directive_groups = false
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_expression_bodied_methods = false:suggestion
+csharp_style_expression_bodied_properties = true:suggestion
+csharp_prefer_braces = true:suggestion
+
+# Complexity and maintainability limits: warnings only, set high enough that only outliers trigger them.
+dotnet_diagnostic.CA1502.severity = warning
+dotnet_code_quality.CA1502.cyclomatic_complexity_threshold = 30
+dotnet_diagnostic.CA1505.severity = warning
+dotnet_code_quality.CA1505.maintainability_index_threshold = 20
+
+[tests/**/*.cs]
+# xUnit test names use underscores for readability.
+dotnet_diagnostic.CA1707.severity = none

@@ -44,7 +44,15 @@ Where the stack allows it, enforce each rule with a lint rule or a test, and cha
 ## Commands
 Record the exact commands here as soon as they exist, and correct them when the toolchain changes: install, run, test (the whole suite and a single file), typecheck, and lint.
 
-None yet.
+The solution pins the .NET SDK in `global.json`.
+
+* Install/restore: `dotnet restore`
+* Build/typecheck: `dotnet build --no-restore`
+* Test (whole suite): `dotnet test --no-build --no-restore`
+* Test (single file, by its test class): `dotnet test --no-build --no-restore --filter "FullyQualifiedName~OperationJournalTests"`
+* Lint/format check: `dotnet format --verify-no-changes --no-restore`
+* Format fix: `dotnet format --no-restore`
+* Run: no standalone executable; the adapter builds as a BepInEx 6 IL2CPP plugin and runs inside Windows FM27.
 
 ## Conventions
 * Always follow TDD.

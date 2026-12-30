@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up pinned .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: >-
+            ${{ runner.os }}-nuget-${{
+            hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Determine whether checks are needed
+        id: scope
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          changed="$(git diff --name-only "$base...$head")"
+          run=false
+          code='^(src/|tests/|\.github/workflows/)'
+          if printf '%s\n' "$changed" | grep -Eq "$code"; then
+            run=true
+          fi
+          config='^(global\.json|\.editorconfig|[^/]+\.sln)$'
+          config+='|^Directory\.Build\.(props|targets)$'
+          config+='|^([nN]uget\.config|packages\.lock\.json)$'
+          if printf '%s\n' "$changed" | grep -Eq "$config"; then
+            run=true
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Restore
+        if: steps.scope.outputs.run == 'true'
+        run: dotnet restore
+
+      - name: Build (typecheck)
+        if: steps.scope.outputs.run == 'true'
+        run: dotnet build --no-restore
+
+      - name: Test
+        if: steps.scope.outputs.run == 'true'
+        run: dotnet test --no-build --no-restore
+
+      - name: Lint and format
+        if: steps.scope.outputs.run == 'true'
+        run: dotnet format --verify-no-changes --no-restore

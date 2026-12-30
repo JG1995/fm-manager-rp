@@ -1,0 +1,161 @@
+using System;
+using FmManagerRp.Core.Journal;
+using FmManagerRp.Core.People;
+
+namespace FmManagerRp.Core.Operations;
+
+public sealed class OperationStateMachine
+{
+    private readonly Func<DateTimeOffset> _utcNow;
+
+    public OperationStateMachine(Func<DateTimeOffset>? utcNow = null)
+    {
+        _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
+    }
+
+    public OperationTransition StartIdentityOperation(string gameBuild, int originalUid)
+    {
+        if (string.IsNullOrWhiteSpace(gameBuild))
+        {
+            return OperationTransition.Rejected("A game build is required before starting an operation.");
+        }
+
+        if (originalUid <= 0)
+        {
+            return OperationTransition.Rejected("The original person UID must be a positive identifier.");
+        }
+
+        var now = _utcNow();
+        var record = new OperationRecord(
+            OperationJournal.CurrentVersion,
+            gameBuild,
+            originalUid,
+            null,
+            OperationState.IdentityPending,
+            now,
+            now,
+            null);
+        return OperationTransition.Accepted(record);
+    }
+
+    public OperationTransition VerifyIdentity(
+        OperationRecord record,
+        PersonIdentity expectedOriginal,
+        PersonIdentity managerReadback)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        ArgumentNullException.ThrowIfNull(expectedOriginal);
+        ArgumentNullException.ThrowIfNull(managerReadback);
+
+        if (record.State != OperationState.IdentityPending)
+        {
+            return OperationTransition.Rejected("Identity verification requires a pending identity operation.");
+        }
+
+        if (expectedOriginal.Uid != record.OriginalUid)
+        {
+            return OperationTransition.Rejected("The expected original identity does not match the captured original UID.");
+        }
+
+        var verification = IdentityVerifier.Verify(expectedOriginal, managerReadback);
+        var distinctManagerUid = managerReadback.Uid > 0 && managerReadback.Uid != record.OriginalUid
+            ? managerReadback.Uid
+            : (int?)null;
+        var next = record with
+        {
+            NewManagerUid = distinctManagerUid,
+            State = verification.Matches ? OperationState.IdentityVerified : OperationState.IdentityVerificationFailed,
+            UpdatedAtUtc = _utcNow(),
+            Outcome = verification.Error,
+        };
+        return OperationTransition.Accepted(next);
+    }
+
+    public OperationTransition AbandonUncreated(OperationRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        if (record.State != OperationState.IdentityPending)
+        {
+            return OperationTransition.Rejected("Only an uncreated pending identity operation can be abandoned.");
+        }
+
+        return OperationTransition.Accepted(record with
+        {
+            State = OperationState.Abandoned,
+            UpdatedAtUtc = _utcNow(),
+            Outcome = "Abandoned before manager creation.",
+        });
+    }
+
+    public OperationTransition BeginHistory(OperationRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        if (record.State != OperationState.IdentityVerified || !HasDistinctManagerUid(record))
+        {
+            return OperationTransition.Rejected("History requires a verified identity and a distinct manager UID.");
+        }
+
+        return OperationTransition.Accepted(record with
+        {
+            State = OperationState.HistoryPending,
+            UpdatedAtUtc = _utcNow(),
+            Outcome = null,
+        });
+    }
+
+    public OperationTransition CompleteHistory(OperationRecord record, bool verified, string? error = null)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        if (record.State != OperationState.HistoryPending || !HasDistinctManagerUid(record))
+        {
+            return OperationTransition.Rejected("History completion requires a pending history operation.");
+        }
+
+        if (!verified && string.IsNullOrWhiteSpace(error))
+        {
+            error = "History verification failed.";
+        }
+
+        return OperationTransition.Accepted(record with
+        {
+            State = verified ? OperationState.HistoryVerified : OperationState.HistoryVerificationFailed,
+            UpdatedAtUtc = _utcNow(),
+            Outcome = verified ? null : error,
+        });
+    }
+
+    public OperationTransition BeginRetirement(OperationRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        if (record.State != OperationState.HistoryVerified)
+        {
+            return OperationTransition.Rejected("Retirement requires a history-verified operation.");
+        }
+
+        if (!HasDistinctManagerUid(record))
+        {
+            return OperationTransition.Rejected("Retirement requires a known, distinct new manager UID.");
+        }
+
+        if (string.IsNullOrWhiteSpace(record.GameBuild))
+        {
+            return OperationTransition.Rejected("Retirement requires a captured game build.");
+        }
+
+        return OperationTransition.Accepted(record with
+        {
+            State = OperationState.RetirementPending,
+            UpdatedAtUtc = _utcNow(),
+            Outcome = null,
+        });
+    }
+
+    private static bool HasDistinctManagerUid(OperationRecord record) =>
+        record.NewManagerUid.HasValue
+        && record.NewManagerUid.Value > 0
+        && record.NewManagerUid.Value != record.OriginalUid;
+}

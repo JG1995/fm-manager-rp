@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>FmManagerRp.Core</AssemblyName>
+    <RootNamespace>FmManagerRp.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

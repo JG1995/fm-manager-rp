@@ -1,0 +1,209 @@
+using System;
+using FmManagerRp.Core.Journal;
+using FmManagerRp.Core.Operations;
+using FmManagerRp.Core.People;
+using Xunit;
+
+namespace FmManagerRp.Tests.Core;
+
+public sealed class OperationStateMachineTests
+{
+    private static readonly PersonIdentity Original = new(100, "Alex", "Morgan", "Al");
+    private static readonly PersonIdentity Manager = new(200, "Alex", "Morgan", "Al");
+
+    private readonly DateTimeOffset _clock = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+    private readonly OperationStateMachine _machine;
+
+    public OperationStateMachineTests()
+    {
+        _machine = new OperationStateMachine(() => _clock);
+    }
+
+    [Fact]
+    public void StartIdentityOperation_CreatesPendingJournalRecord()
+    {
+        var transition = _machine.StartIdentityOperation("27.1", 100);
+
+        Assert.True(transition.Succeeded);
+        var record = Assert.IsType<OperationRecord>(transition.Record);
+        Assert.Equal(OperationJournal.CurrentVersion, record.JournalVersion);
+        Assert.Equal("27.1", record.GameBuild);
+        Assert.Equal(100, record.OriginalUid);
+        Assert.Null(record.NewManagerUid);
+        Assert.Equal(OperationState.IdentityPending, record.State);
+        Assert.Equal(_clock, record.CreatedAtUtc);
+        Assert.Equal(_clock, record.UpdatedAtUtc);
+        Assert.Null(record.Outcome);
+    }
+
+    [Theory]
+    [InlineData("", 100)]
+    [InlineData(" ", 100)]
+    [InlineData("27.1", 0)]
+    [InlineData("27.1", -1)]
+    public void StartIdentityOperation_RejectsInvalidCapture(string gameBuild, int originalUid)
+    {
+        var transition = _machine.StartIdentityOperation(gameBuild, originalUid);
+
+        Assert.False(transition.Succeeded);
+        Assert.Null(transition.Record);
+        Assert.False(string.IsNullOrWhiteSpace(transition.Error));
+    }
+
+    [Fact]
+    public void VerifyIdentity_MatchingDistinctManager_BecomesIdentityVerified()
+    {
+        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var later = _clock.AddMinutes(1);
+        var clockMachine = new OperationStateMachine(() => later);
+
+        var transition = clockMachine.VerifyIdentity(started, Original, Manager);
+
+        Assert.True(transition.Succeeded);
+        Assert.Equal(OperationState.IdentityVerified, transition.Record!.State);
+        Assert.Equal(200, transition.Record.NewManagerUid);
+        Assert.Equal(_clock, transition.Record.CreatedAtUtc);
+        Assert.Equal(later, transition.Record.UpdatedAtUtc);
+        Assert.Null(transition.Record.Outcome);
+    }
+
+    [Fact]
+    public void VerifyIdentity_MismatchedName_MarksFailedWithoutAdvancing()
+    {
+        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var mismatch = new PersonIdentity(200, "Someone", "Else", "Other");
+
+        var transition = _machine.VerifyIdentity(started, Original, mismatch);
+
+        Assert.True(transition.Succeeded);
+        Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
+        Assert.Equal(200, transition.Record.NewManagerUid);
+        Assert.False(string.IsNullOrWhiteSpace(transition.Record.Outcome));
+        Assert.False(_machine.BeginHistory(transition.Record).Succeeded);
+        Assert.False(_machine.BeginRetirement(transition.Record).Succeeded);
+    }
+
+    [Fact]
+    public void VerifyIdentity_EqualUid_FailsClosedAndDropsAmbiguousUid()
+    {
+        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+
+        var transition = _machine.VerifyIdentity(started, Original, Original);
+
+        Assert.True(transition.Succeeded);
+        Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
+        Assert.Null(transition.Record.NewManagerUid);
+        Assert.False(string.IsNullOrWhiteSpace(transition.Record.Outcome));
+    }
+
+    [Fact]
+    public void VerifyIdentity_RequiresPendingState()
+    {
+        var verified = Verify();
+
+        var transition = _machine.VerifyIdentity(verified, Original, Manager);
+
+        Assert.False(transition.Succeeded);
+        Assert.Null(transition.Record);
+    }
+
+    [Fact]
+    public void VerifyIdentity_OriginalUidMismatch_RejectsUnmatchedCapture()
+    {
+        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var otherOriginal = new PersonIdentity(101, "Alex", "Morgan", "Al");
+
+        var transition = _machine.VerifyIdentity(started, otherOriginal, Manager);
+
+        Assert.False(transition.Succeeded);
+        Assert.Null(transition.Record);
+    }
+
+    [Fact]
+    public void AbandonUncreated_Pending_BecomesAbandoned()
+    {
+        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+
+        var transition = _machine.AbandonUncreated(started);
+
+        Assert.True(transition.Succeeded);
+        Assert.Equal(OperationState.Abandoned, transition.Record!.State);
+        Assert.Equal(100, transition.Record.OriginalUid);
+    }
+
+    [Fact]
+    public void AbandonUncreated_AfterIdentityVerified_IsRejected()
+    {
+        var verified = Verify();
+
+        var transition = _machine.AbandonUncreated(verified);
+
+        Assert.False(transition.Succeeded);
+    }
+
+    [Fact]
+    public void BeginHistory_RequiresIdentityVerified()
+    {
+        var pending = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var failed = _machine.VerifyIdentity(
+            pending,
+            Original,
+            new PersonIdentity(200, "Someone", "Else", "Other")).Record!;
+
+        Assert.False(_machine.BeginHistory(pending).Succeeded);
+        Assert.False(_machine.BeginHistory(failed).Succeeded);
+        var history = _machine.BeginHistory(Verify());
+        Assert.True(history.Succeeded);
+        Assert.Equal(OperationState.HistoryPending, history.Record!.State);
+    }
+
+    [Fact]
+    public void CompleteHistory_MarksVerifiedOrFailedWithoutAdvancingOnFailure()
+    {
+        var historyPending = _machine.BeginHistory(Verify()).Record!;
+
+        var failed = _machine.CompleteHistory(historyPending, false, "History unreadable.");
+        Assert.Equal(OperationState.HistoryVerificationFailed, failed.Record!.State);
+        Assert.False(_machine.BeginRetirement(failed.Record).Succeeded);
+
+        var verified = _machine.CompleteHistory(historyPending, true);
+        Assert.Equal(OperationState.HistoryVerified, verified.Record!.State);
+        Assert.Null(verified.Record.Outcome);
+    }
+
+    [Fact]
+    public void CompleteHistory_RequiresHistoryPending()
+    {
+        var verifiedIdentity = Verify();
+
+        var transition = _machine.CompleteHistory(verifiedIdentity, true);
+
+        Assert.False(transition.Succeeded);
+    }
+
+    [Fact]
+    public void BeginRetirement_RequiresHistoryVerifiedDistinctManagerUid()
+    {
+        var identityVerified = Verify();
+        Assert.False(_machine.BeginRetirement(identityVerified).Succeeded);
+
+        var historyPending = _machine.BeginHistory(identityVerified).Record!;
+        Assert.False(_machine.BeginRetirement(historyPending).Succeeded);
+
+        var historyVerified = _machine.CompleteHistory(historyPending, true).Record!;
+        var retirement = _machine.BeginRetirement(historyVerified);
+        Assert.True(retirement.Succeeded);
+        Assert.Equal(OperationState.RetirementPending, retirement.Record!.State);
+
+        var missingManagerUid = historyVerified with { NewManagerUid = null };
+        Assert.False(_machine.BeginRetirement(missingManagerUid).Succeeded);
+        var equalManagerUid = historyVerified with { NewManagerUid = historyVerified.OriginalUid };
+        Assert.False(_machine.BeginRetirement(equalManagerUid).Succeeded);
+    }
+
+    private OperationRecord Verify() =>
+        _machine.VerifyIdentity(
+            _machine.StartIdentityOperation("27.1", 100).Record!,
+            Original,
+            Manager).Record!;
+}

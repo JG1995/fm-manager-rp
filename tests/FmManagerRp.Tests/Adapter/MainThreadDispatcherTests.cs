@@ -1,0 +1,194 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using FmManagerRp.Adapter.Threading;
+using Xunit;
+
+namespace FmManagerRp.Tests.Adapter;
+
+public sealed class MainThreadDispatcherTests
+{
+    [Fact]
+    public void Post_FromWorker_ExecutesOnlyWhenPumpedOnMainThread()
+    {
+        var dispatcher = new MainThreadDispatcher();
+        var mainThreadId = Environment.CurrentManagedThreadId;
+        var executedOn = -1;
+        var executed = 0;
+
+        var worker = new Thread(() =>
+        {
+            dispatcher.Post(() =>
+            {
+                executedOn = Environment.CurrentManagedThreadId;
+                executed++;
+            });
+        });
+        worker.Start();
+        worker.Join();
+
+        Assert.Equal(0, executed);
+        Assert.True(dispatcher.IsMainThread);
+        Assert.Equal(1, dispatcher.Pump());
+        Assert.Equal(1, executed);
+        Assert.Equal(mainThreadId, executedOn);
+    }
+
+    [Fact]
+    public void Post_PreservesFifoOrder()
+    {
+        var dispatcher = new MainThreadDispatcher();
+        var order = new List<int>();
+        dispatcher.Post(() => order.Add(1));
+        dispatcher.Post(() => order.Add(2));
+        dispatcher.Post(() => order.Add(3));
+
+        dispatcher.Pump();
+
+        Assert.Equal(new[] { 1, 2, 3 }, order);
+    }
+
+    [Fact]
+    public void Pump_FromWorkerThread_Throws()
+    {
+        var dispatcher = new MainThreadDispatcher();
+        Exception? error = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                dispatcher.Pump();
+            }
+            catch (Exception exception)
+            {
+                error = exception;
+            }
+        });
+        worker.Start();
+        worker.Join();
+
+        Assert.IsType<InvalidOperationException>(error);
+        Assert.True(dispatcher.IsMainThread);
+    }
+
+    [Fact]
+    public void Invoke_FromWorker_MarshalsToMainThreadAndReturnsResult()
+    {
+        var dispatcher = new MainThreadDispatcher();
+        var mainThreadId = Environment.CurrentManagedThreadId;
+        var callbackThreadId = -1;
+        var result = 0;
+        Exception? error = null;
+
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                result = dispatcher.Invoke(() =>
+                {
+                    callbackThreadId = Environment.CurrentManagedThreadId;
+                    return 42;
+                });
+            }
+            catch (Exception exception)
+            {
+                error = exception;
+            }
+        });
+        worker.Start();
+        var pumpUntil = DateTime.UtcNow.AddSeconds(5);
+        while (worker.IsAlive && DateTime.UtcNow < pumpUntil)
+        {
+            dispatcher.Pump();
+            Thread.Sleep(1);
+        }
+
+        worker.Join(TimeSpan.FromSeconds(1));
+
+        Assert.Null(error);
+        Assert.False(worker.IsAlive);
+        Assert.Equal(42, result);
+        Assert.Equal(mainThreadId, callbackThreadId);
+    }
+
+    [Fact]
+    public void Invoke_FromMainThread_ExecutesSynchronously()
+    {
+        var dispatcher = new MainThreadDispatcher();
+        var executed = false;
+
+        var result = dispatcher.Invoke(() =>
+        {
+            executed = true;
+            return 7;
+        });
+
+        Assert.True(executed);
+        Assert.Equal(7, result);
+        Assert.Equal(0, dispatcher.Pump());
+    }
+
+    [Fact]
+    public void Invoke_PropagatesCallbackExceptionAndRemainsUsable()
+    {
+        var dispatcher = new MainThreadDispatcher();
+        Exception? error = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                dispatcher.Invoke<int>(() => throw new InvalidOperationException("boom"));
+            }
+            catch (Exception exception)
+            {
+                error = exception;
+            }
+        });
+        worker.Start();
+        var pumpUntil = DateTime.UtcNow.AddSeconds(5);
+        while (worker.IsAlive && DateTime.UtcNow < pumpUntil)
+        {
+            dispatcher.Pump();
+            Thread.Sleep(1);
+        }
+
+        worker.Join(TimeSpan.FromSeconds(1));
+
+        var invalidOperation = Assert.IsType<InvalidOperationException>(error);
+        Assert.Equal("boom", invalidOperation.Message);
+
+        var executed = false;
+        dispatcher.Post(() => executed = true);
+        Assert.Equal(1, dispatcher.Pump());
+        Assert.True(executed);
+    }
+
+    [Fact]
+    public void Invoke_FromWorker_TimesOutWhenMainThreadNeverPumps()
+    {
+        var dispatcher = new MainThreadDispatcher(TimeSpan.FromMilliseconds(50));
+        Exception? error = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                dispatcher.Invoke(() => 1);
+            }
+            catch (Exception exception)
+            {
+                error = exception;
+            }
+        });
+        worker.Start();
+
+        Assert.True(worker.Join(TimeSpan.FromSeconds(5)));
+        Assert.IsType<TimeoutException>(error);
+    }
+
+    [Fact]
+    public void Post_NullAction_Throws()
+    {
+        var dispatcher = new MainThreadDispatcher();
+        Assert.Throws<ArgumentNullException>(() => dispatcher.Post(null!));
+    }
+}
