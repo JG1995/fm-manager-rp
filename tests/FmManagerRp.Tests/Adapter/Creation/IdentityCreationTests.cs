@@ -416,6 +416,74 @@ public sealed class IdentityCreationTests
     }
 
     [Fact]
+    public void CancelCreation_AfterGameUpdate_FailsClosedBeforeLiveReadsAndPreservesPendingJournal()
+    {
+        var current = SelectionContractCatalog.Current;
+        var build = current.GameBuild;
+        var members = current.Compatibility.RequiredInteropMembers.ToArray();
+        using var env = new IdentityCreationEnvironment(
+            compatibilityResolver: () => SelectionContractCatalog.Resolve(build, members));
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        var pendingJournal = env.Journal.Read().Record!;
+        var personaWritesBefore = env.Interop.PersonaWriteCount;
+        var calls = new List<string>();
+        env.Interop.OnInteropCall = calls.Add;
+        build = "27.9.9.9999999";
+
+        var outcome = env.Creation.CancelCreation();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("build", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(calls);
+        Assert.True(outcome.OriginalUnchanged);
+        Assert.Null(outcome.Record);
+        Assert.Equal(pendingJournal, env.Journal.Read().Record);
+        Assert.Equal(OperationState.IdentityPending, env.Journal.Read().Record!.State);
+        Assert.Equal(0, env.Interop.CommitCount);
+        Assert.Equal(personaWritesBefore, env.Interop.PersonaWriteCount);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+
+        build = current.GameBuild;
+        var cancelled = env.CreateService().CancelCreation();
+
+        Assert.Equal(IdentityCreationStatus.Cancelled, cancelled.Status);
+        Assert.Equal(JournalReadStatus.Missing, env.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void CancelCreation_WithMissingRequiredInteropMember_FailsClosedBeforeLiveReadsAndPreservesPendingJournal()
+    {
+        var current = SelectionContractCatalog.Current;
+        var missing = current.Compatibility.RequiredInteropMembers.First();
+        var members = current.Compatibility.RequiredInteropMembers.ToArray();
+        using var env = new IdentityCreationEnvironment(
+            compatibilityResolver: () => SelectionContractCatalog.Resolve(current.GameBuild, members));
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        var pendingJournal = env.Journal.Read().Record!;
+        var personaWritesBefore = env.Interop.PersonaWriteCount;
+        var calls = new List<string>();
+        env.Interop.OnInteropCall = calls.Add;
+        members = members.Where(member => !string.Equals(member, missing, StringComparison.Ordinal)).ToArray();
+
+        var outcome = env.Creation.CancelCreation();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains(missing, outcome.Error, StringComparison.Ordinal);
+        Assert.Empty(calls);
+        Assert.True(outcome.OriginalUnchanged);
+        Assert.Null(outcome.Record);
+        Assert.Equal(pendingJournal, env.Journal.Read().Record);
+        Assert.Equal(OperationState.IdentityPending, env.Journal.Read().Record!.State);
+        Assert.Equal(0, env.Interop.CommitCount);
+        Assert.Equal(personaWritesBefore, env.Interop.PersonaWriteCount);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+    }
+
+    [Fact]
     public void CompleteCreation_WithoutPendingJournal_FailsBeforeCommit()
     {
         using var env = new IdentityCreationEnvironment();

@@ -152,6 +152,12 @@ public sealed class ExistingPersonIdentityCreation
 
     public IdentityCreationOutcome CancelCreation()
     {
+        var compatibilityError = _compatibility.Check();
+        if (compatibilityError is not null)
+        {
+            return Failed(compatibilityError, null, null, true);
+        }
+
         var journalRead = _journal.Read();
         if (journalRead.Status != JournalReadStatus.Valid || journalRead.Record is null)
         {
@@ -283,19 +289,13 @@ public sealed class ExistingPersonIdentityCreation
         var originalRead = _dispatcher.Invoke(() => _profiles.ReadPerson(record.OriginalUid));
         if (!originalRead.Succeeded || originalRead.Value is null)
         {
-            return Failed(
-                originalRead.Error ?? "The original person is unavailable.",
-                record,
-                managerUid,
-                false);
+            return Failed(originalRead.Error ?? "The original person is unavailable.", record, managerUid, false);
         }
 
         var originalUnchanged = _capturedOriginal is null
             || _capturedOriginal.Identity.Uid != record.OriginalUid
             || PersonRecordComparer.AreEquivalent(_capturedOriginal, originalRead.Value);
-        if (_capturedOriginal is not null
-            && _capturedOriginal.Identity.Uid == record.OriginalUid
-            && !originalUnchanged)
+        if (!originalUnchanged)
         {
             return InvalidateIdentity(
                 record,
@@ -305,14 +305,10 @@ public sealed class ExistingPersonIdentityCreation
         }
 
         var createdRead = ReadCreatedManagerUid();
-        if (createdRead.Status == CreatedManagerUidReadStatus.Unreadable
-            || createdRead.Status == CreatedManagerUidReadStatus.Invalid)
+        if (createdRead.Status is CreatedManagerUidReadStatus.Unreadable or CreatedManagerUidReadStatus.Invalid)
         {
             return Failed(
-                createdRead.Error ?? "The live manager UID is unavailable.",
-                record,
-                managerUid,
-                originalUnchanged);
+                createdRead.Error ?? "The live manager UID is unavailable.", record, managerUid, originalUnchanged);
         }
 
         if (createdRead.Status != CreatedManagerUidReadStatus.Read || !createdRead.Uid.HasValue)
