@@ -70,7 +70,7 @@ public sealed class ExistingPersonSelector
                 eligibility.Reason ?? "The selected person is not eligible.");
         }
 
-        if (!SameIdentityAndHistory(preview.Person, read.Value))
+        if (!PersonRecordComparer.AreSameIdentityAndHistory(preview.Person, read.Value))
         {
             return ConfirmationValidation.Rejected(
                 "The selected person changed in the live new-career source. Review the selection again.");
@@ -78,10 +78,4 @@ public sealed class ExistingPersonSelector
 
         return ConfirmationValidation.Ok(read.Value);
     }
-
-    private static bool SameIdentityAndHistory(PersonRecord expected, PersonRecord actual) =>
-        expected.Identity == actual.Identity
-        && PersonRecordComparer.AreEquivalent(
-            expected with { Traits = null },
-            actual with { Traits = null });
 }

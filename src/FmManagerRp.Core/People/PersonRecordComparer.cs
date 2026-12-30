@@ -4,6 +4,21 @@ namespace FmManagerRp.Core.People;
 
 public static class PersonRecordComparer
 {
+    public static bool AreSameIdentityAndHistory(PersonRecord? first, PersonRecord? second)
+    {
+        if (ReferenceEquals(first, second))
+        {
+            return first is not null;
+        }
+
+        if (first is null || second is null)
+        {
+            return false;
+        }
+
+        return AreEquivalent(first with { Traits = null }, second with { Traits = null });
+    }
+
     public static bool AreEquivalent(PersonRecord? first, PersonRecord? second)
     {
         if (ReferenceEquals(first, second))

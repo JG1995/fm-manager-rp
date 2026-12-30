@@ -51,6 +51,36 @@ public sealed class PersonRecordComparerTests
         Assert.False(PersonRecordComparer.AreEquivalent(first, second));
     }
 
+    [Fact]
+    public void AreSameIdentityAndHistory_ChangedTraitsOnly_ReturnsTrue()
+    {
+        var first = Record("Club A") with { Traits = PersonTraits.Real };
+        var second = first with { Traits = new PersonTraits(false, false, false, true) };
+
+        Assert.True(PersonRecordComparer.AreSameIdentityAndHistory(first, second));
+    }
+
+    [Fact]
+    public void AreSameIdentityAndHistory_ChangedIdentityOrHistory_ReturnsFalse()
+    {
+        var first = Record("Club A");
+        var changedIdentity = first with { Identity = first.Identity with { SecondName = "Changed" } };
+        var changedHistory = Record("Club B");
+
+        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(first, changedIdentity));
+        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(first, changedHistory));
+    }
+
+    [Fact]
+    public void AreSameIdentityAndHistory_NullRecord_ReturnsFalse()
+    {
+        var first = Record("Club A");
+
+        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(first, null));
+        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(null, first));
+        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(null, null));
+    }
+
     private static PersonRecord Record(string club) => new(
         Identity,
         new PersonHistory(
