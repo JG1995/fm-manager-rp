@@ -47,6 +47,12 @@ public sealed class ExistingPersonIdentityCreation
             return SelectionApplyOutcome.Rejected("No existing person was selected.");
         }
 
+        var selected = selection.SelectedPerson;
+        if (selected.Identity is null || selected.Identity.Uid <= 0)
+        {
+            return SelectionApplyOutcome.Rejected("The selected person identity is missing or its UID is not positive.");
+        }
+
         var compatibilityError = _compatibility.Check();
         if (compatibilityError is not null)
         {
@@ -65,7 +71,6 @@ public sealed class ExistingPersonIdentityCreation
                 $"Safe continuation is unavailable: {existingJournal.Error}");
         }
 
-        var selected = selection.SelectedPerson;
         var liveRead = _dispatcher.Invoke(() => _profiles.ReadPerson(selected.Identity.Uid));
         var validation = LiveSelectionRevalidator.Revalidate(
             selected,

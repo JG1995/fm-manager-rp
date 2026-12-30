@@ -176,6 +176,45 @@ public sealed class SelectionApplierTests
     }
 
     [Fact]
+    public void Apply_NullSelectedIdentity_RejectedBeforeLiveReadAndMutation()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var malformed = env.ReadPerson(1001) with { Identity = null! };
+        var calls = new List<string>();
+        env.Interop.OnInteropCall = calls.Add;
+
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(malformed));
+
+        Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("identity", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(calls);
+        env.AssertNoManagerMutation();
+        Assert.Equal(JournalReadStatus.Missing, env.Journal.Read().Status);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Apply_NonPositiveSelectedIdentityUid_RejectedBeforeLiveReadAndMutation(int uid)
+    {
+        using var env = new IdentityCreationEnvironment();
+        var original = env.ReadPerson(1001);
+        var malformed = original with { Identity = original.Identity with { Uid = uid } };
+        var calls = new List<string>();
+        env.Interop.OnInteropCall = calls.Add;
+
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(malformed));
+
+        Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("identity", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(calls);
+        env.AssertNoManagerMutation();
+        Assert.Equal(JournalReadStatus.Missing, env.Journal.Read().Status);
+    }
+
+    [Fact]
     public void Apply_StaleSelection_RejectedBeforeJournalAndMutation()
     {
         using var env = new IdentityCreationEnvironment();
