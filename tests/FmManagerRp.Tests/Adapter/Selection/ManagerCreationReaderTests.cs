@@ -1,5 +1,6 @@
 using System;
 using FmManagerRp.Adapter.Selection;
+using FmManagerRp.Core.Creation;
 using FmManagerRp.Tests.TestSupport;
 using Xunit;
 
@@ -63,92 +64,6 @@ public sealed class ManagerCreationReaderTests
     }
 
     [Fact]
-    public void ReadCreatedManagerUidIfPresent_Missing_ReturnsNull()
-    {
-        var interop = SelectionFixtures.Load("manager-creation.json");
-        interop.ClearCreatedManagerUid();
-
-        var result = CreateReader(interop).ReadCreatedManagerUidIfPresent();
-
-        Assert.True(result.Succeeded);
-        Assert.Null(result.Value);
-        Assert.Null(result.Error);
-    }
-
-    [Fact]
-    public void ReadCreatedManagerUidIfPresent_ReadFailure_FailsClosed()
-    {
-        var interop = SelectionFixtures.Load("manager-creation.json");
-        interop.CreatedManagerUidReadShouldFail = true;
-        interop.CreatedManagerUidReadFailure = "Created manager UID unreadable.";
-
-        var result = CreateReader(interop).ReadCreatedManagerUidIfPresent();
-
-        Assert.False(result.Succeeded);
-        Assert.Null(result.Value);
-        Assert.Equal("Created manager UID unreadable.", result.Error);
-    }
-
-    [Fact]
-    public void ReadNewManagerUid_DistinctPositiveUid_Succeeds()
-    {
-        var interop = SelectionFixtures.Load("manager-creation.json");
-
-        var result = CreateReader(interop).ReadNewManagerUid(1001);
-
-        Assert.True(result.Succeeded);
-        Assert.Equal(2001, result.Value);
-    }
-
-    [Fact]
-    public void ReadNewManagerUid_EqualToOriginal_FailsClosed()
-    {
-        var interop = SelectionFixtures.Load("manager-creation.json");
-
-        var result = CreateReader(interop).ReadNewManagerUid(2001);
-
-        Assert.False(result.Succeeded);
-        Assert.Contains("UID", result.Error, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ReadNewManagerUid_Missing_FailsClosed()
-    {
-        var interop = SelectionFixtures.Load("manager-creation.json");
-        interop.ClearCreatedManagerUid();
-
-        var result = CreateReader(interop).ReadNewManagerUid(1001);
-
-        Assert.False(result.Succeeded);
-        Assert.False(string.IsNullOrWhiteSpace(result.Error));
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-5)]
-    public void ReadNewManagerUid_NonPositive_FailsClosed(int createdUid)
-    {
-        var interop = SelectionFixtures.Load("manager-creation.json");
-        interop.SetCreatedManagerUid(createdUid);
-
-        var result = CreateReader(interop).ReadNewManagerUid(1001);
-
-        Assert.False(result.Succeeded);
-        Assert.Contains("positive", result.Error, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void ReadNewManagerUid_NonPositiveOriginal_FailsClosed()
-    {
-        var interop = SelectionFixtures.Load("manager-creation.json");
-
-        var result = CreateReader(interop).ReadNewManagerUid(0);
-
-        Assert.False(result.Succeeded);
-        Assert.Contains("original", result.Error, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
     public void ReadPersonaAndUid_UnsupportedContractVersion_FailsClosed()
     {
         var interop = SelectionFixtures.Load("manager-creation.json");
@@ -156,7 +71,9 @@ public sealed class ManagerCreationReaderTests
         var reader = new ManagerCreationReader(interop, contract);
 
         Assert.False(reader.ReadPersona().Succeeded);
-        Assert.False(reader.ReadNewManagerUid(1001).Succeeded);
+        var uidRead = reader.ReadCreatedManagerUid();
+        Assert.Equal(CreatedManagerUidReadStatus.Unreadable, uidRead.Status);
+        Assert.Null(uidRead.Uid);
     }
 
     private static ManagerCreationReader CreateReader(SyntheticSelectionInterop interop) =>

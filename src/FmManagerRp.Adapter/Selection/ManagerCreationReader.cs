@@ -75,51 +75,6 @@ public sealed class ManagerCreationReader
         return CreatedManagerUidReadResult.Read((int)uidValue.Value);
     }
 
-    public SelectionReadResult<int?> ReadCreatedManagerUidIfPresent()
-    {
-        var read = ReadCreatedManagerUid();
-        return read.Status switch
-        {
-            CreatedManagerUidReadStatus.Read => SelectionResults.Success<int?>(read.Uid!.Value),
-            CreatedManagerUidReadStatus.Missing => SelectionResults.Success<int?>(null),
-            _ => SelectionResults.Failure<int?>(read.Error ?? "The created manager UID is unreadable."),
-        };
-    }
-
-    public SelectionReadResult<int> ReadNewManagerUid(int originalUid)
-    {
-        if (_contract.Version != SelectionContractCatalog.CurrentVersion)
-        {
-            return SelectionResults.Failure<int>(
-                $"Unsupported selection contract version {_contract.Version}.");
-        }
-
-        if (originalUid <= 0)
-        {
-            return SelectionResults.Failure<int>("The original person UID must be positive.");
-        }
-
-        var createdRead = ReadCreatedManagerUidIfPresent();
-        if (!createdRead.Succeeded)
-        {
-            return SelectionResults.Failure<int>(
-                createdRead.Error ?? "The created manager UID is unavailable or invalid.");
-        }
-
-        if (!createdRead.Value.HasValue)
-        {
-            return SelectionResults.Failure<int>("The created manager UID is unavailable or invalid.");
-        }
-
-        if (createdRead.Value.Value == originalUid)
-        {
-            return SelectionResults.Failure<int>(
-                "The created manager UID equals the original person UID.");
-        }
-
-        return SelectionResults.Success(createdRead.Value.Value);
-    }
-
     private bool TryReadText(string member, out string? value, out string? error)
     {
         var read = _interop.ReadManagerPersonaMember(member);
