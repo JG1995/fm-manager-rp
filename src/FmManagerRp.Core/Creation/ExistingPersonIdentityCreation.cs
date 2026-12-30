@@ -135,6 +135,12 @@ public sealed class ExistingPersonIdentityCreation
                 IsOriginalUnchanged(pending.OriginalUid));
         }
 
+        var createdRead = ReadCreatedManagerUid();
+        if (createdRead.Status != CreatedManagerUidReadStatus.Missing)
+        {
+            return VerifyExistingCreatedManager(pending, createdRead);
+        }
+
         var committed = _dispatcher.Invoke(_managerCreation.CommitCreation);
         if (!committed.Succeeded)
         {
@@ -228,28 +234,25 @@ public sealed class ExistingPersonIdentityCreation
         var createdRead = ReadCreatedManagerUid();
         if (createdRead.Status == CreatedManagerUidReadStatus.Missing)
         {
-            return AbandonToOutcome(
-                pending,
-                cancelWhenUncreated ? IdentityCreationStatus.Cancelled : IdentityCreationStatus.Abandoned);
+            return AbandonToOutcome(pending, cancelWhenUncreated ? IdentityCreationStatus.Cancelled : IdentityCreationStatus.Abandoned);
         }
 
+        return VerifyExistingCreatedManager(pending, createdRead);
+    }
+
+    private IdentityCreationOutcome VerifyExistingCreatedManager(
+        OperationRecord pending,
+        CreatedManagerUidReadResult createdRead)
+    {
         if (createdRead.Status != CreatedManagerUidReadStatus.Read || !createdRead.Uid.HasValue)
         {
-            return Failed(
-                createdRead.Error ?? "The created manager UID is unreadable.",
-                pending,
-                null,
-                IsOriginalUnchanged(pending.OriginalUid));
+            return Failed(createdRead.Error ?? "The created manager UID is unreadable.", pending, null, IsOriginalUnchanged(pending.OriginalUid));
         }
 
         var managerUid = createdRead.Uid.Value;
         if (managerUid == pending.OriginalUid)
         {
-            return PersistFailure(
-                pending,
-                "The created manager UID equals the original person UID.",
-                null,
-                IsOriginalUnchanged(pending.OriginalUid));
+            return PersistFailure(pending, "The created manager UID equals the original person UID.", null, IsOriginalUnchanged(pending.OriginalUid));
         }
 
         return VerifyManagerIdentity(pending, managerUid);
