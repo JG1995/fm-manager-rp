@@ -1,0 +1,21 @@
+# Environment files hold secrets; .env.example documents the variables and stays tracked
+.env
+.env.*
+!.env.example
+
+# Planning notes change on their own schedule, so they stay local; the rest of .wiki/ is tracked
+/.wiki/TODO.md
+/.wiki/BACKLOG.md
+/.wiki/IDEAS.md
+
+# Brand-identity skill work folder (sets, boards, kits); the chosen identity is carried into .wiki/DESIGN.md
+/brand-identity/
+
+# Claude Code project folder (settings, rules, worktrees): kept local, not tracked
+.claude/
+
+# Codex project folder (settings): kept local, not tracked
+.codex/
+
+# Pi project folder (settings): kept local, not tracked
+.pi/
