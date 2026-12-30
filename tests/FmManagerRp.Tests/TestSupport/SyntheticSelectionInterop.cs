@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using FmManagerRp.Adapter.Selection;
+
+namespace FmManagerRp.Tests.TestSupport;
+
+internal static class SelectionFixtures
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public static string DirectoryPath { get; } = Path.Combine(
+        RepositoryLayout.Root,
+        "tests",
+        "FmManagerRp.Tests",
+        "Fixtures",
+        "Selection",
+        "v1");
+
+    public static SyntheticSelectionInterop Load(string fileName)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(DirectoryPath, fileName)));
+        var root = document.RootElement;
+        var schemaVersion = root.GetProperty("schemaVersion").GetInt32();
+        if (schemaVersion != CurrentSchemaVersion)
+        {
+            throw new InvalidOperationException($"Unsupported fixture schema version {schemaVersion}.");
+        }
+
+        var contractVersion = root.GetProperty("contractVersion").GetInt32();
+        if (contractVersion != SelectionContractCatalog.CurrentVersion)
+        {
+            throw new InvalidOperationException($"Unsupported fixture contract version {contractVersion}.");
+        }
+
+        var gameBuild = root.GetProperty("gameBuild").GetString();
+        if (!string.Equals(gameBuild, SelectionContractCatalog.CurrentGameBuild, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Fixture game build '{gameBuild}' does not match the current contract.");
+        }
+
+        var interop = new SyntheticSelectionInterop();
+
+        if (root.TryGetProperty("searchMembers", out var searchMembers))
+        {
+            foreach (var member in searchMembers.EnumerateObject())
+            {
+                interop.SearchMembers[member.Name] = ToValue(member.Value);
+            }
+        }
+
+        if (root.TryGetProperty("people", out var people))
+        {
+            foreach (var person in people.EnumerateArray())
+            {
+                int? uid = null;
+                var members = new Dictionary<string, InteropValue>(StringComparer.Ordinal);
+                foreach (var member in person.GetProperty("members").EnumerateObject())
+                {
+                    if (string.Equals(member.Name, "UID", StringComparison.Ordinal))
+                    {
+                        uid = member.Value.GetInt32();
+                    }
+
+                    members[member.Name] = ToValue(member.Value);
+                }
+
+                if (uid is null)
+                {
+                    throw new InvalidOperationException("A synthetic person fixture requires a UID member.");
+                }
+
+                interop.People[uid.Value] = members;
+            }
+        }
+
+        if (root.TryGetProperty("managerPersonaMembers", out var managerPersonaMembers))
+        {
+            foreach (var member in managerPersonaMembers.EnumerateObject())
+            {
+                interop.ManagerPersonaMembers[member.Name] = ToValue(member.Value);
+            }
+        }
+
+        if (root.TryGetProperty("createdManagerUid", out var createdManagerUid))
+        {
+            interop.SetCreatedManagerUid(createdManagerUid.GetInt32());
+        }
+
+        return interop;
+    }
+
+    private static InteropValue ToValue(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Null:
+                return InteropValue.Null;
+            case JsonValueKind.String:
+                return InteropValue.FromString(element.GetString() ?? string.Empty);
+            case JsonValueKind.Number:
+                return InteropValue.FromInteger(element.GetInt64());
+            case JsonValueKind.True:
+            case JsonValueKind.False:
+                return InteropValue.FromBoolean(element.GetBoolean());
+            case JsonValueKind.Array:
+                return new InteropListValue(element.EnumerateArray().Select(ToValue).ToArray());
+            case JsonValueKind.Object:
+                if (element.TryGetProperty("recordKind", out var recordKind)
+                    && element.TryGetProperty("uid", out var uid))
+                {
+                    return new InteropReferenceValue(recordKind.GetInt32(), uid.GetInt32());
+                }
+
+                return new InteropRecordValue(element.EnumerateObject().ToDictionary(
+                    property => property.Name,
+                    property => ToValue(property.Value),
+                    StringComparer.Ordinal));
+            default:
+                throw new InvalidOperationException($"Unsupported fixture JSON value kind {element.ValueKind}.");
+        }
+    }
+}
+
+internal sealed class SyntheticSelectionInterop : ISelectionInterop
+{
+    private bool _hasCreatedManagerUid;
+    private int _createdManagerUid;
+
+    public Dictionary<string, InteropValue> SearchMembers { get; } = new(StringComparer.Ordinal);
+
+    public Dictionary<int, Dictionary<string, InteropValue>> People { get; } = new();
+
+    public Dictionary<string, InteropValue> ManagerPersonaMembers { get; } = new(StringComparer.Ordinal);
+
+    public void SetCreatedManagerUid(int uid)
+    {
+        _createdManagerUid = uid;
+        _hasCreatedManagerUid = true;
+    }
+
+    public void ClearCreatedManagerUid() => _hasCreatedManagerUid = false;
+
+    public InteropReadResult ReadSearchMember(string member)
+    {
+        return SearchMembers.TryGetValue(member, out var value)
+            ? InteropReadResult.Success(value)
+            : InteropReadResult.Failure($"Search member '{member}' is unavailable.");
+    }
+
+    public InteropReadResult ReadPersonMember(int uid, string member)
+    {
+        return People.TryGetValue(uid, out var members) && members.TryGetValue(member, out var value)
+            ? InteropReadResult.Success(value)
+            : InteropReadResult.Failure($"Person {uid} member '{member}' is unavailable.");
+    }
+
+    public InteropReadResult ReadManagerPersonaMember(string member)
+    {
+        return ManagerPersonaMembers.TryGetValue(member, out var value)
+            ? InteropReadResult.Success(value)
+            : InteropReadResult.Failure($"Manager persona member '{member}' is unavailable.");
+    }
+
+    public InteropReadResult ReadCreatedManagerUid()
+    {
+        return _hasCreatedManagerUid
+            ? InteropReadResult.Success(InteropValue.FromInteger(_createdManagerUid))
+            : InteropReadResult.Failure("The created manager UID is unavailable.");
+    }
+}

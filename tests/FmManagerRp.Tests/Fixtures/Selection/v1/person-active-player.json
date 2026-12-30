@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "gameBuild": "27.2.1.2536568",
+  "people": [
+    {
+      "members": {
+        "UID": 1001,
+        "FirstName": "Álex",
+        "SecondName": "Sørensen",
+        "CommonName": "Álex",
+        "PlayingHistory": [
+          {
+            "Year": 2025,
+            "Club": "Synthetic Athletic",
+            "Division": "Fictional Premier",
+            "Appearances": 21,
+            "Goals": 4
+          },
+          {
+            "Year": 2024,
+            "Club": "FC Fiktiv",
+            "Division": "Fictional First",
+            "Appearances": 14,
+            "Goals": 1
+          }
+        ],
+        "NonPlayingHistory": []
+      }
+    }
+  ]
+}

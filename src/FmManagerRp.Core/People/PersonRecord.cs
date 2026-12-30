@@ -1,3 +1,3 @@
 namespace FmManagerRp.Core.People;
 
-public sealed record PersonRecord(PersonIdentity Identity);
+public sealed record PersonRecord(PersonIdentity Identity, PersonHistory? History = null);

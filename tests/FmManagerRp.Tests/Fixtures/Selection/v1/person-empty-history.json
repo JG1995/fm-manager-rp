@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "gameBuild": "27.2.1.2536568",
+  "people": [
+    {
+      "members": {
+        "UID": 1002,
+        "FirstName": "Mia",
+        "SecondName": "O'Neil",
+        "CommonName": "Mia",
+        "PlayingHistory": [],
+        "NonPlayingHistory": []
+      }
+    }
+  ]
+}
