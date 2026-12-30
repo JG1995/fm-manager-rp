@@ -1,4 +1,5 @@
 using System;
+using FmManagerRp.Core.Creation;
 
 namespace FmManagerRp.Adapter.Selection;
 
@@ -41,37 +42,48 @@ public sealed class ManagerCreationReader
             new ManagerPersonaSnapshot((int)uidValue.Value, firstName!, secondName!));
     }
 
-    public SelectionReadResult<int?> ReadCreatedManagerUidIfPresent()
+    public CreatedManagerUidReadResult ReadCreatedManagerUid()
     {
         if (_contract.Version != SelectionContractCatalog.CurrentVersion)
         {
-            return SelectionResults.Failure<int?>(
+            return CreatedManagerUidReadResult.Unreadable(
                 $"Unsupported selection contract version {_contract.Version}.");
         }
 
         var read = _interop.ReadCreatedManagerUid();
         if (!read.Succeeded)
         {
-            return SelectionResults.Failure<int?>(
+            return CreatedManagerUidReadResult.Unreadable(
                 read.Error ?? "The created manager UID is unreadable.");
         }
 
         if (read.Value is InteropNullValue)
         {
-            return SelectionResults.Success<int?>(null);
+            return CreatedManagerUidReadResult.Missing();
         }
 
         if (read.Value is not InteropIntegerValue uidValue)
         {
-            return SelectionResults.Failure<int?>("The created manager UID is unavailable or invalid.");
+            return CreatedManagerUidReadResult.Invalid("The created manager UID is unavailable or invalid.");
         }
 
         if (uidValue.Value <= 0 || uidValue.Value > int.MaxValue)
         {
-            return SelectionResults.Failure<int?>("The created manager UID must be a positive identifier.");
+            return CreatedManagerUidReadResult.Invalid("The created manager UID must be a positive identifier.");
         }
 
-        return SelectionResults.Success<int?>((int)uidValue.Value);
+        return CreatedManagerUidReadResult.Read((int)uidValue.Value);
+    }
+
+    public SelectionReadResult<int?> ReadCreatedManagerUidIfPresent()
+    {
+        var read = ReadCreatedManagerUid();
+        return read.Status switch
+        {
+            CreatedManagerUidReadStatus.Read => SelectionResults.Success<int?>(read.Uid!.Value),
+            CreatedManagerUidReadStatus.Missing => SelectionResults.Success<int?>(null),
+            _ => SelectionResults.Failure<int?>(read.Error ?? "The created manager UID is unreadable."),
+        };
     }
 
     public SelectionReadResult<int> ReadNewManagerUid(int originalUid)

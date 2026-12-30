@@ -1,6 +1,6 @@
 using FmManagerRp.Core.People;
 
-namespace FmManagerRp.Adapter.Selection;
+namespace FmManagerRp.Core.Selection;
 
 public sealed record ExistingPersonSelectionResult(bool Confirmed, PersonRecord? SelectedPerson)
 {

@@ -1,7 +1,7 @@
 using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
 
-namespace FmManagerRp.Adapter.Creation;
+namespace FmManagerRp.Core.Creation;
 
 public enum SelectionApplyStatus
 {

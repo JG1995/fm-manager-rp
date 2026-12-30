@@ -1,13 +1,11 @@
 using System;
-using FmManagerRp.Adapter.Selection;
-using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Journal;
 using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
 using FmManagerRp.Core.People;
 using FmManagerRp.Core.Selection;
 
-namespace FmManagerRp.Adapter.Creation;
+namespace FmManagerRp.Core.Creation;
 
 /// <summary>
 /// Applies a confirmed existing-person selection to manager creation, then completes,
@@ -16,34 +14,28 @@ namespace FmManagerRp.Adapter.Creation;
 /// </summary>
 public sealed class ExistingPersonIdentityCreation
 {
-    private readonly ISelectionInterop _interop;
-    private readonly SelectionContract _contract;
+    private readonly IPersonProfilePort _profiles;
+    private readonly IManagerCreationPort _managerCreation;
+    private readonly IMainThreadDispatchPort _dispatcher;
     private readonly OperationJournal _journal;
-    private readonly IMainThreadDispatcher _dispatcher;
     private readonly OperationStateMachine _stateMachine;
-    private readonly SelectionCompatibility _compatibility;
-    private readonly PersonProfileReader _profileReader;
-    private readonly ManagerCreationReader _creationReader;
-    private readonly ManagerCreationWriter _creationWriter;
+    private readonly ICompatibilityGuard _compatibility;
     private PersonRecord? _capturedOriginal;
 
     public ExistingPersonIdentityCreation(
-        ISelectionInterop interop,
-        SelectionContract contract,
+        IPersonProfilePort profiles,
+        IManagerCreationPort managerCreation,
+        IMainThreadDispatchPort dispatcher,
         OperationJournal journal,
-        IMainThreadDispatcher dispatcher,
         OperationStateMachine? stateMachine = null,
-        SelectionCompatibility? compatibility = null)
+        ICompatibilityGuard? compatibility = null)
     {
-        _interop = interop ?? throw new ArgumentNullException(nameof(interop));
-        _contract = contract ?? throw new ArgumentNullException(nameof(contract));
-        _journal = journal ?? throw new ArgumentNullException(nameof(journal));
+        _profiles = profiles ?? throw new ArgumentNullException(nameof(profiles));
+        _managerCreation = managerCreation ?? throw new ArgumentNullException(nameof(managerCreation));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _stateMachine = stateMachine ?? new OperationStateMachine();
-        _compatibility = compatibility ?? SelectionCompatibility.CurrentRuntime;
-        _profileReader = new PersonProfileReader(_interop, _contract);
-        _creationReader = new ManagerCreationReader(_interop, _contract);
-        _creationWriter = new ManagerCreationWriter(_interop, _contract);
+        _compatibility = compatibility ?? new UnsupportedCompatibilityGuard();
     }
 
     public SelectionApplyOutcome Apply(ExistingPersonSelectionResult selection)
@@ -55,7 +47,7 @@ public sealed class ExistingPersonIdentityCreation
             return SelectionApplyOutcome.Rejected("No existing person was selected.");
         }
 
-        var compatibilityError = _compatibility.Check(_contract);
+        var compatibilityError = _compatibility.Check();
         if (compatibilityError is not null)
         {
             return SelectionApplyOutcome.Rejected(compatibilityError);
@@ -74,7 +66,7 @@ public sealed class ExistingPersonIdentityCreation
         }
 
         var selected = selection.SelectedPerson;
-        var liveRead = _dispatcher.Invoke(() => _profileReader.Read(selected.Identity.Uid));
+        var liveRead = _dispatcher.Invoke(() => _profiles.ReadPerson(selected.Identity.Uid));
         if (!liveRead.Succeeded || liveRead.Value is null)
         {
             return SelectionApplyOutcome.Rejected(
@@ -96,7 +88,7 @@ public sealed class ExistingPersonIdentityCreation
         }
 
         var persona = ManagerPersona.FromPerson(live);
-        var started = _stateMachine.StartIdentityOperation(_contract.GameBuild, live.Identity.Uid);
+        var started = _stateMachine.StartIdentityOperation(_compatibility.GameBuild, live.Identity.Uid);
         if (!started.Succeeded)
         {
             return SelectionApplyOutcome.Rejected(started.Error!);
@@ -109,7 +101,7 @@ public sealed class ExistingPersonIdentityCreation
             return SelectionApplyOutcome.Failed($"Safe continuation is unavailable: {journalWrite.Error}");
         }
 
-        var applied = _dispatcher.Invoke(() => _creationWriter.ApplyPersona(persona));
+        var applied = _dispatcher.Invoke(() => _managerCreation.WritePersona(persona));
         if (!applied.Succeeded)
         {
             var abandoned = AbandonPending(pending, out var cleanupError);
@@ -125,7 +117,7 @@ public sealed class ExistingPersonIdentityCreation
 
     public IdentityCreationOutcome CompleteCreation()
     {
-        var compatibilityError = _compatibility.Check(_contract);
+        var compatibilityError = _compatibility.Check();
         if (compatibilityError is not null)
         {
             return Failed(compatibilityError, null, null, true);
@@ -153,7 +145,7 @@ public sealed class ExistingPersonIdentityCreation
                 IsOriginalUnchanged(pending.OriginalUid));
         }
 
-        var committed = _dispatcher.Invoke(_creationWriter.CommitCreation);
+        var committed = _dispatcher.Invoke(_managerCreation.CommitCreation);
         if (!committed.Succeeded)
         {
             var abandoned = AbandonPending(pending, out var cleanupError);
@@ -223,7 +215,7 @@ public sealed class ExistingPersonIdentityCreation
         }
 
         var record = journalRead.Record;
-        var compatibilityError = _compatibility.Check(_contract);
+        var compatibilityError = _compatibility.Check();
         if (compatibilityError is not null)
         {
             return Failed(compatibilityError, record, record.NewManagerUid, true);
@@ -244,17 +236,8 @@ public sealed class ExistingPersonIdentityCreation
 
     private IdentityCreationOutcome ResumePending(OperationRecord pending)
     {
-        var createdRead = _dispatcher.Invoke(_creationReader.ReadCreatedManagerUidIfPresent);
-        if (!createdRead.Succeeded)
-        {
-            return Failed(
-                createdRead.Error ?? "The created manager UID is unreadable.",
-                pending,
-                null,
-                IsOriginalUnchanged(pending.OriginalUid));
-        }
-
-        if (!createdRead.Value.HasValue)
+        var createdRead = ReadCreatedManagerUid();
+        if (createdRead.Status == CreatedManagerUidReadStatus.Missing)
         {
             var abandoned = AbandonPending(pending, out var cleanupError);
             var originalUnchanged = IsOriginalUnchanged(pending.OriginalUid);
@@ -271,7 +254,16 @@ public sealed class ExistingPersonIdentityCreation
                 null);
         }
 
-        var managerUid = createdRead.Value.Value;
+        if (createdRead.Status != CreatedManagerUidReadStatus.Read || !createdRead.Uid.HasValue)
+        {
+            return Failed(
+                createdRead.Error ?? "The created manager UID is unreadable.",
+                pending,
+                null,
+                IsOriginalUnchanged(pending.OriginalUid));
+        }
+
+        var managerUid = createdRead.Uid.Value;
         if (managerUid == pending.OriginalUid)
         {
             return PersistFailure(
@@ -296,7 +288,7 @@ public sealed class ExistingPersonIdentityCreation
         }
 
         var managerUid = record.NewManagerUid.Value;
-        var originalRead = _dispatcher.Invoke(() => _profileReader.Read(record.OriginalUid));
+        var originalRead = _dispatcher.Invoke(() => _profiles.ReadPerson(record.OriginalUid));
         if (!originalRead.Succeeded || originalRead.Value is null)
         {
             return InvalidateIdentity(
@@ -318,8 +310,8 @@ public sealed class ExistingPersonIdentityCreation
                 false);
         }
 
-        var createdRead = _dispatcher.Invoke(_creationReader.ReadCreatedManagerUidIfPresent);
-        if (!createdRead.Succeeded || !createdRead.Value.HasValue)
+        var createdRead = ReadCreatedManagerUid();
+        if (createdRead.Status != CreatedManagerUidReadStatus.Read || !createdRead.Uid.HasValue)
         {
             return InvalidateIdentity(
                 record,
@@ -328,7 +320,7 @@ public sealed class ExistingPersonIdentityCreation
                 originalUnchanged);
         }
 
-        if (createdRead.Value.Value != managerUid)
+        if (createdRead.Uid.Value != managerUid)
         {
             return InvalidateIdentity(
                 record,
@@ -337,7 +329,7 @@ public sealed class ExistingPersonIdentityCreation
                 originalUnchanged);
         }
 
-        var personaRead = _dispatcher.Invoke(_creationReader.ReadPersona);
+        var personaRead = _dispatcher.Invoke(_managerCreation.ReadPersona);
         if (!personaRead.Succeeded || personaRead.Value is null)
         {
             return InvalidateIdentity(
@@ -347,11 +339,10 @@ public sealed class ExistingPersonIdentityCreation
                 originalUnchanged);
         }
 
-        var snapshot = personaRead.Value;
         var verification = IdentityVerifier.VerifyManager(
             originalRead.Value.Identity,
             managerUid,
-            new ManagerPersona(snapshot.FirstName, snapshot.SecondName));
+            personaRead.Value);
         if (!verification.Matches)
         {
             return InvalidateIdentity(
@@ -380,23 +371,32 @@ public sealed class ExistingPersonIdentityCreation
 
     private IdentityCreationOutcome VerifyCreatedManager(OperationRecord pending)
     {
-        var managerUidRead = _dispatcher.Invoke(
-            () => _creationReader.ReadNewManagerUid(pending.OriginalUid));
-        if (!managerUidRead.Succeeded)
+        var managerUidRead = ReadCreatedManagerUid();
+        if (managerUidRead.Status != CreatedManagerUidReadStatus.Read || !managerUidRead.Uid.HasValue)
         {
             return PersistFailure(
                 pending,
-                managerUidRead.Error ?? "The created manager UID is unavailable.",
+                managerUidRead.Error ?? "The created manager UID is unavailable or invalid.",
                 null,
                 IsOriginalUnchanged(pending.OriginalUid));
         }
 
-        return VerifyManagerIdentity(pending, managerUidRead.Value);
+        var managerUid = managerUidRead.Uid.Value;
+        if (managerUid == pending.OriginalUid)
+        {
+            return PersistFailure(
+                pending,
+                "The created manager UID equals the original person UID.",
+                null,
+                IsOriginalUnchanged(pending.OriginalUid));
+        }
+
+        return VerifyManagerIdentity(pending, managerUid);
     }
 
     private IdentityCreationOutcome VerifyManagerIdentity(OperationRecord pending, int managerUid)
     {
-        var originalRead = _dispatcher.Invoke(() => _profileReader.Read(pending.OriginalUid));
+        var originalRead = _dispatcher.Invoke(() => _profiles.ReadPerson(pending.OriginalUid));
         if (!originalRead.Succeeded || originalRead.Value is null)
         {
             return PersistFailure(
@@ -418,7 +418,7 @@ public sealed class ExistingPersonIdentityCreation
                 false);
         }
 
-        var personaRead = _dispatcher.Invoke(_creationReader.ReadPersona);
+        var personaRead = _dispatcher.Invoke(_managerCreation.ReadPersona);
         if (!personaRead.Succeeded || personaRead.Value is null)
         {
             return PersistFailure(
@@ -428,12 +428,11 @@ public sealed class ExistingPersonIdentityCreation
                 originalUnchanged);
         }
 
-        var snapshot = personaRead.Value;
         var transition = _stateMachine.VerifyIdentity(
             pending,
             originalRead.Value.Identity,
             managerUid,
-            new ManagerPersona(snapshot.FirstName, snapshot.SecondName));
+            personaRead.Value);
         if (!transition.Succeeded)
         {
             return Failed(transition.Error!, pending, managerUid, originalUnchanged);
@@ -536,7 +535,7 @@ public sealed class ExistingPersonIdentityCreation
 
     private bool IsOriginalUnchanged(int originalUid)
     {
-        var read = _dispatcher.Invoke(() => _profileReader.Read(originalUid));
+        var read = _dispatcher.Invoke(() => _profiles.ReadPerson(originalUid));
         if (!read.Succeeded || read.Value is null)
         {
             return false;
@@ -546,6 +545,9 @@ public sealed class ExistingPersonIdentityCreation
             || _capturedOriginal.Identity.Uid != originalUid
             || PersonRecordComparer.AreEquivalent(_capturedOriginal, read.Value);
     }
+
+    private CreatedManagerUidReadResult ReadCreatedManagerUid() =>
+        _dispatcher.Invoke(_managerCreation.ReadCreatedManagerUid);
 
     private static IdentityCreationOutcome Failed(
         string error,

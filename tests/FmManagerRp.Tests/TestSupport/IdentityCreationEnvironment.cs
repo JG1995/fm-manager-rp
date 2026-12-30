@@ -5,8 +5,10 @@ using FmManagerRp.Adapter.Creation;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Compatibility;
+using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.Journal;
 using FmManagerRp.Core.People;
+using FmManagerRp.Core.Selection;
 using Xunit;
 
 namespace FmManagerRp.Tests.TestSupport;
@@ -31,7 +33,7 @@ internal sealed class IdentityCreationEnvironment : IDisposable
         Compatibility = compatibilityResolver is null
             ? null
             : new SelectionCompatibility(compatibilityResolver);
-        Creation = new ExistingPersonIdentityCreation(
+        Creation = IdentityCreationComposition.Create(
             Interop,
             Contract,
             Journal,
@@ -71,7 +73,12 @@ internal sealed class IdentityCreationEnvironment : IDisposable
         ExistingPersonSelectionResult.ConfirmedSelection(ReadPerson(uid));
 
     public ExistingPersonIdentityCreation CreateService() =>
-        new(Interop, Contract, Journal, Dispatcher, compatibility: Compatibility);
+        IdentityCreationComposition.Create(
+            Interop,
+            Contract,
+            Journal,
+            Dispatcher,
+            compatibility: Compatibility);
 
     public void BlockJournalTempPath() => Directory.CreateDirectory(JournalPath + ".tmp");
 

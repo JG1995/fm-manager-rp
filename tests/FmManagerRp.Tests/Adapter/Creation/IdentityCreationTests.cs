@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using FmManagerRp.Adapter.Creation;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Core.Compatibility;
+using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.Journal;
 using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
 using FmManagerRp.Core.People;
+using FmManagerRp.Core.Selection;
 using FmManagerRp.Tests.TestSupport;
 using Xunit;
 
