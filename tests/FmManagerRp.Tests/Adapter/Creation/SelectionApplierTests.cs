@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using FmManagerRp.Adapter.Creation;
@@ -21,7 +20,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_ConfirmedSelection_PrepopulatesPersonaAndJournalsOriginalBeforeFinalization()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(1001);
         JournalReadResult? journalAtWrite = null;
         env.Interop.OnInteropCall = name =>
@@ -60,7 +59,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_AfterSelectorConfirmation_PrepopulatesManagerCreationAndJournalsSelectedPerson()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selector = new ExistingPersonSelector(env.Interop, env.Contract, env.Dispatcher);
         var view = new RecordingView();
         var controller = selector.Open(view);
@@ -83,7 +82,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_LeavesManagerCreationFieldsEditableAndPreservesUserEditsAndFmValidation()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var outcome = env.Creation.Apply(env.Confirm(1002));
 
         Assert.True(outcome.Succeeded);
@@ -111,7 +110,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_WritesOnlySupportedPersonaFieldsAndLeavesHistoryAndTraitsAlone()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(1007);
         var calls = new List<string>();
         env.Interop.OnInteropCall = calls.Add;
@@ -140,7 +139,7 @@ public sealed class SelectionApplierTests
         string firstName,
         string secondName)
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(uid);
 
         var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
@@ -161,7 +160,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_UnconfirmedOrMissingSelection_RejectedWithoutChanges()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
 
         var cancelled = env.Creation.Apply(ExistingPersonSelectionResult.Cancelled());
         var malformed = env.Creation.Apply(new ExistingPersonSelectionResult(true, null));
@@ -179,7 +178,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_StaleSelection_RejectedBeforeJournalAndMutation()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(1001);
         env.Interop.People.Remove(1001);
 
@@ -194,7 +193,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_ChangedSelection_RejectedBeforeJournalAndMutation()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(1001);
         env.Interop.People[1001]["SecondName"] = InteropValue.FromString("Changed");
 
@@ -209,7 +208,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_IneligibleSelection_RejectedBeforeJournalAndMutation()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(1004);
 
         var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
@@ -223,7 +222,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_UnsupportedContractVersion_RejectedBeforeMutation()
     {
-        using var env = new ApplierEnvironment(
+        using var env = new IdentityCreationEnvironment(
             contract: SelectionContractCatalog.Current with { Version = 999 });
         var selected = env.ReadPerson(1001);
 
@@ -238,7 +237,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_JournalWriteFailure_DoesNotChangeManagerFieldsOrFinalize()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(1001);
         env.BlockJournalTempPath();
 
@@ -259,7 +258,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_PersonaWriteFailure_DoesNotFinalizeAndClearsJournal()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(1001);
         env.Interop.PersonaWriteShouldFail = true;
 
@@ -278,7 +277,7 @@ public sealed class SelectionApplierTests
     [Fact]
     public void Apply_FromWorkerThread_DispatchesEveryInteropCallToMainThread()
     {
-        using var env = new ApplierEnvironment();
+        using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(1001);
         var offMainThreadCalls = new List<string>();
         env.Interop.OnInteropCall = name =>
@@ -316,81 +315,6 @@ public sealed class SelectionApplierTests
         Assert.False(worker.IsAlive);
         Assert.True(outcome!.Succeeded);
         Assert.Empty(offMainThreadCalls);
-    }
-
-    private sealed class ApplierEnvironment : IDisposable
-    {
-        private readonly string _directory;
-        private readonly Dictionary<string, InteropValue> _managerPersonaBefore;
-
-        public ApplierEnvironment(
-            string fixture = "search-candidates.json",
-            SelectionContract? contract = null)
-        {
-            _directory = Path.Combine(Path.GetTempPath(), "FmManagerRpTests", Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(_directory);
-            Interop = SelectionFixtures.Load(fixture);
-            Contract = contract ?? SelectionContractCatalog.Current;
-            Dispatcher = new MainThreadDispatcher();
-            JournalPath = Path.Combine(_directory, "operation.json");
-            Journal = new OperationJournal(JournalPath);
-            Creation = new ExistingPersonIdentityCreation(Interop, Contract, Journal, Dispatcher);
-            _managerPersonaBefore = new Dictionary<string, InteropValue>(
-                Interop.ManagerPersonaMembers,
-                StringComparer.Ordinal);
-        }
-
-        public SyntheticSelectionInterop Interop { get; }
-
-        public SelectionContract Contract { get; }
-
-        public MainThreadDispatcher Dispatcher { get; }
-
-        public string JournalPath { get; }
-
-        public OperationJournal Journal { get; }
-
-        public ExistingPersonIdentityCreation Creation { get; }
-
-        public PersonRecord ReadPerson(int uid)
-        {
-            var result = new PersonProfileReader(Interop, SelectionContractCatalog.Current).Read(uid);
-            if (!result.Succeeded)
-            {
-                throw new InvalidOperationException(result.Error);
-            }
-
-            return result.Value!;
-        }
-
-        public ExistingPersonSelectionResult Confirm(int uid) =>
-            ExistingPersonSelectionResult.ConfirmedSelection(ReadPerson(uid));
-
-        public void BlockJournalTempPath() => Directory.CreateDirectory(JournalPath + ".tmp");
-
-        public void AssertNoManagerMutation()
-        {
-            Assert.Equal(0, Interop.PersonaWriteCount);
-            Assert.Equal(0, Interop.CommitCount);
-            AssertManagerPersonaUnchanged();
-        }
-
-        public void AssertManagerPersonaUnchanged()
-        {
-            Assert.Equal(_managerPersonaBefore.Count, Interop.ManagerPersonaMembers.Count);
-            foreach (var pair in _managerPersonaBefore)
-            {
-                Assert.Equal(pair.Value, Interop.ManagerPersonaMembers[pair.Key]);
-            }
-        }
-
-        public void Dispose()
-        {
-            if (Directory.Exists(_directory))
-            {
-                Directory.Delete(_directory, recursive: true);
-            }
-        }
     }
 
     private sealed class RecordingView : IExistingPersonSelectorView

@@ -41,6 +41,33 @@ public sealed class ManagerCreationReader
             new ManagerPersonaSnapshot((int)uidValue.Value, firstName!, secondName!));
     }
 
+    public SelectionReadResult<int?> ReadCreatedManagerUidIfPresent()
+    {
+        if (_contract.Version != SelectionContractCatalog.CurrentVersion)
+        {
+            return SelectionResults.Failure<int?>(
+                $"Unsupported selection contract version {_contract.Version}.");
+        }
+
+        var read = _interop.ReadCreatedManagerUid();
+        if (!read.Succeeded)
+        {
+            return SelectionResults.Success<int?>(null);
+        }
+
+        if (read.Value is not InteropIntegerValue uidValue)
+        {
+            return SelectionResults.Failure<int?>("The created manager UID is unavailable or invalid.");
+        }
+
+        if (uidValue.Value <= 0 || uidValue.Value > int.MaxValue)
+        {
+            return SelectionResults.Failure<int?>("The created manager UID must be a positive identifier.");
+        }
+
+        return SelectionResults.Success<int?>((int)uidValue.Value);
+    }
+
     public SelectionReadResult<int> ReadNewManagerUid(int originalUid)
     {
         if (_contract.Version != SelectionContractCatalog.CurrentVersion)
@@ -54,25 +81,25 @@ public sealed class ManagerCreationReader
             return SelectionResults.Failure<int>("The original person UID must be positive.");
         }
 
-        var read = _interop.ReadCreatedManagerUid();
-        if (!read.Succeeded || read.Value is not InteropIntegerValue uidValue)
+        var createdRead = ReadCreatedManagerUidIfPresent();
+        if (!createdRead.Succeeded)
         {
             return SelectionResults.Failure<int>(
-                read.Error ?? "The created manager UID is unavailable or invalid.");
+                createdRead.Error ?? "The created manager UID is unavailable or invalid.");
         }
 
-        if (uidValue.Value <= 0 || uidValue.Value > int.MaxValue)
+        if (!createdRead.Value.HasValue)
         {
-            return SelectionResults.Failure<int>("The created manager UID must be a positive identifier.");
+            return SelectionResults.Failure<int>("The created manager UID is unavailable or invalid.");
         }
 
-        if (uidValue.Value == originalUid)
+        if (createdRead.Value.Value == originalUid)
         {
             return SelectionResults.Failure<int>(
                 "The created manager UID equals the original person UID.");
         }
 
-        return SelectionResults.Success((int)uidValue.Value);
+        return SelectionResults.Success(createdRead.Value.Value);
     }
 
     private bool TryReadText(string member, out string? value, out string? error)
