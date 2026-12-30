@@ -8,7 +8,8 @@ Aside from this requirement, this codebase is yours: the product is decided by t
 * an acceptance criterion cannot be met, or meeting it would cross one of the spec's non-goals;
 * a feature cannot be built cleanly as specified;
 * the work would change existing core functionality or behaviour in a way that neither the spec nor the user's request calls for; or
-* the work would put data, security or money at risk in a way that neither of them settles.
+* the work would put data, security or money at risk in a way that neither of them settles; or
+* you would defer, omit, stub, mark unverified, or narrow any part of the spec or request instead of delivering it. Get the user's explicit approval before deferring or narrowing anything, and never report a step as done, open its PR, or describe it as complete while part of it is deferred or synthetic.
 
 Correct any other mistake in a spec yourself, in the commit whose code showed it, and list the correction in the PR description. Correct what is wrong, never what is only hard to build.
 
