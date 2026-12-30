@@ -18,7 +18,7 @@ public sealed class PersonProfileReaderTests
 
         Assert.True(result.Succeeded);
         var person = result.Value!;
-        Assert.Equal(new PersonIdentity(1001, "Álex", "Sørensen", "Álex"), person.Identity);
+        Assert.Equal(new PersonIdentity(1001, "Álex", "Sørensen", "Álex", 1), person.Identity);
         var history = person.History!;
         Assert.Equal(
             new[]
@@ -38,7 +38,7 @@ public sealed class PersonProfileReaderTests
         var result = CreateReader(interop).Read(1002);
 
         Assert.True(result.Succeeded);
-        Assert.Equal(new PersonIdentity(1002, "Mia", "O'Neil", "Mia"), result.Value!.Identity);
+        Assert.Equal(new PersonIdentity(1002, "Mia", "O'Neil", "Mia", 1), result.Value!.Identity);
         Assert.NotNull(result.Value.History);
         Assert.Empty(result.Value.History!.Playing);
         Assert.Empty(result.Value.History.NonPlaying);
@@ -52,7 +52,7 @@ public sealed class PersonProfileReaderTests
         var result = CreateReader(interop).Read(1003);
 
         Assert.True(result.Succeeded);
-        Assert.Equal(new PersonIdentity(1003, "若林", "蓮", string.Empty), result.Value!.Identity);
+        Assert.Equal(new PersonIdentity(1003, "若林", "蓮", string.Empty, 1), result.Value!.Identity);
         Assert.Empty(result.Value.History!.Playing);
         Assert.Equal(
             new[] { new NonPlayingHistoryEntry(2025, "Head of Youth", "Synthetic Athletic") },
@@ -83,9 +83,9 @@ public sealed class PersonProfileReaderTests
     }
 
     [Theory]
-    [InlineData("IsGenerated")]
-    [InlineData("IsNewgen")]
-    [InlineData("IsHumanManaged")]
+    [InlineData("IsVirtual")]
+    [InlineData("Regenerated")]
+    [InlineData("IsHuman")]
     [InlineData("IsRetired")]
     public void Read_MissingTraitMember_FailsClosed(string member)
     {
@@ -99,9 +99,9 @@ public sealed class PersonProfileReaderTests
     }
 
     [Theory]
-    [InlineData("IsGenerated")]
-    [InlineData("IsNewgen")]
-    [InlineData("IsHumanManaged")]
+    [InlineData("IsVirtual")]
+    [InlineData("Regenerated")]
+    [InlineData("IsHuman")]
     [InlineData("IsRetired")]
     public void Read_NullOrNonBooleanTraitMember_FailsClosed(string member)
     {
@@ -122,29 +122,29 @@ public sealed class PersonProfileReaderTests
     public void Read_MissingPlayingHistoryMember_FailsClosedRatherThanEmpty()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
-        interop.People[1001].Remove("PlayingHistory");
+        interop.People[1001].Remove("CareerStatsPerSeason");
 
         var result = CreateReader(interop).Read(1001);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("PlayingHistory", result.Error, StringComparison.Ordinal);
+        Assert.Contains("CareerStatsPerSeason", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Read_MissingNonPlayingHistoryMember_FailsClosedRatherThanEmpty()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
-        interop.People[1001].Remove("NonPlayingHistory");
+        interop.People[1001].Remove("JobHistory");
 
         var result = CreateReader(interop).Read(1001);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("NonPlayingHistory", result.Error, StringComparison.Ordinal);
+        Assert.Contains("JobHistory", result.Error, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("PlayingHistory")]
-    [InlineData("NonPlayingHistory")]
+    [InlineData("CareerStatsPerSeason")]
+    [InlineData("JobHistory")]
     public void Read_HistoryNotList_FailsClosed(string member)
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
@@ -160,11 +160,11 @@ public sealed class PersonProfileReaderTests
     public void Read_HistoryEntryMissingMember_FailsClosed()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
-        var list = (InteropListValue)interop.People[1001]["PlayingHistory"];
+        var list = (InteropListValue)interop.People[1001]["CareerStatsPerSeason"];
         var entry = (InteropRecordValue)list.Items[0];
         var members = new Dictionary<string, InteropValue>(entry.Members, StringComparer.Ordinal);
-        members.Remove("Goals");
-        interop.People[1001]["PlayingHistory"] = new InteropListValue(new InteropValue[]
+        members.Remove("goals");
+        interop.People[1001]["CareerStatsPerSeason"] = new InteropListValue(new InteropValue[]
         {
             new InteropRecordValue(members),
         });
@@ -172,19 +172,19 @@ public sealed class PersonProfileReaderTests
         var result = CreateReader(interop).Read(1001);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("Goals", result.Error, StringComparison.Ordinal);
+        Assert.Contains("goals", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Read_HistoryEntryWrongValueType_FailsClosed()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
-        var entry = (InteropRecordValue)((InteropListValue)interop.People[1001]["PlayingHistory"]).Items[0];
+        var entry = (InteropRecordValue)((InteropListValue)interop.People[1001]["CareerStatsPerSeason"]).Items[0];
         var members = new Dictionary<string, InteropValue>(entry.Members, StringComparer.Ordinal)
         {
-            ["Appearances"] = InteropValue.FromString("21"),
+            ["total-apps"] = InteropValue.FromString("21"),
         };
-        interop.People[1001]["PlayingHistory"] = new InteropListValue(new InteropValue[]
+        interop.People[1001]["CareerStatsPerSeason"] = new InteropListValue(new InteropValue[]
         {
             new InteropRecordValue(members),
         });
@@ -192,19 +192,19 @@ public sealed class PersonProfileReaderTests
         var result = CreateReader(interop).Read(1001);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("Appearances", result.Error, StringComparison.Ordinal);
+        Assert.Contains("total-apps", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Read_HistoryEntryNegativeStatistic_FailsClosed()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
-        var entry = (InteropRecordValue)((InteropListValue)interop.People[1001]["PlayingHistory"]).Items[0];
+        var entry = (InteropRecordValue)((InteropListValue)interop.People[1001]["CareerStatsPerSeason"]).Items[0];
         var members = new Dictionary<string, InteropValue>(entry.Members, StringComparer.Ordinal)
         {
-            ["Goals"] = InteropValue.FromInteger(-1),
+            ["goals"] = InteropValue.FromInteger(-1),
         };
-        interop.People[1001]["PlayingHistory"] = new InteropListValue(new InteropValue[]
+        interop.People[1001]["CareerStatsPerSeason"] = new InteropListValue(new InteropValue[]
         {
             new InteropRecordValue(members),
         });
@@ -212,14 +212,14 @@ public sealed class PersonProfileReaderTests
         var result = CreateReader(interop).Read(1001);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("Goals", result.Error, StringComparison.Ordinal);
+        Assert.Contains("goals", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Read_HistoryEntryNotRecord_FailsClosed()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
-        interop.People[1001]["PlayingHistory"] = new InteropListValue(new InteropValue[]
+        interop.People[1001]["CareerStatsPerSeason"] = new InteropListValue(new InteropValue[]
         {
             InteropValue.FromString("2025"),
         });
@@ -246,36 +246,36 @@ public sealed class PersonProfileReaderTests
     public void Read_MissingIdentityMember_FailsClosed()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
-        interop.People[1001].Remove("FirstName");
+        interop.People[1001].Remove("Name");
 
         var result = CreateReader(interop).Read(1001);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("FirstName", result.Error, StringComparison.Ordinal);
+        Assert.Contains("Name", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Read_NullRequiredIdentityMember_FailsClosed()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
-        interop.People[1001]["SecondName"] = InteropValue.Null;
+        interop.People[1001]["Surname"] = InteropValue.Null;
 
         var result = CreateReader(interop).Read(1001);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("SecondName", result.Error, StringComparison.Ordinal);
+        Assert.Contains("Surname", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Read_WrongIdentityMemberType_FailsClosed()
     {
         var interop = SelectionFixtures.Load("person-active-player.json");
-        interop.People[1001]["FirstName"] = InteropValue.FromInteger(42);
+        interop.People[1001]["Name"] = InteropValue.FromInteger(42);
 
         var result = CreateReader(interop).Read(1001);
 
         Assert.False(result.Succeeded);
-        Assert.Contains("FirstName", result.Error, StringComparison.Ordinal);
+        Assert.Contains("Name", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -298,6 +298,33 @@ public sealed class PersonProfileReaderTests
 
         Assert.False(result.Succeeded);
         Assert.False(string.IsNullOrWhiteSpace(result.Error));
+    }
+
+    [Fact]
+    public void Read_CommonNamePerson_UsesFmNameAndSurnameIdentity()
+    {
+        var interop = SelectionFixtures.Load("person-active-player.json");
+
+        var result = CreateReader(interop).Read(1001);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("Álex", result.Value!.Identity.FirstName);
+        Assert.Equal("Sørensen", result.Value.Identity.SecondName);
+        Assert.Equal("Álex", result.Value.Identity.CommonName);
+        Assert.Equal(1, result.Value.Identity.Gender);
+    }
+
+    [Fact]
+    public void Read_PersonWithoutCommonName_DerivesGivenNameFromFmFullNameAndSurname()
+    {
+        var interop = SelectionFixtures.Load("person-active-staff.json");
+
+        var result = CreateReader(interop).Read(1003);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("若林", result.Value!.Identity.FirstName);
+        Assert.Equal("蓮", result.Value.Identity.SecondName);
+        Assert.Equal(string.Empty, result.Value.Identity.CommonName);
     }
 
     [Fact]

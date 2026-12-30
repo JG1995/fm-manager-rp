@@ -24,25 +24,25 @@ public sealed class PersonCatalogReaderTests
         Assert.NotNull(activePlayer.Person);
         Assert.Null(activePlayer.ReadError);
         Assert.NotNull(activePlayer.Person!.Traits);
-        Assert.Equal(new FmManagerRp.Core.People.PersonIdentity(1001, "Álex", "Sørensen", "Álex"), activePlayer.Person.Identity);
+        Assert.Equal(new FmManagerRp.Core.People.PersonIdentity(1001, "Álex", "Sørensen", "Álex", 1), activePlayer.Person.Identity);
 
         var generated = candidates.Single(item => item.Uid == 1004);
         Assert.True(generated.Person!.Traits!.IsGenerated);
 
         var unreadableIdentity = candidates.Single(item => item.Uid == 1009);
         Assert.Null(unreadableIdentity.Person);
-        Assert.Contains("SecondName", unreadableIdentity.ReadError, StringComparison.Ordinal);
+        Assert.Contains("Surname", unreadableIdentity.ReadError, StringComparison.Ordinal);
 
         var unreadableHistory = candidates.Single(item => item.Uid == 1010);
         Assert.Null(unreadableHistory.Person);
-        Assert.Contains("PlayingHistory", unreadableHistory.ReadError, StringComparison.Ordinal);
+        Assert.Contains("CareerStatsPerSeason", unreadableHistory.ReadError, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Read_PersonMissingTraitMember_OnlyThatCandidateIsUnreadable()
     {
         var interop = SelectionFixtures.Load("search-candidates.json");
-        interop.People[1001].Remove("IsGenerated");
+        interop.People[1001].Remove("IsVirtual");
 
         var result = CreateReader(interop).Read();
 
@@ -50,7 +50,7 @@ public sealed class PersonCatalogReaderTests
         var candidates = result.Value!.Candidates;
         var broken = candidates.Single(item => item.Uid == 1001);
         Assert.Null(broken.Person);
-        Assert.Contains("IsGenerated", broken.ReadError, StringComparison.Ordinal);
+        Assert.Contains("IsVirtual", broken.ReadError, StringComparison.Ordinal);
         Assert.NotNull(candidates.Single(item => item.Uid == 1002).Person);
     }
 

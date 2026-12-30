@@ -55,8 +55,8 @@ public sealed class IdentityCreationTests
         Assert.Equal(new InteropStringValue(firstName), env.Interop.ManagerPersonaMembers["FirstName"]);
         Assert.Equal(new InteropStringValue(secondName), env.Interop.ManagerPersonaMembers["SecondName"]);
         Assert.Equal(new InteropIntegerValue(501), env.Interop.ManagerPersonaMembers["UID"]);
-        Assert.False(env.Interop.ManagerPersonaMembers.ContainsKey("PlayingHistory"));
-        Assert.False(env.Interop.ManagerPersonaMembers.ContainsKey("NonPlayingHistory"));
+        Assert.False(env.Interop.ManagerPersonaMembers.ContainsKey("CareerStatsPerSeason"));
+        Assert.False(env.Interop.ManagerPersonaMembers.ContainsKey("JobHistory"));
         Assert.False(env.Interop.ManagerPersonaMembers.ContainsKey("IsRetired"));
         var originalAfter = env.ReadPerson(uid);
         Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, originalAfter));
@@ -562,7 +562,7 @@ public sealed class IdentityCreationTests
         {
             if (string.Equals(name, "CommitManagerCreation", StringComparison.Ordinal))
             {
-                env.Interop.People[1001]["FirstName"] = InteropValue.FromString("Changed");
+                env.Interop.People[1001]["Name"] = InteropValue.FromString("Changed");
             }
         };
 
@@ -1044,7 +1044,7 @@ public sealed class IdentityCreationTests
         var originalBefore = env.ReadPerson(1001);
         Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
         Assert.Equal(IdentityCreationStatus.Verified, env.Creation.CompleteCreation().Status);
-        env.Interop.People[1001]["FirstName"] = InteropValue.FromString("Changed");
+        env.Interop.People[1001]["Name"] = InteropValue.FromString("Changed");
 
         var outcome = env.CreateService().Resume();
 
@@ -1063,7 +1063,7 @@ public sealed class IdentityCreationTests
         var originalBefore = env.ReadPerson(1001);
         Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
         Assert.True(env.Interop.CommitManagerCreation().Succeeded);
-        env.Interop.People[1001]["FirstName"] = InteropValue.FromString("Changed");
+        env.Interop.People[1001]["Name"] = InteropValue.FromString("Changed");
 
         var outcome = env.CreateService().Resume();
 

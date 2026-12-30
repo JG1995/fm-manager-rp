@@ -16,7 +16,19 @@ public sealed class ManagerCreationReaderTests
         var result = CreateReader(interop).ReadPersona();
 
         Assert.True(result.Succeeded);
-        Assert.Equal(new ManagerPersonaSnapshot(501, "Álex", "Sørensen"), result.Value);
+        Assert.Equal(
+            new ManagerPersonaSnapshot(
+                501,
+                "Álex",
+                "Sørensen",
+                Gender: 1,
+                PastFootballCareer: 2,
+                PastNonFootballCareerJobArea: 1,
+                PastNonFootballCareerJobType: 3,
+                PastNonFootballCareerJobRenown: 4,
+                CoachingQualificationBadgeId: 5,
+                Reputation: 600),
+            result.Value);
         Assert.Null(result.Error);
     }
 

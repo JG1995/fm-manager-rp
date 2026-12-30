@@ -1,20 +1,23 @@
 {
   "schemaVersion": 1,
   "contractVersion": 1,
-  "gameBuild": "27.2.1.2536568",
+  "gameBuild": "27.2.1+2536568",
   "people": [
     {
       "members": {
         "UID": 1002,
-        "FirstName": "Mia",
-        "SecondName": "O'Neil",
-        "CommonName": "Mia",
-        "PlayingHistory": [],
-        "NonPlayingHistory": [],
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
-        "IsRetired": false
+        "Name": "Mia",
+        "Surname": "O'Neil",
+        "InitialSurname": "M. O'Neil",
+        "HasCommonName": true,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
+        "IsRetired": false,
+        "CareerStatsPerSeason": [],
+        "JobHistory": []
       }
     }
   ]

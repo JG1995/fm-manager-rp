@@ -3,7 +3,17 @@ using FmManagerRp.Core.Creation;
 
 namespace FmManagerRp.Adapter.Selection;
 
-public sealed record ManagerPersonaSnapshot(int PersonaUid, string FirstName, string SecondName);
+public sealed record ManagerPersonaSnapshot(
+    int PersonaUid,
+    string FirstName,
+    string SecondName,
+    int? Gender = null,
+    int? PastFootballCareer = null,
+    int? PastNonFootballCareerJobArea = null,
+    int? PastNonFootballCareerJobType = null,
+    int? PastNonFootballCareerJobRenown = null,
+    int? CoachingQualificationBadgeId = null,
+    int? Reputation = null);
 
 public sealed class ManagerCreationReader
 {
@@ -33,13 +43,29 @@ public sealed class ManagerCreationReader
         }
 
         if (!TryReadText(layout.ManagerFirstNameMember, out var firstName, out var error)
-            || !TryReadText(layout.ManagerSecondNameMember, out var secondName, out error))
+            || !TryReadText(layout.ManagerSecondNameMember, out var secondName, out error)
+            || !TryReadInt(layout.ManagerGenderMember, out var gender, out error)
+            || !TryReadInt(layout.ManagerPastFootballCareerMember, out var pastFootballCareer, out error)
+            || !TryReadInt(layout.ManagerPastNonFootballCareerJobAreaMember, out var jobArea, out error)
+            || !TryReadInt(layout.ManagerPastNonFootballCareerJobTypeMember, out var jobType, out error)
+            || !TryReadInt(layout.ManagerPastNonFootballCareerJobRenownMember, out var jobRenown, out error)
+            || !TryReadInt(layout.ManagerCoachingQualificationBadgeIdMember, out var badgeId, out error)
+            || !TryReadInt(layout.ManagerReputationMember, out var reputation, out error))
         {
             return SelectionResults.Failure<ManagerPersonaSnapshot>(error!);
         }
 
-        return SelectionResults.Success(
-            new ManagerPersonaSnapshot((int)uidValue.Value, firstName!, secondName!));
+        return SelectionResults.Success(new ManagerPersonaSnapshot(
+            (int)uidValue.Value,
+            firstName!,
+            secondName!,
+            gender,
+            pastFootballCareer,
+            jobArea,
+            jobType,
+            jobRenown,
+            badgeId,
+            reputation));
     }
 
     public CreatedManagerUidReadResult ReadCreatedManagerUid()
@@ -100,6 +126,37 @@ public sealed class ManagerCreationReader
         }
 
         value = stringValue.Value;
+        error = null;
+        return true;
+    }
+
+    private bool TryReadInt(string member, out int? value, out string? error)
+    {
+        var read = _interop.ReadManagerPersonaMember(member);
+        if (!read.Succeeded || read.Value is null)
+        {
+            value = null;
+            error = read.Error ?? $"Manager persona member '{member}' is unavailable.";
+            return false;
+        }
+
+        if (read.Value is InteropNullValue)
+        {
+            value = null;
+            error = $"Manager persona member '{member}' is missing.";
+            return false;
+        }
+
+        if (read.Value is not InteropIntegerValue integerValue
+            || integerValue.Value < int.MinValue
+            || integerValue.Value > int.MaxValue)
+        {
+            value = null;
+            error = $"Manager persona member '{member}' is not an integer.";
+            return false;
+        }
+
+        value = (int)integerValue.Value;
         error = null;
         return true;
     }

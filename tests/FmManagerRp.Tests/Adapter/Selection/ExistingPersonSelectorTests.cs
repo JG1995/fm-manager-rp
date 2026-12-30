@@ -43,8 +43,8 @@ public sealed class ExistingPersonSelectorTests
         Assert.Contains(excluded, item => item.Uid == 1004 && item.Reason.Contains("generated", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(excluded, item => item.Uid == 1005 && item.Reason.Contains("newgen", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(excluded, item => item.Uid == 1006 && item.Reason.Contains("human-managed", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(excluded, item => item.Uid == 1009 && item.Reason.Contains("SecondName", StringComparison.Ordinal));
-        Assert.Contains(excluded, item => item.Uid == 1010 && item.Reason.Contains("PlayingHistory", StringComparison.Ordinal));
+        Assert.Contains(excluded, item => item.Uid == 1009 && item.Reason.Contains("Surname", StringComparison.Ordinal));
+        Assert.Contains(excluded, item => item.Uid == 1010 && item.Reason.Contains("CareerStatsPerSeason", StringComparison.Ordinal));
         Assert.DoesNotContain(snapshot.Results, item => item.Uid is 1004 or 1005 or 1006 or 1009 or 1010);
     }
 
@@ -59,11 +59,11 @@ public sealed class ExistingPersonSelectorTests
         var snapshot = controller.Snapshot;
         Assert.Equal(SelectorMode.Results, snapshot.Mode);
         Assert.Equal(new[] { 1001, 1008 }, snapshot.Results.Select(item => item.Uid));
-        Assert.Equal(new PersonIdentity(1001, "Álex", "Sørensen", "Álex"), snapshot.Results[0].Person.Identity);
+        Assert.Equal(new PersonIdentity(1001, "Álex", "Sørensen", "Álex", 1), snapshot.Results[0].Person.Identity);
 
         controller.SetSearchText("ÖBERG");
         Assert.Equal(new[] { 1011 }, controller.Snapshot.Results.Select(item => item.Uid));
-        Assert.Equal(new PersonIdentity(1011, "Åsa", "Öberg", "Åsa"), controller.Snapshot.Results[0].Person.Identity);
+        Assert.Equal(new PersonIdentity(1011, "Åsa", "Öberg", "Åsa", 1), controller.Snapshot.Results[0].Person.Identity);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class ExistingPersonSelectorTests
 
         var emptyPreview = controller.Snapshot.Preview!;
         Assert.Equal(SelectorMode.Preview, controller.Snapshot.Mode);
-        Assert.Equal(new PersonIdentity(1002, "Mia", "O'Neil", "Mia"), emptyPreview.Identity);
+        Assert.Equal(new PersonIdentity(1002, "Mia", "O'Neil", "Mia", 1), emptyPreview.Identity);
         Assert.True(emptyPreview.PlayingHistoryIsEmpty);
         Assert.True(emptyPreview.NonPlayingHistoryIsEmpty);
         Assert.Empty(emptyPreview.History.Playing);
@@ -116,7 +116,7 @@ public sealed class ExistingPersonSelectorTests
         controller.HandleKey(SelectorInputKey.Enter);
 
         var staffPreview = controller.Snapshot.Preview!;
-        Assert.Equal(new PersonIdentity(1003, "若林", "蓮", string.Empty), staffPreview.Identity);
+        Assert.Equal(new PersonIdentity(1003, "若林", "蓮", string.Empty, 1), staffPreview.Identity);
         Assert.True(staffPreview.PlayingHistoryIsEmpty);
         Assert.False(staffPreview.NonPlayingHistoryIsEmpty);
         Assert.Equal("Head of Youth", staffPreview.History.NonPlaying.Single().Role);
@@ -164,7 +164,7 @@ public sealed class ExistingPersonSelectorTests
         Assert.Equal(1, env.View.CloseCount);
         Assert.True(env.View.Result!.Confirmed);
         Assert.Equal(1008, env.View.Result.SelectedPerson!.Identity.Uid);
-        Assert.Equal(new PersonIdentity(1008, "Álex", "Sørensen", "Álex"), env.View.Result.SelectedPerson.Identity);
+        Assert.Equal(new PersonIdentity(1008, "Álex", "Sørensen", "Álex", 1), env.View.Result.SelectedPerson.Identity);
         env.AssertManagerUnchanged();
     }
 
@@ -256,7 +256,7 @@ public sealed class ExistingPersonSelectorTests
         var controller = env.Selector.Open(env.View);
         controller.SetSearchText("Mia");
         controller.HandleKey(SelectorInputKey.Enter);
-        env.Interop.People[1002]["SecondName"] = InteropValue.FromString("Changed");
+        env.Interop.People[1002]["Surname"] = InteropValue.FromString("Changed");
 
         controller.HandleKey(SelectorInputKey.Enter);
 
@@ -370,7 +370,7 @@ public sealed class ExistingPersonSelectorTests
         var snapshot = Assert.Single(view.Snapshots);
         Assert.Equal(SelectorMode.Unavailable, snapshot.Mode);
         Assert.Empty(snapshot.Results);
-        Assert.Contains("probe", snapshot.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not supported", snapshot.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(calls);
         env.AssertManagerUnchanged();
     }

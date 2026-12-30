@@ -6,11 +6,11 @@ namespace FmManagerRp.Adapter.Selection;
 
 public sealed class SelectionContractCatalog
 {
-    // Contract facts come from the installed FM 27.2.1.2536568 interop metadata
-    // (DatabaseTableType, UiRecordID, ActionID, InteropEventIDs) and existing FM27 research.
-    // Live binding behavior must be confirmed by the later Build Order steps before relying on it.
+    // Captured from the installed FM 27.2.1+2536568 interop metadata: DatabaseTableType,
+    // UiRecordID, ActionID, InteropEventIDs, and the runtime property lists of
+    // PersonReference, PersonSearchReference, and ManagerPersonaReference.
     public const int CurrentVersion = 1;
-    public const string CurrentGameBuild = "27.2.1.2536568";
+    public const string CurrentGameBuild = "27.2.1+2536568";
 
     private static readonly SelectionContract CurrentContract = BuildCurrentContract();
 
@@ -27,16 +27,17 @@ public sealed class SelectionContractCatalog
 
     private static SelectionContract BuildCurrentContract()
     {
+        // Column names serialized by FM27's CareerStatsPerSeason and JobHistory tables.
         var playingLayout = new HistoryEntryLayout(
-            YearMember: "Year",
-            ClubMember: "Club",
-            DivisionMember: "Division",
-            AppearancesMember: "Appearances",
-            GoalsMember: "Goals");
+            YearMember: "year",
+            ClubMember: "team",
+            DivisionMember: "division",
+            AppearancesMember: "total-apps",
+            GoalsMember: "goals");
         var nonPlayingLayout = new NonPlayingHistoryEntryLayout(
-            YearMember: "Year",
-            RoleMember: "Role",
-            ClubMember: "Club");
+            YearMember: "year",
+            RoleMember: "position",
+            ClubMember: "team");
         var layout = new SelectionLayout(
             PersonRecordKind: 1,
             PersonSearchRecordId: 73,
@@ -49,43 +50,67 @@ public sealed class SelectionContractCatalog
             SearchManagerKey: "Hhum",
             SearchTeamKey: "Ttea",
             PersonUidMember: "UID",
-            FirstNameMember: "FirstName",
-            SecondNameMember: "SecondName",
-            CommonNameMember: "CommonName",
-            PlayingHistoryMember: "PlayingHistory",
-            NonPlayingHistoryMember: "NonPlayingHistory",
+            PersonNameMember: "Name",
+            PersonSurnameMember: "Surname",
+            PersonInitialSurnameMember: "InitialSurname",
+            PersonHasCommonNameMember: "HasCommonName",
+            PersonHasNicknameMember: "HasNickname",
+            PersonGenderMember: "Gender",
+            PersonPlayingHistoryMember: "CareerStatsPerSeason",
+            PersonNonPlayingHistoryMember: "JobHistory",
             PlayingHistoryLayout: playingLayout,
             NonPlayingHistoryLayout: nonPlayingLayout,
             ManagerPersonaUidMember: "UID",
             ManagerFirstNameMember: "FirstName",
             ManagerSecondNameMember: "SecondName",
-            GeneratedMember: "IsGenerated",
-            NewgenMember: "IsNewgen",
-            HumanManagedMember: "IsHumanManaged",
+            ManagerGenderMember: "Gender",
+            ManagerPastFootballCareerMember: "PastFootballCareer",
+            ManagerPastNonFootballCareerJobAreaMember: "PastNonFootballCareerJobArea",
+            ManagerPastNonFootballCareerJobTypeMember: "PastNonFootballCareerJobType",
+            ManagerPastNonFootballCareerJobRenownMember: "PastNonFootballCareerJobRenown",
+            ManagerCoachingQualificationBadgeIdMember: "CoachingQualificationBadgeID",
+            ManagerReputationMember: "Reputation",
+            GeneratedMember: "IsVirtual",
+            NewgenMember: "Regenerated",
+            HumanManagedMember: "IsHuman",
             RetiredMember: "IsRetired");
 
-        var requiredMembers = new[]
+        var requiredMembers = new List<string>
         {
             "FM.UI.PersonReference",
-            "FM.UI.PersonReference.UID",
-            "FM.UI.PersonReference." + layout.FirstNameMember,
-            "FM.UI.PersonReference." + layout.SecondNameMember,
-            "FM.UI.PersonReference." + layout.CommonNameMember,
-            "FM.UI.PersonReference." + layout.PlayingHistoryMember,
-            "FM.UI.PersonReference." + layout.NonPlayingHistoryMember,
+            "FM.UI.PersonReference." + layout.PersonUidMember,
+            "FM.UI.PersonReference." + layout.PersonNameMember,
+            "FM.UI.PersonReference." + layout.PersonSurnameMember,
+            "FM.UI.PersonReference." + layout.PersonInitialSurnameMember,
+            "FM.UI.PersonReference." + layout.PersonHasCommonNameMember,
+            "FM.UI.PersonReference." + layout.PersonHasNicknameMember,
+            "FM.UI.PersonReference." + layout.PersonGenderMember,
+            "FM.UI.PersonReference." + layout.PersonPlayingHistoryMember,
+            "FM.UI.PersonReference." + layout.PersonNonPlayingHistoryMember,
             "FM.UI.PersonReference." + layout.GeneratedMember,
             "FM.UI.PersonReference." + layout.NewgenMember,
             "FM.UI.PersonReference." + layout.HumanManagedMember,
             "FM.UI.PersonReference." + layout.RetiredMember,
+            "FM.UI.CareerStatsReference",
+            "FM.UI.JobHistoryReference",
             "FM.UI.PersonSearchReference",
             "FM.UI.PersonSearchReference." + layout.SearchResultsMember,
             "FM.UI.PersonSearchReference." + layout.SearchCountMember,
             "FM.UI.PersonSearchReference." + layout.SearchFilterMember,
+            "FM.UI.PersonSearchReference." + layout.SearchIsShortlistMember,
             "FM.UI.ManagerPersonaReference",
-            "FM.UI.ManagerPersonaReference.UID",
+            "FM.UI.ManagerPersonaReference." + layout.ManagerPersonaUidMember,
             "FM.UI.ManagerPersonaReference." + layout.ManagerFirstNameMember,
             "FM.UI.ManagerPersonaReference." + layout.ManagerSecondNameMember,
+            "FM.UI.ManagerPersonaReference." + layout.ManagerGenderMember,
+            "FM.UI.ManagerPersonaReference." + layout.ManagerPastFootballCareerMember,
+            "FM.UI.ManagerPersonaReference." + layout.ManagerPastNonFootballCareerJobAreaMember,
+            "FM.UI.ManagerPersonaReference." + layout.ManagerPastNonFootballCareerJobTypeMember,
+            "FM.UI.ManagerPersonaReference." + layout.ManagerPastNonFootballCareerJobRenownMember,
+            "FM.UI.ManagerPersonaReference." + layout.ManagerCoachingQualificationBadgeIdMember,
+            "FM.UI.ManagerPersonaReference." + layout.ManagerReputationMember,
             "FM.UI.ManagerPersonaModule",
+            "FM.UI.GameReference",
             "FM.UI.DatabaseTableType.Person",
             "FM.UI.DatabaseTableType.PlayingHistory",
             "FM.UI.DatabaseTableType.NonPlayingHistory",
@@ -96,6 +121,7 @@ public sealed class SelectionContractCatalog
             "FM.GamePlugin.UiRecordID.PersonFilter",
             "FM.GamePlugin.UiRecordID.DatabaseRecord",
         };
+
         var profile = new CompatibilityProfile(new[] { CurrentGameBuild }, requiredMembers);
         return new SelectionContract(CurrentVersion, CurrentGameBuild, profile, layout);
     }

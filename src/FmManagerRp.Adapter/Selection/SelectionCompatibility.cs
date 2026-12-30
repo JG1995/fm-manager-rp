@@ -13,7 +13,7 @@ public sealed class SelectionCompatibility
     }
 
     public static SelectionCompatibility CurrentRuntime { get; } =
-        new(UnavailableSelectionRuntimeProbe.Instance);
+        new(LiveSelectionRuntimeProbe.Instance);
 
     public string? Check(SelectionContract contract)
     {

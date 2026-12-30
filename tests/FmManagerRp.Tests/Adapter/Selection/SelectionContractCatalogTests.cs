@@ -69,19 +69,19 @@ public sealed class SelectionContractCatalogTests
     {
         var contract = SelectionContractCatalog.Current;
 
-        Assert.Equal("IsGenerated", contract.Layout.GeneratedMember);
-        Assert.Equal("IsNewgen", contract.Layout.NewgenMember);
-        Assert.Equal("IsHumanManaged", contract.Layout.HumanManagedMember);
+        Assert.Equal("IsVirtual", contract.Layout.GeneratedMember);
+        Assert.Equal("Regenerated", contract.Layout.NewgenMember);
+        Assert.Equal("IsHuman", contract.Layout.HumanManagedMember);
         Assert.Equal("IsRetired", contract.Layout.RetiredMember);
-        Assert.Contains("FM.UI.PersonReference.IsGenerated", contract.Compatibility.RequiredInteropMembers);
-        Assert.Contains("FM.UI.PersonReference.IsNewgen", contract.Compatibility.RequiredInteropMembers);
-        Assert.Contains("FM.UI.PersonReference.IsHumanManaged", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.PersonReference.IsVirtual", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.PersonReference.Regenerated", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.PersonReference.IsHuman", contract.Compatibility.RequiredInteropMembers);
         Assert.Contains("FM.UI.PersonReference.IsRetired", contract.Compatibility.RequiredInteropMembers);
     }
 
     [Theory]
-    [InlineData("PlayingHistory")]
-    [InlineData("NonPlayingHistory")]
+    [InlineData("CareerStatsPerSeason")]
+    [InlineData("JobHistory")]
     public void Contract_RequiresPersonHistoryMembers(string memberName)
     {
         var contract = SelectionContractCatalog.Current;
@@ -97,6 +97,49 @@ public sealed class SelectionContractCatalogTests
         Assert.False(resolution.IsSupported);
         Assert.Null(resolution.Contract);
         Assert.Contains(resolution.Reasons, reason => reason.Contains(member, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Contract_UsesRealFm27PersonAndPersonaMemberNames()
+    {
+        var contract = SelectionContractCatalog.Current;
+        var layout = contract.Layout;
+
+        Assert.Equal("27.2.1+2536568", SelectionContractCatalog.CurrentGameBuild);
+        Assert.Equal("Name", layout.PersonNameMember);
+        Assert.Equal("Surname", layout.PersonSurnameMember);
+        Assert.Equal("InitialSurname", layout.PersonInitialSurnameMember);
+        Assert.Equal("HasCommonName", layout.PersonHasCommonNameMember);
+        Assert.Equal("HasNickname", layout.PersonHasNicknameMember);
+        Assert.Equal("Gender", layout.PersonGenderMember);
+        Assert.Equal("CareerStatsPerSeason", layout.PersonPlayingHistoryMember);
+        Assert.Equal("JobHistory", layout.PersonNonPlayingHistoryMember);
+        Assert.Equal("FirstName", layout.ManagerFirstNameMember);
+        Assert.Equal("SecondName", layout.ManagerSecondNameMember);
+        Assert.Equal("Gender", layout.ManagerGenderMember);
+        Assert.Equal("PastFootballCareer", layout.ManagerPastFootballCareerMember);
+        Assert.Equal("PastNonFootballCareerJobArea", layout.ManagerPastNonFootballCareerJobAreaMember);
+        Assert.Equal("PastNonFootballCareerJobType", layout.ManagerPastNonFootballCareerJobTypeMember);
+        Assert.Equal("PastNonFootballCareerJobRenown", layout.ManagerPastNonFootballCareerJobRenownMember);
+        Assert.Equal("CoachingQualificationBadgeID", layout.ManagerCoachingQualificationBadgeIdMember);
+        Assert.Equal("Reputation", layout.ManagerReputationMember);
+        Assert.Contains("FM.UI.PersonReference.CareerStatsPerSeason", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.PersonReference.JobHistory", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.ManagerPersonaReference.PastFootballCareer", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.ManagerPersonaReference.PastNonFootballCareerJobArea", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.ManagerPersonaReference.PastNonFootballCareerJobType", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.ManagerPersonaReference.PastNonFootballCareerJobRenown", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.ManagerPersonaReference.Gender", contract.Compatibility.RequiredInteropMembers);
+        Assert.Equal("year", layout.PlayingHistoryLayout.YearMember);
+        Assert.Equal("team", layout.PlayingHistoryLayout.ClubMember);
+        Assert.Equal("division", layout.PlayingHistoryLayout.DivisionMember);
+        Assert.Equal("total-apps", layout.PlayingHistoryLayout.AppearancesMember);
+        Assert.Equal("goals", layout.PlayingHistoryLayout.GoalsMember);
+        Assert.Equal("year", layout.NonPlayingHistoryLayout.YearMember);
+        Assert.Equal("position", layout.NonPlayingHistoryLayout.RoleMember);
+        Assert.Equal("team", layout.NonPlayingHistoryLayout.ClubMember);
+        Assert.Contains("FM.UI.CareerStatsReference", contract.Compatibility.RequiredInteropMembers);
+        Assert.Contains("FM.UI.JobHistoryReference", contract.Compatibility.RequiredInteropMembers);
     }
 
     [Fact]

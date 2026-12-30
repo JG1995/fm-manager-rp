@@ -4,6 +4,11 @@ using FmManagerRp.Core.People;
 
 namespace FmManagerRp.Adapter.Selection;
 
+/// <summary>
+/// Reads a person's identity and history from the live new-career source through the captured
+/// FM27 PersonReference properties. Missing, null where required, or wrongly typed values fail
+/// closed instead of being treated as empty history.
+/// </summary>
 public sealed class PersonProfileReader
 {
     private readonly ISelectionInterop _interop;
@@ -42,15 +47,24 @@ public sealed class PersonProfileReader
                 $"Person {uid} resolved to UID {uidValue.Value}.");
         }
 
-        if (!TryReadString(uid, layout.FirstNameMember, allowNull: false, out var firstName, out var error)
-            || !TryReadString(uid, layout.SecondNameMember, allowNull: false, out var secondName, out error)
-            || !TryReadString(uid, layout.CommonNameMember, allowNull: true, out var commonName, out error)
+        if (!TryReadString(uid, layout.PersonNameMember, allowNull: false, out var name, out var error)
+            || !TryReadString(uid, layout.PersonSurnameMember, allowNull: false, out var surname, out error)
+            || !TryReadString(uid, layout.PersonInitialSurnameMember, allowNull: true, out _, out error)
+            || !TryReadBoolean(uid, layout.PersonHasCommonNameMember, out var hasCommonName, out error)
+            || !TryReadBoolean(uid, layout.PersonHasNicknameMember, out _, out error)
+            || !TryReadInteger(uid, layout.PersonGenderMember, out var gender, out error)
             || !TryReadBoolean(uid, layout.GeneratedMember, out var isGenerated, out error)
             || !TryReadBoolean(uid, layout.NewgenMember, out var isNewgen, out error)
             || !TryReadBoolean(uid, layout.HumanManagedMember, out var isHumanManaged, out error)
             || !TryReadBoolean(uid, layout.RetiredMember, out var isRetired, out error))
         {
             return SelectionResults.Failure<PersonRecord>(error!);
+        }
+
+        var identityNames = ResolveIdentityNames(name!, surname!, hasCommonName);
+        if (string.IsNullOrWhiteSpace(identityNames.FirstName) || string.IsNullOrWhiteSpace(identityNames.SecondName))
+        {
+            return SelectionResults.Failure<PersonRecord>("The person identity is incomplete.");
         }
 
         var playing = ReadPlayingHistory(uid, out error);
@@ -65,10 +79,43 @@ public sealed class PersonProfileReader
             return SelectionResults.Failure<PersonRecord>(error!);
         }
 
-        var identity = new PersonIdentity(uid, firstName!, secondName!, commonName ?? string.Empty);
+        var identity = new PersonIdentity(
+            uid,
+            identityNames.FirstName,
+            identityNames.SecondName,
+            identityNames.CommonName,
+            gender);
         var history = new PersonHistory(playing, nonPlaying);
         var traits = new PersonTraits(isGenerated, isNewgen, isHumanManaged, isRetired);
         return SelectionResults.Success(new PersonRecord(identity, history, traits));
+    }
+
+    /// <summary>
+    /// FM exposes the display name and surname, not separate first-name fields. When a common name
+    /// is set, FM's Name is the common name; otherwise it is the full name, from which the surname
+    /// suffix is removed for the given name used by manager creation.
+    /// </summary>
+    private static (string FirstName, string SecondName, string CommonName) ResolveIdentityNames(
+        string name,
+        string surname,
+        bool hasCommonName)
+    {
+        var trimmedName = name.Trim();
+        var trimmedSurname = surname.Trim();
+        if (hasCommonName)
+        {
+            return (trimmedName, trimmedSurname, trimmedName);
+        }
+
+        var firstName = trimmedName;
+        if (trimmedSurname.Length > 0
+            && trimmedName.Length > trimmedSurname.Length
+            && trimmedName.EndsWith(" " + trimmedSurname, StringComparison.Ordinal))
+        {
+            firstName = trimmedName.Substring(0, trimmedName.Length - trimmedSurname.Length).TrimEnd();
+        }
+
+        return (firstName, trimmedSurname, string.Empty);
     }
 
     private bool TryReadString(
@@ -140,13 +187,56 @@ public sealed class PersonProfileReader
         return true;
     }
 
+    private bool TryReadInteger(int uid, string member, out int? value, out string? error)
+    {
+        var read = _interop.ReadPersonMember(uid, member);
+        if (!read.Succeeded || read.Value is null)
+        {
+            value = null;
+            error = read.Error ?? $"Person {uid} member '{member}' is unavailable.";
+            return false;
+        }
+
+        if (read.Value is InteropNullValue)
+        {
+            value = null;
+            error = null;
+            return true;
+        }
+
+        if (read.Value is not InteropIntegerValue integerValue
+            || integerValue.Value < int.MinValue
+            || integerValue.Value > int.MaxValue)
+        {
+            value = null;
+            error = $"Person {uid} member '{member}' is not an integer.";
+            return false;
+        }
+
+        value = (int)integerValue.Value;
+        error = null;
+        return true;
+    }
+
     private IReadOnlyList<PlayingHistoryEntry>? ReadPlayingHistory(int uid, out string? error)
     {
         var layout = _contract.Layout;
-        var read = _interop.ReadPersonMember(uid, layout.PlayingHistoryMember);
-        if (!read.Succeeded || read.Value is not InteropListValue list)
+        var read = _interop.ReadPersonMember(uid, layout.PersonPlayingHistoryMember);
+        if (!read.Succeeded || read.Value is null)
         {
-            error = read.Error ?? $"Person {uid} member '{layout.PlayingHistoryMember}' is unavailable or invalid.";
+            error = read.Error ?? $"Person {uid} member '{layout.PersonPlayingHistoryMember}' is unavailable or invalid.";
+            return null;
+        }
+
+        if (read.Value is InteropNullValue)
+        {
+            error = null;
+            return Array.Empty<PlayingHistoryEntry>();
+        }
+
+        if (read.Value is not InteropListValue list)
+        {
+            error = $"Person {uid} member '{layout.PersonPlayingHistoryMember}' is unavailable or invalid.";
             return null;
         }
 
@@ -201,10 +291,22 @@ public sealed class PersonProfileReader
     private IReadOnlyList<NonPlayingHistoryEntry>? ReadNonPlayingHistory(int uid, out string? error)
     {
         var layout = _contract.Layout;
-        var read = _interop.ReadPersonMember(uid, layout.NonPlayingHistoryMember);
-        if (!read.Succeeded || read.Value is not InteropListValue list)
+        var read = _interop.ReadPersonMember(uid, layout.PersonNonPlayingHistoryMember);
+        if (!read.Succeeded || read.Value is null)
         {
-            error = read.Error ?? $"Person {uid} member '{layout.NonPlayingHistoryMember}' is unavailable or invalid.";
+            error = read.Error ?? $"Person {uid} member '{layout.PersonNonPlayingHistoryMember}' is unavailable or invalid.";
+            return null;
+        }
+
+        if (read.Value is InteropNullValue)
+        {
+            error = null;
+            return Array.Empty<NonPlayingHistoryEntry>();
+        }
+
+        if (read.Value is not InteropListValue list)
+        {
+            error = $"Person {uid} member '{layout.PersonNonPlayingHistoryMember}' is unavailable or invalid.";
             return null;
         }
 

@@ -1,35 +1,38 @@
 {
   "schemaVersion": 1,
   "contractVersion": 1,
-  "gameBuild": "27.2.1.2536568",
+  "gameBuild": "27.2.1+2536568",
   "people": [
     {
       "members": {
         "UID": 1001,
-        "FirstName": "Álex",
-        "SecondName": "Sørensen",
-        "CommonName": "Álex",
-        "PlayingHistory": [
+        "Name": "Álex",
+        "Surname": "Sørensen",
+        "InitialSurname": "Á. Sørensen",
+        "HasCommonName": true,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
+        "IsRetired": false,
+        "CareerStatsPerSeason": [
           {
-            "Year": 2025,
-            "Club": "Synthetic Athletic",
-            "Division": "Fictional Premier",
-            "Appearances": 21,
-            "Goals": 4
+            "year": 2025,
+            "team": "Synthetic Athletic",
+            "division": "Fictional Premier",
+            "total-apps": 21,
+            "goals": 4
           },
           {
-            "Year": 2024,
-            "Club": "FC Fiktiv",
-            "Division": "Fictional First",
-            "Appearances": 14,
-            "Goals": 1
+            "year": 2024,
+            "team": "FC Fiktiv",
+            "division": "Fictional First",
+            "total-apps": 14,
+            "goals": 1
           }
         ],
-        "NonPlayingHistory": [],
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
-        "IsRetired": false
+        "JobHistory": []
       }
     }
   ]

@@ -3,7 +3,15 @@ using FmManagerRp.Core.People;
 
 namespace FmManagerRp.Core.ManagerCreation;
 
-public sealed record ManagerPersona(string FirstName, string SecondName)
+public sealed record ManagerPersona(
+    string FirstName,
+    string SecondName,
+    string CommonName = "",
+    int? Gender = null,
+    int? PastFootballCareer = null,
+    int? PastNonFootballCareerJobArea = null,
+    int? PastNonFootballCareerJobType = null,
+    int? PastNonFootballCareerJobRenown = null)
 {
     public static ManagerPersona FromPerson(PersonRecord person)
     {

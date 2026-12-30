@@ -125,8 +125,8 @@ public sealed class SelectionApplierTests
         Assert.Equal(2, env.Interop.PersonaWriteCount);
         Assert.Equal(0, env.Interop.CommitCount);
         Assert.Equal(new InteropIntegerValue(501), env.Interop.ManagerPersonaMembers["UID"]);
-        Assert.False(env.Interop.ManagerPersonaMembers.ContainsKey("PlayingHistory"));
-        Assert.False(env.Interop.ManagerPersonaMembers.ContainsKey("NonPlayingHistory"));
+        Assert.False(env.Interop.ManagerPersonaMembers.ContainsKey("CareerStatsPerSeason"));
+        Assert.False(env.Interop.ManagerPersonaMembers.ContainsKey("JobHistory"));
         Assert.True(PersonRecordComparer.AreEquivalent(selected, env.ReadPerson(1007)));
     }
 
@@ -234,7 +234,7 @@ public sealed class SelectionApplierTests
     {
         using var env = new IdentityCreationEnvironment();
         var selected = env.ReadPerson(1001);
-        env.Interop.People[1001]["SecondName"] = InteropValue.FromString("Changed");
+        env.Interop.People[1001]["Surname"] = InteropValue.FromString("Changed");
 
         var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 

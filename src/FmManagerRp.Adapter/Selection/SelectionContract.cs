@@ -16,6 +16,14 @@ public sealed record NonPlayingHistoryEntryLayout(
     string RoleMember,
     string ClubMember);
 
+/// <summary>
+/// The FM27 interop members read by the existing-person selector. The names and record
+/// identifiers are the installed FM 27.2.1+2536568 interop facts: PersonReference exposes
+/// Name, Surname, InitialSurname, HasCommonName, HasNickname, Gender, CareerStatsPerSeason,
+/// JobHistory, IsVirtual, Regenerated, IsHuman, and IsRetired; PersonSearchReference exposes
+/// PersonList, PersonListCount, PersonFilter, and PersonSearchIsShortlist; ManagerPersonaReference
+/// exposes UID, FirstName, SecondName, Gender, and its career-background fields.
+/// </summary>
 public sealed record SelectionLayout(
     int PersonRecordKind,
     int PersonSearchRecordId,
@@ -28,16 +36,26 @@ public sealed record SelectionLayout(
     string SearchManagerKey,
     string SearchTeamKey,
     string PersonUidMember,
-    string FirstNameMember,
-    string SecondNameMember,
-    string CommonNameMember,
-    string PlayingHistoryMember,
-    string NonPlayingHistoryMember,
+    string PersonNameMember,
+    string PersonSurnameMember,
+    string PersonInitialSurnameMember,
+    string PersonHasCommonNameMember,
+    string PersonHasNicknameMember,
+    string PersonGenderMember,
+    string PersonPlayingHistoryMember,
+    string PersonNonPlayingHistoryMember,
     HistoryEntryLayout PlayingHistoryLayout,
     NonPlayingHistoryEntryLayout NonPlayingHistoryLayout,
     string ManagerPersonaUidMember,
     string ManagerFirstNameMember,
     string ManagerSecondNameMember,
+    string ManagerGenderMember,
+    string ManagerPastFootballCareerMember,
+    string ManagerPastNonFootballCareerJobAreaMember,
+    string ManagerPastNonFootballCareerJobTypeMember,
+    string ManagerPastNonFootballCareerJobRenownMember,
+    string ManagerCoachingQualificationBadgeIdMember,
+    string ManagerReputationMember,
     string GeneratedMember,
     string NewgenMember,
     string HumanManagedMember,

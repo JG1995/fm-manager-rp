@@ -56,12 +56,22 @@ public sealed class SelectionManagerCreationPort : IManagerCreationPort
     {
         var result = _reader.ReadPersona();
         return result.Succeeded && result.Value is not null
-            ? CreationReadResult<ManagerPersona>.Success(
-                new ManagerPersona(result.Value.FirstName, result.Value.SecondName))
+            ? CreationReadResult<ManagerPersona>.Success(ToPersona(result.Value))
             : CreationReadResult<ManagerPersona>.Failure(result.Error ?? "The manager persona is unavailable.");
     }
 
     public CreatedManagerUidReadResult ReadCreatedManagerUid() => _reader.ReadCreatedManagerUid();
+
+    private static ManagerPersona ToPersona(ManagerPersonaSnapshot snapshot) =>
+        new(
+            snapshot.FirstName,
+            snapshot.SecondName,
+            string.Empty,
+            snapshot.Gender,
+            snapshot.PastFootballCareer,
+            snapshot.PastNonFootballCareerJobArea,
+            snapshot.PastNonFootballCareerJobType,
+            snapshot.PastNonFootballCareerJobRenown);
 }
 
 public sealed class MainThreadDispatchPort : IMainThreadDispatchPort

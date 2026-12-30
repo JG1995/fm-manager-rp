@@ -3,6 +3,7 @@
     <AssemblyName>FmManagerRp.Adapter</AssemblyName>
     <RootNamespace>FmManagerRp.Adapter</RootNamespace>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

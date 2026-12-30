@@ -1,11 +1,18 @@
 {
   "schemaVersion": 1,
   "contractVersion": 1,
-  "gameBuild": "27.2.1.2536568",
+  "gameBuild": "27.2.1+2536568",
   "managerPersonaMembers": {
     "UID": 501,
     "FirstName": "Álex",
-    "SecondName": "Sørensen"
+    "SecondName": "Sørensen",
+    "Gender": 1,
+    "PastFootballCareer": 2,
+    "PastNonFootballCareerJobArea": 1,
+    "PastNonFootballCareerJobType": 3,
+    "PastNonFootballCareerJobRenown": 4,
+    "CoachingQualificationBadgeID": 5,
+    "Reputation": 600
   },
   "createdManagerUid": 2001
 }

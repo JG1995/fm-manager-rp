@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "contractVersion": 1,
-  "gameBuild": "27.2.1.2536568",
+  "gameBuild": "27.2.1+2536568",
   "searchMembers": {
     "PersonList": [
       {
@@ -57,62 +57,71 @@
     {
       "members": {
         "UID": 1001,
-        "FirstName": "Álex",
-        "SecondName": "Sørensen",
-        "CommonName": "Álex",
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
+        "Name": "Álex",
+        "Surname": "Sørensen",
+        "InitialSurname": "Á. Sørensen",
+        "HasCommonName": true,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
         "IsRetired": false,
-        "PlayingHistory": [
+        "CareerStatsPerSeason": [
           {
-            "Year": 2025,
-            "Club": "Synthetic Athletic",
-            "Division": "Fictional Premier",
-            "Appearances": 21,
-            "Goals": 4
+            "year": 2025,
+            "team": "Synthetic Athletic",
+            "division": "Fictional Premier",
+            "total-apps": 21,
+            "goals": 4
           },
           {
-            "Year": 2024,
-            "Club": "FC Fiktiv",
-            "Division": "Fictional First",
-            "Appearances": 14,
-            "Goals": 1
+            "year": 2024,
+            "team": "FC Fiktiv",
+            "division": "Fictional First",
+            "total-apps": 14,
+            "goals": 1
           }
         ],
-        "NonPlayingHistory": []
+        "JobHistory": []
       }
     },
     {
       "members": {
         "UID": 1002,
-        "FirstName": "Mia",
-        "SecondName": "O'Neil",
-        "CommonName": "Mia",
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
+        "Name": "Mia",
+        "Surname": "O'Neil",
+        "InitialSurname": "M. O'Neil",
+        "HasCommonName": true,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
         "IsRetired": false,
-        "PlayingHistory": [],
-        "NonPlayingHistory": []
+        "CareerStatsPerSeason": [],
+        "JobHistory": []
       }
     },
     {
       "members": {
         "UID": 1003,
-        "FirstName": "若林",
-        "SecondName": "蓮",
-        "CommonName": null,
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
+        "Name": "若林 蓮",
+        "Surname": "蓮",
+        "InitialSurname": "若. 蓮",
+        "HasCommonName": false,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
         "IsRetired": false,
-        "PlayingHistory": [],
-        "NonPlayingHistory": [
+        "CareerStatsPerSeason": [],
+        "JobHistory": [
           {
-            "Year": 2025,
-            "Role": "Head of Youth",
-            "Club": "Synthetic Athletic"
+            "year": 2025,
+            "position": "Head of Youth",
+            "team": "Synthetic Athletic"
           }
         ]
       }
@@ -120,83 +129,98 @@
     {
       "members": {
         "UID": 1004,
-        "FirstName": "Genny",
-        "SecondName": "Generated",
-        "CommonName": "Genny",
-        "IsGenerated": true,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
+        "Name": "Genny",
+        "Surname": "Generated",
+        "InitialSurname": "G. Generated",
+        "HasCommonName": true,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": true,
+        "Regenerated": false,
+        "IsHuman": false,
         "IsRetired": false,
-        "PlayingHistory": [],
-        "NonPlayingHistory": []
+        "CareerStatsPerSeason": [],
+        "JobHistory": []
       }
     },
     {
       "members": {
         "UID": 1005,
-        "FirstName": "Neo",
-        "SecondName": "Newgen",
-        "CommonName": "Neo",
-        "IsGenerated": false,
-        "IsNewgen": true,
-        "IsHumanManaged": false,
+        "Name": "Neo",
+        "Surname": "Newgen",
+        "InitialSurname": "N. Newgen",
+        "HasCommonName": true,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": true,
+        "IsHuman": false,
         "IsRetired": false,
-        "PlayingHistory": [],
-        "NonPlayingHistory": []
+        "CareerStatsPerSeason": [],
+        "JobHistory": []
       }
     },
     {
       "members": {
         "UID": 1006,
-        "FirstName": "Hugo",
-        "SecondName": "Manager",
-        "CommonName": "Hugo",
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": true,
+        "Name": "Hugo",
+        "Surname": "Manager",
+        "InitialSurname": "H. Manager",
+        "HasCommonName": true,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": true,
         "IsRetired": false,
-        "PlayingHistory": [],
-        "NonPlayingHistory": []
+        "CareerStatsPerSeason": [],
+        "JobHistory": []
       }
     },
     {
       "members": {
         "UID": 1007,
-        "FirstName": "Retired",
-        "SecondName": "Real",
-        "CommonName": "Retired Real",
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
+        "Name": "Retired Real",
+        "Surname": "Real",
+        "InitialSurname": "R. Real",
+        "HasCommonName": false,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
         "IsRetired": true,
-        "PlayingHistory": [
+        "CareerStatsPerSeason": [
           {
-            "Year": 2024,
-            "Club": "Fútbol Ñandú",
-            "Division": "Liga Única",
-            "Appearances": 30,
-            "Goals": 12
+            "year": 2024,
+            "team": "Fútbol Ñandú",
+            "division": "Liga Única",
+            "total-apps": 30,
+            "goals": 12
           }
         ],
-        "NonPlayingHistory": []
+        "JobHistory": []
       }
     },
     {
       "members": {
         "UID": 1008,
-        "FirstName": "Álex",
-        "SecondName": "Sørensen",
-        "CommonName": "Álex",
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
+        "Name": "Álex",
+        "Surname": "Sørensen",
+        "InitialSurname": "Á. Sørensen",
+        "HasCommonName": true,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
         "IsRetired": false,
-        "PlayingHistory": [],
-        "NonPlayingHistory": [
+        "CareerStatsPerSeason": [],
+        "JobHistory": [
           {
-            "Year": 2023,
-            "Role": "Scout",
-            "Club": "Fictional United"
+            "year": 2023,
+            "position": "Scout",
+            "team": "Fictional United"
           }
         ]
       }
@@ -204,48 +228,65 @@
     {
       "members": {
         "UID": 1009,
-        "FirstName": "Broken",
-        "CommonName": null,
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
+        "Name": "Broken",
+        "Surname": null,
+        "InitialSurname": null,
+        "HasCommonName": false,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
         "IsRetired": false,
-        "PlayingHistory": [],
-        "NonPlayingHistory": []
+        "CareerStatsPerSeason": [],
+        "JobHistory": []
       }
     },
     {
       "members": {
         "UID": 1010,
-        "FirstName": "Unreadable",
-        "SecondName": "History",
-        "CommonName": null,
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
+        "Name": "Unreadable History",
+        "Surname": "History",
+        "InitialSurname": "U. History",
+        "HasCommonName": false,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
         "IsRetired": false,
-        "NonPlayingHistory": []
+        "JobHistory": []
       }
     },
     {
       "members": {
         "UID": 1011,
-        "FirstName": "Åsa",
-        "SecondName": "Öberg",
-        "CommonName": "Åsa",
-        "IsGenerated": false,
-        "IsNewgen": false,
-        "IsHumanManaged": false,
+        "Name": "Åsa",
+        "Surname": "Öberg",
+        "InitialSurname": "Å. Öberg",
+        "HasCommonName": true,
+        "HasNickname": false,
+        "Gender": 1,
+        "IsVirtual": false,
+        "Regenerated": false,
+        "IsHuman": false,
         "IsRetired": false,
-        "PlayingHistory": [],
-        "NonPlayingHistory": []
+        "CareerStatsPerSeason": [],
+        "JobHistory": []
       }
     }
   ],
   "managerPersonaMembers": {
     "UID": 501,
     "FirstName": "Placeholder",
-    "SecondName": "Manager"
+    "SecondName": "Manager",
+    "Gender": 1,
+    "PastFootballCareer": 2,
+    "PastNonFootballCareerJobArea": 1,
+    "PastNonFootballCareerJobType": 3,
+    "PastNonFootballCareerJobRenown": 4,
+    "CoachingQualificationBadgeID": 5,
+    "Reputation": 600
   },
   "finalizeManagerUid": 2005
 }
