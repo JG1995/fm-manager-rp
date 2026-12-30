@@ -417,10 +417,10 @@ public sealed class ExistingPersonIdentityCreation
             return Failed(originalRead.Error ?? "The original person is unavailable.", pending, managerUid, false);
         }
 
-        var originalUnchanged = IsOriginalUnchanged(pending.OriginalUid);
-        if (_capturedOriginal is not null
-            && _capturedOriginal.Identity.Uid == pending.OriginalUid
-            && !originalUnchanged)
+        var originalUnchanged = _capturedOriginal is null
+            || _capturedOriginal.Identity.Uid != pending.OriginalUid
+            || PersonRecordComparer.AreEquivalent(_capturedOriginal, originalRead.Value);
+        if (!originalUnchanged)
         {
             return PersistFailure(
                 pending,

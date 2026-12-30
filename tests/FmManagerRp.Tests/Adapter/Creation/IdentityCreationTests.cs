@@ -306,6 +306,42 @@ public sealed class IdentityCreationTests
     }
 
     [Fact]
+    public void CompleteCreation_RedundantOriginalReadFailure_DoesNotMarkOriginalChanged()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        var originalReadCount = 0;
+        env.Interop.OnInteropCall = name =>
+        {
+            if (string.Equals(name, "CommitManagerCreation", StringComparison.Ordinal))
+            {
+                env.Interop.OnInteropCall = readCall =>
+                {
+                    if (string.Equals(readCall, "ReadPerson:UID", StringComparison.Ordinal))
+                    {
+                        originalReadCount++;
+                        if (originalReadCount == 2)
+                        {
+                            env.Interop.People.Remove(1001);
+                        }
+                    }
+                };
+            }
+        };
+
+        var outcome = env.Creation.CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Verified, outcome.Status);
+        Assert.True(outcome.Succeeded);
+        Assert.True(outcome.OriginalUnchanged);
+        Assert.Equal(1, originalReadCount);
+        Assert.Equal(1, env.Interop.CommitCount);
+        Assert.Equal(OperationState.IdentityVerified, env.Journal.Read().Record!.State);
+        Assert.NotNull(env.Interop.People[1001]);
+    }
+
+    [Fact]
     public void CompleteCreation_UnreadableOriginalAfterCommit_LeavesPendingJournalAndCanRecover()
     {
         using var env = new IdentityCreationEnvironment();
