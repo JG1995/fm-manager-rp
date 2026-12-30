@@ -201,6 +201,43 @@ public sealed class OperationStateMachineTests
         Assert.False(_machine.BeginRetirement(equalManagerUid).Succeeded);
     }
 
+    [Fact]
+    public void FailIdentity_Pending_BecomesIdentityVerificationFailed()
+    {
+        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+
+        var transition = _machine.FailIdentity(started, "The original person changed.", 200);
+
+        Assert.True(transition.Succeeded);
+        Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
+        Assert.Equal(200, transition.Record.NewManagerUid);
+        Assert.Equal("The original person changed.", transition.Record.Outcome);
+        Assert.False(_machine.BeginHistory(transition.Record).Succeeded);
+    }
+
+    [Fact]
+    public void FailIdentity_EqualOrInvalidManagerUid_DropsAmbiguousUid()
+    {
+        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+
+        var equal = _machine.FailIdentity(started, "Ambiguous.", 100);
+        var nonPositive = _machine.FailIdentity(started, "Invalid.", 0);
+
+        Assert.Equal(OperationState.IdentityVerificationFailed, equal.Record!.State);
+        Assert.Null(equal.Record.NewManagerUid);
+        Assert.Null(nonPositive.Record!.NewManagerUid);
+    }
+
+    [Fact]
+    public void FailIdentity_RequiresPendingState()
+    {
+        var verified = Verify();
+
+        var transition = _machine.FailIdentity(verified, "Too late.");
+
+        Assert.False(transition.Succeeded);
+    }
+
     private OperationRecord Verify() =>
         _machine.VerifyIdentity(
             _machine.StartIdentityOperation("27.1", 100).Record!,

@@ -89,6 +89,11 @@ internal static class SelectionFixtures
             interop.SetCreatedManagerUid(createdManagerUid.GetInt32());
         }
 
+        if (root.TryGetProperty("finalizeManagerUid", out var finalizeManagerUid))
+        {
+            interop.PendingManagerUid = finalizeManagerUid.GetInt32();
+        }
+
         return interop;
     }
 
@@ -135,6 +140,22 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
 
     public Dictionary<string, InteropValue> ManagerPersonaMembers { get; } = new(StringComparer.Ordinal);
 
+    public int? PendingManagerUid { get; set; }
+
+    public bool CommitShouldFail { get; set; }
+
+    public string CommitFailure { get; set; } = "Manager creation was rejected.";
+
+    public bool PersonaWriteShouldFail { get; set; }
+
+    public string PersonaWriteFailure { get; set; } = "Manager persona could not be updated.";
+
+    public int CommitCount { get; private set; }
+
+    public int PersonaWriteCount { get; private set; }
+
+    public Action<string>? OnInteropCall { get; set; }
+
     public void SetCreatedManagerUid(int uid)
     {
         _createdManagerUid = uid;
@@ -145,6 +166,7 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
 
     public InteropReadResult ReadSearchMember(string member)
     {
+        OnInteropCall?.Invoke($"ReadSearch:{member}");
         return SearchMembers.TryGetValue(member, out var value)
             ? InteropReadResult.Success(value)
             : InteropReadResult.Failure($"Search member '{member}' is unavailable.");
@@ -152,6 +174,7 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
 
     public InteropReadResult ReadPersonMember(int uid, string member)
     {
+        OnInteropCall?.Invoke($"ReadPerson:{member}");
         return People.TryGetValue(uid, out var members) && members.TryGetValue(member, out var value)
             ? InteropReadResult.Success(value)
             : InteropReadResult.Failure($"Person {uid} member '{member}' is unavailable.");
@@ -159,6 +182,7 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
 
     public InteropReadResult ReadManagerPersonaMember(string member)
     {
+        OnInteropCall?.Invoke($"ReadManagerPersona:{member}");
         return ManagerPersonaMembers.TryGetValue(member, out var value)
             ? InteropReadResult.Success(value)
             : InteropReadResult.Failure($"Manager persona member '{member}' is unavailable.");
@@ -166,8 +190,35 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
 
     public InteropReadResult ReadCreatedManagerUid()
     {
+        OnInteropCall?.Invoke("ReadCreatedManagerUid");
         return _hasCreatedManagerUid
             ? InteropReadResult.Success(InteropValue.FromInteger(_createdManagerUid))
             : InteropReadResult.Failure("The created manager UID is unavailable.");
+    }
+
+    public InteropActionResult WriteManagerPersonaMember(string member, InteropValue value)
+    {
+        OnInteropCall?.Invoke($"WriteManagerPersona:{member}");
+        PersonaWriteCount++;
+        if (PersonaWriteShouldFail)
+        {
+            return InteropActionResult.Failure(PersonaWriteFailure);
+        }
+
+        ManagerPersonaMembers[member] = value;
+        return InteropActionResult.Ok();
+    }
+
+    public InteropActionResult CommitManagerCreation()
+    {
+        OnInteropCall?.Invoke("CommitManagerCreation");
+        CommitCount++;
+        if (CommitShouldFail || !PendingManagerUid.HasValue)
+        {
+            return InteropActionResult.Failure(CommitFailure);
+        }
+
+        SetCreatedManagerUid(PendingManagerUid.Value);
+        return InteropActionResult.Ok();
     }
 }

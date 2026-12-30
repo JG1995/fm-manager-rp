@@ -71,6 +71,29 @@ public sealed class OperationStateMachine
         return OperationTransition.Accepted(next);
     }
 
+    public OperationTransition FailIdentity(OperationRecord record, string error, int? newManagerUid = null)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+
+        if (record.State != OperationState.IdentityPending)
+        {
+            return OperationTransition.Rejected("Identity failure requires a pending identity operation.");
+        }
+
+        var distinctManagerUid = newManagerUid.HasValue
+            && newManagerUid.Value > 0
+            && newManagerUid.Value != record.OriginalUid
+            ? newManagerUid
+            : null;
+        return OperationTransition.Accepted(record with
+        {
+            NewManagerUid = distinctManagerUid,
+            State = OperationState.IdentityVerificationFailed,
+            UpdatedAtUtc = _utcNow(),
+            Outcome = string.IsNullOrWhiteSpace(error) ? "Identity verification failed." : error,
+        });
+    }
+
     public OperationTransition AbandonUncreated(OperationRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);

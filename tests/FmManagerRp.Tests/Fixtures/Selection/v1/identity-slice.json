@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "contractVersion": 1,
+  "gameBuild": "27.2.1.2536568",
+  "people": [
+    {
+      "members": {
+        "UID": 1003,
+        "FirstName": "若林",
+        "SecondName": "蓮",
+        "CommonName": null,
+        "PlayingHistory": [],
+        "NonPlayingHistory": [
+          {
+            "Year": 2025,
+            "Role": "Head of Youth",
+            "Club": "Synthetic Athletic"
+          }
+        ]
+      }
+    }
+  ],
+  "managerPersonaMembers": {
+    "UID": 501,
+    "FirstName": "Placeholder",
+    "SecondName": "Manager"
+  },
+  "finalizeManagerUid": 2003
+}

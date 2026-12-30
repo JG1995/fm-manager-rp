@@ -1,0 +1,50 @@
+using FmManagerRp.Core.People;
+using Xunit;
+
+namespace FmManagerRp.Tests.Core;
+
+public sealed class PersonRecordComparerTests
+{
+    private static readonly PersonIdentity Identity = new(10, "José", "Müller", "若");
+
+    [Fact]
+    public void AreEquivalent_IdenticalRecords_ReturnsTrue()
+    {
+        var first = Record("Club A");
+        var second = Record("Club A");
+
+        Assert.True(PersonRecordComparer.AreEquivalent(first, second));
+    }
+
+    [Fact]
+    public void AreEquivalent_ChangedIdentity_ReturnsFalse()
+    {
+        var first = Record("Club A");
+        var second = first with { Identity = first.Identity with { SecondName = "Changed" } };
+
+        Assert.False(PersonRecordComparer.AreEquivalent(first, second));
+    }
+
+    [Fact]
+    public void AreEquivalent_ChangedHistoryEntry_ReturnsFalse()
+    {
+        var first = Record("Club A");
+        var second = Record("Club B");
+
+        Assert.False(PersonRecordComparer.AreEquivalent(first, second));
+    }
+
+    [Fact]
+    public void AreEquivalent_MissingHistory_ReturnsFalse()
+    {
+        var first = Record("Club A");
+
+        Assert.False(PersonRecordComparer.AreEquivalent(first, first with { History = null }));
+    }
+
+    private static PersonRecord Record(string club) => new(
+        Identity,
+        new PersonHistory(
+            new[] { new PlayingHistoryEntry(2025, club, "Fictional Premier", 12, 3) },
+            new[] { new NonPlayingHistoryEntry(2026, "Coach", club) }));
+}

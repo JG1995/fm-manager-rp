@@ -9,4 +9,8 @@ public interface ISelectionInterop
     InteropReadResult ReadManagerPersonaMember(string member);
 
     InteropReadResult ReadCreatedManagerUid();
+
+    InteropActionResult WriteManagerPersonaMember(string member, InteropValue value);
+
+    InteropActionResult CommitManagerCreation();
 }
