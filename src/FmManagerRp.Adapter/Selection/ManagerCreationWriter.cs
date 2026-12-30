@@ -25,6 +25,14 @@ public sealed class ManagerCreationWriter
         }
 
         var layout = _contract.Layout;
+        var previousFirstName = _interop.ReadManagerPersonaMember(layout.ManagerFirstNameMember);
+        if (!previousFirstName.Succeeded || previousFirstName.Value is null)
+        {
+            return SelectionActionResult.Failed(
+                previousFirstName.Error
+                ?? $"Manager persona member '{layout.ManagerFirstNameMember}' could not be read before writing.");
+        }
+
         var firstName = _interop.WriteManagerPersonaMember(
             layout.ManagerFirstNameMember,
             InteropValue.FromString(persona.FirstName));
@@ -39,8 +47,19 @@ public sealed class ManagerCreationWriter
             InteropValue.FromString(persona.SecondName));
         if (!secondName.Succeeded)
         {
-            return SelectionActionResult.Failed(
-                secondName.Error ?? $"Manager persona member '{layout.ManagerSecondNameMember}' could not be written.");
+            var error = secondName.Error
+                ?? $"Manager persona member '{layout.ManagerSecondNameMember}' could not be written.";
+            var rollback = _interop.WriteManagerPersonaMember(
+                layout.ManagerFirstNameMember,
+                previousFirstName.Value);
+            if (!rollback.Succeeded)
+            {
+                var rollbackError = rollback.Error
+                    ?? $"Manager persona member '{layout.ManagerFirstNameMember}' could not be restored.";
+                error = $"{error} {rollbackError}";
+            }
+
+            return SelectionActionResult.Failed(error);
         }
 
         return SelectionActionResult.Ok();

@@ -148,6 +148,8 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
 
     public bool PersonaWriteShouldFail { get; set; }
 
+    public string? PersonaWriteFailMember { get; set; }
+
     public string PersonaWriteFailure { get; set; } = "Manager persona could not be updated.";
 
     public bool CreatedManagerUidReadShouldFail { get; set; }
@@ -209,7 +211,7 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
     {
         OnInteropCall?.Invoke($"WriteManagerPersona:{member}");
         PersonaWriteCount++;
-        if (PersonaWriteShouldFail)
+        if (PersonaWriteShouldFail || string.Equals(PersonaWriteFailMember, member, StringComparison.Ordinal))
         {
             return InteropActionResult.Failure(PersonaWriteFailure);
         }

@@ -275,6 +275,25 @@ public sealed class SelectionApplierTests
     }
 
     [Fact]
+    public void Apply_SecondPersonaWriteFailure_RestoresFirstFieldAndClearsJournal()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var selected = env.ReadPerson(1011);
+        env.Interop.PersonaWriteFailMember = "SecondName";
+
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+
+        Assert.Equal(SelectionApplyStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.False(string.IsNullOrWhiteSpace(outcome.Error));
+        Assert.Equal(0, env.Interop.CommitCount);
+        Assert.Equal(JournalReadStatus.Missing, env.Journal.Read().Status);
+        Assert.Equal(OperationState.Abandoned, outcome.Operation!.State);
+        env.AssertManagerPersonaUnchanged();
+        Assert.True(PersonRecordComparer.AreEquivalent(selected, env.ReadPerson(1011)));
+    }
+
+    [Fact]
     public void Apply_FromWorkerThread_DispatchesEveryInteropCallToMainThread()
     {
         using var env = new IdentityCreationEnvironment();
