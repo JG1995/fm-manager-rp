@@ -32,7 +32,7 @@ public sealed class SelectionApplierTests
             }
         };
 
-        var outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 
         Assert.Equal(SelectionApplyStatus.Applied, outcome.Status);
         Assert.True(outcome.Succeeded);
@@ -70,7 +70,7 @@ public sealed class SelectionApplierTests
         Assert.True(view.Result!.Confirmed);
         Assert.Equal(0, env.Interop.PersonaWriteCount);
 
-        var outcome = env.Applier.Apply(view.Result);
+        var outcome = env.Creation.Apply(view.Result);
 
         Assert.True(outcome.Succeeded);
         Assert.Equal(new InteropStringValue("Åsa"), env.Interop.ManagerPersonaMembers["FirstName"]);
@@ -84,7 +84,7 @@ public sealed class SelectionApplierTests
     public void Apply_LeavesManagerCreationFieldsEditableAndPreservesUserEditsAndFmValidation()
     {
         using var env = new ApplierEnvironment();
-        var outcome = env.Applier.Apply(env.Confirm(1002));
+        var outcome = env.Creation.Apply(env.Confirm(1002));
 
         Assert.True(outcome.Succeeded);
         Assert.Equal(new InteropStringValue("Mia"), env.Interop.ManagerPersonaMembers["FirstName"]);
@@ -116,7 +116,7 @@ public sealed class SelectionApplierTests
         var calls = new List<string>();
         env.Interop.OnInteropCall = calls.Add;
 
-        var outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 
         Assert.True(outcome.Succeeded);
         var writes = calls.Where(call => call.StartsWith("WriteManagerPersona:", StringComparison.Ordinal)).ToArray();
@@ -143,7 +143,7 @@ public sealed class SelectionApplierTests
         using var env = new ApplierEnvironment();
         var selected = env.ReadPerson(uid);
 
-        var outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 
         Assert.True(outcome.Succeeded);
         Assert.Equal(new InteropStringValue(firstName), env.Interop.ManagerPersonaMembers["FirstName"]);
@@ -163,8 +163,8 @@ public sealed class SelectionApplierTests
     {
         using var env = new ApplierEnvironment();
 
-        var cancelled = env.Applier.Apply(ExistingPersonSelectionResult.Cancelled());
-        var malformed = env.Applier.Apply(new ExistingPersonSelectionResult(true, null));
+        var cancelled = env.Creation.Apply(ExistingPersonSelectionResult.Cancelled());
+        var malformed = env.Creation.Apply(new ExistingPersonSelectionResult(true, null));
 
         Assert.Equal(SelectionApplyStatus.Rejected, cancelled.Status);
         Assert.False(cancelled.Succeeded);
@@ -183,7 +183,7 @@ public sealed class SelectionApplierTests
         var selected = env.ReadPerson(1001);
         env.Interop.People.Remove(1001);
 
-        var outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 
         Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
         Assert.Contains("live new-career source", outcome.Error, StringComparison.OrdinalIgnoreCase);
@@ -198,7 +198,7 @@ public sealed class SelectionApplierTests
         var selected = env.ReadPerson(1001);
         env.Interop.People[1001]["SecondName"] = InteropValue.FromString("Changed");
 
-        var outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 
         Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
         Assert.Contains("changed", outcome.Error, StringComparison.OrdinalIgnoreCase);
@@ -212,7 +212,7 @@ public sealed class SelectionApplierTests
         using var env = new ApplierEnvironment();
         var selected = env.ReadPerson(1004);
 
-        var outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 
         Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
         Assert.Contains("generated", outcome.Error, StringComparison.OrdinalIgnoreCase);
@@ -227,7 +227,7 @@ public sealed class SelectionApplierTests
             contract: SelectionContractCatalog.Current with { Version = 999 });
         var selected = env.ReadPerson(1001);
 
-        var outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 
         Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
         Assert.Contains("version", outcome.Error, StringComparison.OrdinalIgnoreCase);
@@ -242,7 +242,7 @@ public sealed class SelectionApplierTests
         var selected = env.ReadPerson(1001);
         env.BlockJournalTempPath();
 
-        var outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 
         Assert.Equal(SelectionApplyStatus.Failed, outcome.Status);
         Assert.False(outcome.Succeeded);
@@ -263,7 +263,7 @@ public sealed class SelectionApplierTests
         var selected = env.ReadPerson(1001);
         env.Interop.PersonaWriteShouldFail = true;
 
-        var outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+        var outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
 
         Assert.Equal(SelectionApplyStatus.Failed, outcome.Status);
         Assert.False(outcome.Succeeded);
@@ -294,7 +294,7 @@ public sealed class SelectionApplierTests
         {
             try
             {
-                outcome = env.Applier.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
+                outcome = env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(selected));
             }
             catch (Exception exception)
             {
@@ -334,7 +334,7 @@ public sealed class SelectionApplierTests
             Dispatcher = new MainThreadDispatcher();
             JournalPath = Path.Combine(_directory, "operation.json");
             Journal = new OperationJournal(JournalPath);
-            Applier = new ExistingPersonSelectionApplier(Interop, Contract, Journal, Dispatcher);
+            Creation = new ExistingPersonIdentityCreation(Interop, Contract, Journal, Dispatcher);
             _managerPersonaBefore = new Dictionary<string, InteropValue>(
                 Interop.ManagerPersonaMembers,
                 StringComparer.Ordinal);
@@ -350,7 +350,7 @@ public sealed class SelectionApplierTests
 
         public OperationJournal Journal { get; }
 
-        public ExistingPersonSelectionApplier Applier { get; }
+        public ExistingPersonIdentityCreation Creation { get; }
 
         public PersonRecord ReadPerson(int uid)
         {

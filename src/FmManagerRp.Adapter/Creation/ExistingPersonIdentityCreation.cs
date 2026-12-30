@@ -42,7 +42,7 @@ public sealed record SelectionApplyOutcome(
 /// supported persona fields, leaves FM's controls editable and validation untouched, and
 /// journals the original before manager creation can be finalized.
 /// </summary>
-public sealed class ExistingPersonSelectionApplier
+public sealed class ExistingPersonIdentityCreation
 {
     private readonly ISelectionInterop _interop;
     private readonly SelectionContract _contract;
@@ -52,7 +52,7 @@ public sealed class ExistingPersonSelectionApplier
     private readonly PersonProfileReader _profileReader;
     private readonly ManagerCreationWriter _creationWriter;
 
-    public ExistingPersonSelectionApplier(
+    public ExistingPersonIdentityCreation(
         ISelectionInterop interop,
         SelectionContract contract,
         OperationJournal journal,
