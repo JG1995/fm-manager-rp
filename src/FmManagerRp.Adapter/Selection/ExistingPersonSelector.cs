@@ -57,25 +57,12 @@ public sealed class ExistingPersonSelector
     private ConfirmationValidation ValidateConfirmation(PersonPreview preview)
     {
         var read = _dispatcher.Invoke(() => _profileReader.Read(preview.Uid));
-        if (!read.Succeeded || read.Value is null)
-        {
-            return ConfirmationValidation.Rejected(
-                $"The selected person no longer resolves in the live new-career source: {read.Error}");
-        }
-
-        var eligibility = PersonEligibility.Evaluate(read.Value);
-        if (!eligibility.IsEligible)
-        {
-            return ConfirmationValidation.Rejected(
-                eligibility.Reason ?? "The selected person is not eligible.");
-        }
-
-        if (!PersonRecordComparer.AreSameIdentityAndHistory(preview.Person, read.Value))
-        {
-            return ConfirmationValidation.Rejected(
-                "The selected person changed in the live new-career source. Review the selection again.");
-        }
-
-        return ConfirmationValidation.Ok(read.Value);
+        var validation = LiveSelectionRevalidator.Revalidate(
+            preview.Person,
+            read.Succeeded ? read.Value : null,
+            read.Error);
+        return validation.Succeeded && validation.Person is not null
+            ? ConfirmationValidation.Ok(validation.Person)
+            : ConfirmationValidation.Rejected(validation.Error ?? "The selected person could not be confirmed.");
     }
 }

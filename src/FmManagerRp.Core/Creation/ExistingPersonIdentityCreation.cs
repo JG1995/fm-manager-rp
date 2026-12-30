@@ -67,26 +67,16 @@ public sealed class ExistingPersonIdentityCreation
 
         var selected = selection.SelectedPerson;
         var liveRead = _dispatcher.Invoke(() => _profiles.ReadPerson(selected.Identity.Uid));
-        if (!liveRead.Succeeded || liveRead.Value is null)
+        var validation = LiveSelectionRevalidator.Revalidate(
+            selected,
+            liveRead.Succeeded ? liveRead.Value : null,
+            liveRead.Error);
+        if (!validation.Succeeded || validation.Person is null)
         {
-            return SelectionApplyOutcome.Rejected(
-                $"The selected person no longer resolves in the live new-career source: {liveRead.Error}");
+            return SelectionApplyOutcome.Rejected(validation.Error!);
         }
 
-        var live = liveRead.Value;
-        var eligibility = PersonEligibility.Evaluate(live);
-        if (!eligibility.IsEligible)
-        {
-            return SelectionApplyOutcome.Rejected(
-                eligibility.Reason ?? "The selected person is not eligible.");
-        }
-
-        if (!PersonRecordComparer.AreSameIdentityAndHistory(selected, live))
-        {
-            return SelectionApplyOutcome.Rejected(
-                "The selected person changed in the live new-career source. Review the selection again.");
-        }
-
+        var live = validation.Person;
         var persona = ManagerPersona.FromPerson(live);
         var started = _stateMachine.StartIdentityOperation(_compatibility.GameBuild, live.Identity.Uid);
         if (!started.Succeeded)
