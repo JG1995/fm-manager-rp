@@ -186,6 +186,87 @@ public sealed class MainThreadDispatcherTests
     }
 
     [Fact]
+    public void Invoke_CallbackAlreadyStartedBeforeTimeout_WaitsForCompletionAndReturnsResult()
+    {
+        var dispatcher = new MainThreadDispatcher(TimeSpan.FromMilliseconds(50));
+        using var started = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var result = 0;
+        var completed = false;
+        Exception? error = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                result = dispatcher.Invoke(() =>
+                {
+                    started.Set();
+                    release.Wait();
+                    completed = true;
+                    return 42;
+                });
+            }
+            catch (Exception exception)
+            {
+                error = exception;
+            }
+        });
+        var releaser = new Thread(() =>
+        {
+            started.Wait(TimeSpan.FromSeconds(5));
+            Thread.Sleep(150);
+            release.Set();
+        });
+
+        worker.Start();
+        releaser.Start();
+        var pumpUntil = DateTime.UtcNow.AddSeconds(5);
+        while (worker.IsAlive && DateTime.UtcNow < pumpUntil)
+        {
+            dispatcher.Pump();
+            Thread.Sleep(1);
+        }
+
+        worker.Join(TimeSpan.FromSeconds(1));
+        releaser.Join(TimeSpan.FromSeconds(1));
+
+        Assert.Null(error);
+        Assert.False(worker.IsAlive);
+        Assert.Equal(42, result);
+        Assert.True(completed);
+    }
+
+    [Fact]
+    public void Invoke_TimedOutBeforeExecution_PreventsCallbackFromRunningWhenPumpedLater()
+    {
+        var dispatcher = new MainThreadDispatcher(TimeSpan.FromMilliseconds(50));
+        var executed = false;
+        Exception? error = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                dispatcher.Invoke(() =>
+                {
+                    executed = true;
+                    return 1;
+                });
+            }
+            catch (Exception exception)
+            {
+                error = exception;
+            }
+        });
+        worker.Start();
+
+        Assert.True(worker.Join(TimeSpan.FromSeconds(5)));
+        Assert.IsType<TimeoutException>(error);
+
+        dispatcher.Pump();
+        Assert.False(executed);
+    }
+
+    [Fact]
     public void Post_NullAction_Throws()
     {
         var dispatcher = new MainThreadDispatcher();

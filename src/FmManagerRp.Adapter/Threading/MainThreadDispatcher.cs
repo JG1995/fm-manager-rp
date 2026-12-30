@@ -43,9 +43,8 @@ public sealed class MainThreadDispatcher : IMainThreadDispatcher
             _queue.Enqueue(call.Run);
         }
 
-        if (!call.Wait(_invokeTimeout))
+        if (!call.Wait(_invokeTimeout) && call.Cancel())
         {
-            call.Cancel();
             throw new TimeoutException("The main-thread dispatch did not complete before the timeout.");
         }
 
@@ -88,7 +87,8 @@ public sealed class MainThreadDispatcher : IMainThreadDispatcher
     {
         private readonly Func<T> _callback;
         private readonly TaskCompletionSource<T> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private int _cancelled;
+        private readonly object _stateGate = new();
+        private PendingState _state = PendingState.Pending;
 
         public PendingCall(Func<T> callback)
         {
@@ -97,9 +97,14 @@ public sealed class MainThreadDispatcher : IMainThreadDispatcher
 
         public void Run()
         {
-            if (Volatile.Read(ref _cancelled) != 0)
+            lock (_stateGate)
             {
-                return;
+                if (_state != PendingState.Pending)
+                {
+                    return;
+                }
+
+                _state = PendingState.Started;
             }
 
             try
@@ -124,8 +129,27 @@ public sealed class MainThreadDispatcher : IMainThreadDispatcher
             }
         }
 
-        public void Cancel() => Interlocked.Exchange(ref _cancelled, 1);
+        public bool Cancel()
+        {
+            lock (_stateGate)
+            {
+                if (_state != PendingState.Pending)
+                {
+                    return false;
+                }
+
+                _state = PendingState.Cancelled;
+                return true;
+            }
+        }
 
         public T GetResult() => _completion.Task.GetAwaiter().GetResult();
+
+        private enum PendingState
+        {
+            Pending = 0,
+            Started = 1,
+            Cancelled = 2,
+        }
     }
 }
