@@ -2,7 +2,7 @@
 
 > Authority: This document owns the intended shape of the system: its boundaries, the rules code must follow, and the reasons behind decisions. It also lists where the code does not match that intent yet. It does not restate what the repository already shows, such as file layout, configuration, or commands.
 
-This document describes how **FM Manager RP** is meant to be put together and why. The product requirements live in [PRD.md](./PRD.md), and the first implementation plan lives in [Existing-Person Manager](features/existing-person-manager.md).
+This document describes how **FM Manager RP** is meant to be put together and why. The product requirements live in [PRD.md](./PRD.md). The implementation sequence is divided into [Existing-Person Selection](features/existing-person-selection.md), [Existing-Person History](features/existing-person-history.md), and [Retire Original Person](features/retire-original-person.md).
 
 No implementation exists yet. The first feature Build Order establishes the toolchain and this architecture together.
 
@@ -92,7 +92,7 @@ FM interop, UI, and native-action calls run on FM's required main thread. CPU-on
 
 ## 3. Where the Code Differs
 
-- **Entire implementation remains unbuilt:** No core, plugin, adapter, journal, or automated tests exist yet. Close this gap through the Build Order in [existing-person-manager.md](features/existing-person-manager.md), not by copying ValueScout's application architecture wholesale.
+- **Entire implementation remains unbuilt:** No core, plugin, adapter, journal, or automated tests exist yet. Close this gap through the Build Orders in [existing-person-selection.md](features/existing-person-selection.md), [existing-person-history.md](features/existing-person-history.md), and [retire-original-person.md](features/retire-original-person.md), not by copying ValueScout's application architecture wholesale.
 - **Commands are not recorded yet:** `AGENTS.md` correctly says `None yet.` Replace that entry when step 1 establishes the actual restore, build, test, typecheck, lint, and format commands.
 - **Native contracts are unverified:** Exact manager-creation, detailed-history, and retirement payloads require live capture. The adapter must not expose guessed contracts as supported behavior.
 - **Detailed non-playing history is not yet implemented:** Existing research identifies playing history more completely than non-playing history. The source adapter and mapping tests must close this gap before FR-011 can be accepted.
