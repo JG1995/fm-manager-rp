@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.ManagerCreation;
 
 namespace FmManagerRp.Adapter.Selection;
@@ -103,18 +104,22 @@ public sealed class ManagerCreationWriter
         return SelectionActionResult.Ok();
     }
 
-    public SelectionActionResult CommitCreation()
+    public ManagerCommitResult CommitCreation()
     {
         if (_contract.Version != SelectionContractCatalog.CurrentVersion)
         {
-            return SelectionActionResult.Failed(
+            return ManagerCommitResult.Rejected(
                 $"Unsupported selection contract version {_contract.Version}.");
         }
 
         var result = _interop.CommitManagerCreation();
-        return result.Succeeded
-            ? SelectionActionResult.Ok()
-            : SelectionActionResult.Failed(result.Error ?? "Manager creation was rejected by FM.");
+        return result.Status switch
+        {
+            InteropCommitStatus.Committed => ManagerCommitResult.Committed(),
+            InteropCommitStatus.Unconfirmed => ManagerCommitResult.Unconfirmed(
+                result.Error ?? "FM did not confirm manager creation after the creation event."),
+            _ => ManagerCommitResult.Rejected(result.Error ?? "Manager creation was rejected by FM."),
+        };
     }
 
     private static void AddOptionalInt(

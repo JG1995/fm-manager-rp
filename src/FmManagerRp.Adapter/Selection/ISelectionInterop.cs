@@ -1,6 +1,15 @@
 namespace FmManagerRp.Adapter.Selection;
 
-public interface ISelectionInterop
+public interface ISelectionLifecycleSignals
+{
+    void InvalidateLiveReads();
+
+    bool HasObservedCommit();
+
+    void ResetCommitObservation();
+}
+
+public interface ISelectionInterop : ISelectionLifecycleSignals
 {
     InteropReadResult ReadSearchMember(string member);
 
@@ -12,5 +21,5 @@ public interface ISelectionInterop
 
     InteropActionResult WriteManagerPersonaMember(string member, InteropValue value);
 
-    InteropActionResult CommitManagerCreation();
+    InteropCommitResult CommitManagerCreation();
 }

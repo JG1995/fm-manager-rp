@@ -99,6 +99,9 @@ public sealed class PersonSelectorSession
             case SelectorCommand.Cancel:
                 _outcome = SelectorOutcome.CreateCancelled();
                 break;
+            case SelectorCommand.Confirm:
+                Confirm();
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(command), command, "Unsupported selector command.");
         }
@@ -232,6 +235,14 @@ public sealed class PersonSelectorSession
         }
 
         _focusedIndex = next;
+    }
+
+    private void Confirm()
+    {
+        if (_mode == SelectorMode.Preview && _preview is not null)
+        {
+            _outcome = SelectorOutcome.CreateConfirmed(_preview.Person);
+        }
     }
 
     private void Activate()

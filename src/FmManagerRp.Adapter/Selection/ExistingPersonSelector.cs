@@ -13,6 +13,7 @@ public sealed class ExistingPersonSelector
 {
     public const string EntryActionLabel = "Use Existing Person";
 
+    private readonly ISelectionInterop _interop;
     private readonly IMainThreadDispatcher _dispatcher;
     private readonly SelectionCompatibility _compatibility;
     private readonly SelectionContract _contract;
@@ -31,6 +32,7 @@ public sealed class ExistingPersonSelector
         }
 
         _contract = contract ?? throw new ArgumentNullException(nameof(contract));
+        _interop = interop;
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _compatibility = compatibility ?? SelectionCompatibility.CurrentRuntime;
         _catalogReader = new PersonCatalogReader(interop, contract);
@@ -48,6 +50,15 @@ public sealed class ExistingPersonSelector
         ArgumentNullException.ThrowIfNull(view);
 
         var compatibilityError = _compatibility.Check(_contract);
+        if (compatibilityError is null)
+        {
+            _dispatcher.Invoke(() =>
+            {
+                _interop.InvalidateLiveReads();
+                return true;
+            });
+        }
+
         PersonSelectorSession session;
         if (compatibilityError is not null)
         {
@@ -70,7 +81,11 @@ public sealed class ExistingPersonSelector
 
     private ConfirmationValidation ValidateConfirmation(PersonPreview preview)
     {
-        var read = _dispatcher.Invoke(() => _profileReader.Read(preview.Uid));
+        var read = _dispatcher.Invoke(() =>
+        {
+            _interop.InvalidateLiveReads();
+            return _profileReader.Read(preview.Uid);
+        });
         var validation = LiveSelectionRevalidator.Revalidate(
             preview.Person,
             read.Succeeded ? read.Value : null,

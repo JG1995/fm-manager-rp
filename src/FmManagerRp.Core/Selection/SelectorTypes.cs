@@ -30,6 +30,7 @@ public enum SelectorCommand
     Activate = 4,
     Back = 5,
     Cancel = 6,
+    Confirm = 7,
 }
 
 public sealed record SelectorOutcome(bool Closed, bool Confirmed, PersonRecord? SelectedPerson)

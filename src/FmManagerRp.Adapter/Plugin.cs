@@ -1,13 +1,6 @@
 using System;
-using System.IO;
 using BepInEx;
 using BepInEx.Unity.IL2CPP;
-using FmManagerRp.Adapter.Creation;
-using FmManagerRp.Adapter.Selection;
-using FmManagerRp.Adapter.Threading;
-using FmManagerRp.Adapter.UI;
-using FmManagerRp.Core.Journal;
-using HarmonyLib;
 
 namespace FmManagerRp.Adapter;
 
@@ -18,44 +11,28 @@ public sealed class Plugin : BasePlugin, IDisposable
     public const string PluginName = "FM Manager RP";
     public const string PluginVersion = "0.1.0";
 
-    private Harmony? _harmony;
-    private ManagerCreationUiHost? _uiHost;
+    private PluginRuntime? _runtime;
+
+    internal PluginRuntime? Runtime
+    {
+        get => _runtime;
+        set => _runtime = value;
+    }
 
     public override void Load()
     {
         Log.LogInfo($"{PluginName} {PluginVersion} loaded.");
 
-        var contract = SelectionContractCatalog.Current;
-        var dispatcher = new MainThreadDispatcher();
-        var compatibility = SelectionCompatibility.CurrentRuntime;
-        var interop = new LiveSelectionInterop(contract, dispatcher, Log);
-        var journalPath = Path.Combine(Paths.ConfigPath, "FmManagerRp", "identity-operation.json");
-        var journal = new OperationJournal(journalPath);
-        var selector = new ExistingPersonSelector(interop, contract, dispatcher, compatibility);
-        var creation = IdentityCreationComposition.Create(
-            interop,
-            contract,
-            journal,
-            dispatcher,
-            compatibility: compatibility);
-
-        _harmony = new Harmony(PluginGuid);
-        _uiHost = ManagerCreationUiHost.TryCreate(
-            _harmony,
-            selector,
-            creation,
-            journal,
-            interop,
-            dispatcher,
-            Log);
-        if (_uiHost is null)
+        var runtime = PluginRuntime.Create(Paths.ConfigPath, Log);
+        _runtime = runtime;
+        if (runtime.UiHost is null)
         {
             Log.LogWarning(
                 "Existing-person selection is unavailable because the manager-creation UI could not be bound.");
         }
         else
         {
-            Log.LogInfo($"Existing-person selection wired with journal {journalPath}.");
+            Log.LogInfo($"Existing-person selection wired with journal {runtime.JournalPath}.");
         }
     }
 
@@ -65,11 +42,11 @@ public sealed class Plugin : BasePlugin, IDisposable
         return true;
     }
 
-    public void Dispose()
+    public void Dispose() => DisposeRuntime(ref _runtime);
+
+    internal static void DisposeRuntime(ref PluginRuntime? runtime)
     {
-        _harmony?.UnpatchSelf();
-        _uiHost?.Dispose();
-        _uiHost = null;
-        _harmony = null;
+        runtime?.Dispose();
+        runtime = null;
     }
 }

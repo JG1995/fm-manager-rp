@@ -30,9 +30,14 @@ internal sealed class FmValueConverter
 
     private InteropValue ConvertValue(object? typedValue, int depth, string? memberContext)
     {
-        if (typedValue is null || depth > MaxDepth)
+        if (typedValue is null)
         {
             return InteropValue.Null;
+        }
+
+        if (depth > MaxDepth)
+        {
+            return Invalid($"FM value for '{memberContext ?? "value"}' exceeds the nesting limit.");
         }
 
         try
@@ -53,23 +58,23 @@ internal sealed class FmValueConverter
 
             if (string.Equals(typeName, "SI.Core.DynamicNumber", StringComparison.Ordinal))
             {
-                return ReadNumber(typedValue);
+                return ReadNumber(typedValue, memberContext);
             }
 
             var boxed = _types.TypedGet.Invoke(typedValue, null);
             if (boxed is null)
             {
-                return InteropValue.Null;
+                return Invalid($"FM value for '{memberContext ?? "value"}' could not be converted.");
             }
 
             if (IsBoolean(typeName))
             {
-                return InteropValue.FromBoolean(ReadBoolean(typedValue, boxed));
+                return ReadBoolean(typedValue, boxed, memberContext);
             }
 
             if (IsInteger(typeName))
             {
-                return ReadInteger(typedValue, boxed);
+                return ReadInteger(typedValue, boxed, memberContext);
             }
 
             if (_types.TryCastRecord.Invoke(boxed, null) is { } record)
@@ -84,18 +89,20 @@ internal sealed class FmValueConverter
 
             if (_types.TryCastReference.Invoke(boxed, null) is { } reference)
             {
-                return CopyReference(reference);
+                return CopyReference(reference, memberContext);
             }
 
             return TryUnwrapPrimitive(boxed) is { } primitive
-                ? ToPrimitiveValue(primitive)
-                : InteropValue.Null;
+                ? ToPrimitiveValue(primitive, memberContext)
+                : Invalid($"FM value for '{memberContext ?? "value"}' has unsupported type '{typeName ?? "unknown"}'.");
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            return InteropValue.Null;
+            return Invalid($"FM value for '{memberContext ?? "value"}' could not be converted: {exception.Message}");
         }
     }
+
+    private static InteropValue Invalid(string error) => new InteropInvalidValue(error);
 
     private InteropValue CopyList(object list, int depth, string? memberContext)
     {
@@ -127,20 +134,20 @@ internal sealed class FmValueConverter
         return new InteropRecordValue(members);
     }
 
-    private static InteropValue CopyReference(object reference)
+    private static InteropValue CopyReference(object reference, string? memberContext)
     {
         // A database reference stores its table in the top byte and the record index below.
         var referenceType = reference.GetType();
         var tryGetValue = referenceType.GetMethod("TryGetValue", new[] { typeof(uint), typeof(int).MakeByRefType() });
         if (tryGetValue is null)
         {
-            return InteropValue.Null;
+            return Invalid($"FM reference for '{memberContext ?? "value"}' is unreadable.");
         }
 
         var arguments = new object[] { 1685218662u, 0 };
         if (!(bool)tryGetValue.Invoke(reference, arguments)!)
         {
-            return InteropValue.Null;
+            return Invalid($"FM reference for '{memberContext ?? "value"}' has no record identifier.");
         }
 
         var combined = unchecked((uint)(int)arguments[1]);
@@ -149,12 +156,12 @@ internal sealed class FmValueConverter
         return new InteropReferenceValue(kind, index);
     }
 
-    private InteropValue ReadNumber(object typedValue)
+    private InteropValue ReadNumber(object typedValue, string? memberContext)
     {
         var boxed = _types.TypedGet.Invoke(typedValue, null);
         if (boxed is null)
         {
-            return InteropValue.Null;
+            return Invalid($"FM number for '{memberContext ?? "value"}' could not be converted.");
         }
 
         var number = _types.UnboxNumber.Invoke(boxed, null)!;
@@ -167,25 +174,25 @@ internal sealed class FmValueConverter
                 var whole = (ulong)_types.UnionUnsigned.GetValue(union)!;
                 return whole <= long.MaxValue
                     ? InteropValue.FromInteger((long)whole)
-                    : InteropValue.Null;
+                    : Invalid($"FM number for '{memberContext ?? "value"}' is outside the supported range.");
             case 2:
                 var floating = (double)_types.UnionFloating.GetValue(union)!;
                 return double.IsFinite(floating) && Math.Abs(floating) < 1e15
                     ? InteropValue.FromInteger((long)Math.Round(floating))
-                    : InteropValue.Null;
+                    : Invalid($"FM number for '{memberContext ?? "value"}' is outside the supported range.");
             default:
-                return InteropValue.Null;
+                return Invalid($"FM number for '{memberContext ?? "value"}' has an unknown number kind.");
         }
     }
 
-    private bool ReadBoolean(object typedValue, object boxed)
+    private InteropValue ReadBoolean(object typedValue, object boxed, string? memberContext)
     {
         try
         {
             var result = _types.TypedAs.MakeGenericMethod(typeof(bool)).Invoke(typedValue, null);
             if (result is bool value)
             {
-                return value;
+                return InteropValue.FromBoolean(value);
             }
         }
         catch (Exception)
@@ -193,10 +200,12 @@ internal sealed class FmValueConverter
             // Fall through to unwrapping the boxed value.
         }
 
-        return TryUnwrapPrimitive(boxed) is bool fallback && fallback;
+        return TryUnwrapPrimitive(boxed) is bool fallback
+            ? InteropValue.FromBoolean(fallback)
+            : Invalid($"FM value for '{memberContext ?? "value"}' is not a boolean.");
     }
 
-    private InteropValue ReadInteger(object typedValue, object boxed)
+    private InteropValue ReadInteger(object typedValue, object boxed, string? memberContext)
     {
         try
         {
@@ -212,8 +221,8 @@ internal sealed class FmValueConverter
         }
 
         return TryUnwrapPrimitive(boxed) is { } primitive
-            ? ToPrimitiveValue(primitive)
-            : InteropValue.Null;
+            ? ToPrimitiveValue(primitive, memberContext)
+            : Invalid($"FM value for '{memberContext ?? "value"}' is not an integer.");
     }
 
     private static object? TryUnwrapPrimitive(object boxed)
@@ -234,7 +243,7 @@ internal sealed class FmValueConverter
         return property?.GetValue(boxed);
     }
 
-    private static InteropValue ToPrimitiveValue(object? primitive)
+    private static InteropValue ToPrimitiveValue(object? primitive, string? memberContext)
     {
         switch (primitive)
         {
@@ -247,13 +256,13 @@ internal sealed class FmValueConverter
             case ulong unsigned:
                 return unsigned <= long.MaxValue
                     ? InteropValue.FromInteger((long)unsigned)
-                    : InteropValue.Null;
+                    : Invalid($"FM number for '{memberContext ?? "value"}' is outside the supported range.");
             case float single when float.IsFinite(single):
                 return InteropValue.FromInteger((long)Math.Round(single));
             case double floating when double.IsFinite(floating) && Math.Abs(floating) < 1e15:
                 return InteropValue.FromInteger((long)Math.Round(floating));
             default:
-                return InteropValue.Null;
+                return Invalid($"FM value for '{memberContext ?? "value"}' has an unsupported type.");
         }
     }
 

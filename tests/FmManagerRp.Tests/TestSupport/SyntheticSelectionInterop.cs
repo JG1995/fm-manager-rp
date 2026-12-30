@@ -144,7 +144,17 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
 
     public bool CommitShouldFail { get; set; }
 
+    public bool CommitShouldBeUnconfirmed { get; set; }
+
     public string CommitFailure { get; set; } = "Manager creation was rejected.";
+
+    public string CommitUnconfirmedFailure { get; set; } = "FM did not confirm manager creation after the creation event.";
+
+    public bool ObservedCommit { get; set; }
+
+    public int InvalidateLiveReadsCount { get; private set; }
+
+    public int ResetCommitObservationCount { get; private set; }
 
     public bool PersonaWriteShouldFail { get; set; }
 
@@ -220,16 +230,34 @@ internal sealed class SyntheticSelectionInterop : ISelectionInterop
         return InteropActionResult.Ok();
     }
 
-    public InteropActionResult CommitManagerCreation()
+    public InteropCommitResult CommitManagerCreation()
     {
         OnInteropCall?.Invoke("CommitManagerCreation");
         CommitCount++;
+        if (CommitShouldBeUnconfirmed)
+        {
+            return InteropCommitResult.Unconfirmed(CommitUnconfirmedFailure);
+        }
+
         if (CommitShouldFail || !PendingManagerUid.HasValue)
         {
-            return InteropActionResult.Failure(CommitFailure);
+            return InteropCommitResult.Rejected(CommitFailure);
         }
 
         SetCreatedManagerUid(PendingManagerUid.Value);
-        return InteropActionResult.Ok();
+        return InteropCommitResult.Committed();
+    }
+
+    public void InvalidateLiveReads()
+    {
+        InvalidateLiveReadsCount++;
+    }
+
+    public bool HasObservedCommit() => ObservedCommit;
+
+    public void ResetCommitObservation()
+    {
+        ObservedCommit = false;
+        ResetCommitObservationCount++;
     }
 }

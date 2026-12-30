@@ -340,6 +340,41 @@ public sealed class PersonProfileReaderTests
         Assert.Contains("version", result.Error, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("CareerStatsPerSeason")]
+    [InlineData("JobHistory")]
+    public void Read_ConversionFailureInHistory_FailsClosedRatherThanEmpty(string member)
+    {
+        var interop = SelectionFixtures.Load("person-active-player.json");
+        interop.People[1001][member] = new InteropInvalidValue("FM history conversion failed.");
+
+        var result = CreateReader(interop).Read(1001);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("conversion failed", result.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("CareerStatsPerSeason")]
+    [InlineData("JobHistory")]
+    public void Read_GenuineNullHistory_IsAcceptedAsEmpty(string member)
+    {
+        var interop = SelectionFixtures.Load("person-active-player.json");
+        interop.People[1001][member] = InteropValue.Null;
+
+        var result = CreateReader(interop).Read(1001);
+
+        Assert.True(result.Succeeded);
+        if (string.Equals(member, "CareerStatsPerSeason", StringComparison.Ordinal))
+        {
+            Assert.Empty(result.Value!.History!.Playing);
+        }
+        else
+        {
+            Assert.Empty(result.Value!.History!.NonPlaying);
+        }
+    }
+
     private static PersonProfileReader CreateReader(SyntheticSelectionInterop interop) =>
         new(interop, SelectionContractCatalog.Current);
 }

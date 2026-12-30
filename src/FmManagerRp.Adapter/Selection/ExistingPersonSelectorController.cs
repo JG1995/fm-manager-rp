@@ -84,7 +84,9 @@ public sealed class ExistingPersonSelectorController
             return;
         }
 
-        if (command == SelectorCommand.Activate && IsConfirmingPreview())
+        if ((command == SelectorCommand.Confirm || (command == SelectorCommand.Activate && IsConfirmingPreview()))
+            && Snapshot.Mode == SelectorMode.Preview
+            && Snapshot.Preview is not null)
         {
             ConfirmPreview();
             return;

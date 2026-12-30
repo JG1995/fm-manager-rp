@@ -133,6 +133,13 @@ public sealed class PersonProfileReader
             return false;
         }
 
+        if (read.Value is InteropInvalidValue invalid)
+        {
+            value = null;
+            error = invalid.Error;
+            return false;
+        }
+
         if (read.Value is InteropNullValue)
         {
             value = null;
@@ -168,6 +175,13 @@ public sealed class PersonProfileReader
             return false;
         }
 
+        if (read.Value is InteropInvalidValue invalid)
+        {
+            value = false;
+            error = invalid.Error;
+            return false;
+        }
+
         if (read.Value is InteropNullValue)
         {
             value = false;
@@ -194,6 +208,13 @@ public sealed class PersonProfileReader
         {
             value = null;
             error = read.Error ?? $"Person {uid} member '{member}' is unavailable.";
+            return false;
+        }
+
+        if (read.Value is InteropInvalidValue invalid)
+        {
+            value = null;
+            error = invalid.Error;
             return false;
         }
 
@@ -225,6 +246,12 @@ public sealed class PersonProfileReader
         if (!read.Succeeded || read.Value is null)
         {
             error = read.Error ?? $"Person {uid} member '{layout.PersonPlayingHistoryMember}' is unavailable or invalid.";
+            return null;
+        }
+
+        if (read.Value is InteropInvalidValue invalid)
+        {
+            error = invalid.Error;
             return null;
         }
 
@@ -298,6 +325,12 @@ public sealed class PersonProfileReader
             return null;
         }
 
+        if (read.Value is InteropInvalidValue invalid)
+        {
+            error = invalid.Error;
+            return null;
+        }
+
         if (read.Value is InteropNullValue)
         {
             error = null;
@@ -353,6 +386,13 @@ public sealed class PersonProfileReader
             return false;
         }
 
+        if (raw is InteropInvalidValue invalid)
+        {
+            value = null;
+            error = invalid.Error;
+            return false;
+        }
+
         if (raw is InteropNullValue)
         {
             value = null;
@@ -383,6 +423,13 @@ public sealed class PersonProfileReader
         {
             value = 0;
             error = $"{context} is missing member '{member}'.";
+            return false;
+        }
+
+        if (raw is InteropInvalidValue invalid)
+        {
+            value = 0;
+            error = invalid.Error;
             return false;
         }
 

@@ -5,8 +5,45 @@ using FmManagerRp.Adapter.Fm;
 
 namespace FmManagerRp.Adapter.UI;
 
+internal interface IFmUi
+{
+    object? FindRootVisualElement();
+
+    object CreateVisualElement();
+
+    object CreateLabel(string text);
+
+    object CreateButton(string text, Action onClick);
+
+    object CreateTextField(string value);
+
+    object CreateScrollView();
+
+    void Add(object parent, object child);
+
+    void Clear(object element);
+
+    void Remove(object element);
+
+    void Focus(object element);
+
+    void SetEnabled(object element, bool enabled);
+
+    void SubscribeKeyDown(object element, Action<string, bool> onKey);
+
+    void SubscribeTextField(object element, Action<string> onChanged);
+
+    void SetText(object element, string text);
+
+    object GetElementProperty(object target, string name);
+
+    void StyleLength(object element, string property, float value, bool percent = false);
+
+    void StyleEnum(object element, string property, string enumTypeName, string enumValue);
+}
+
 /// <summary>Resolved FM27 UI Toolkit types and small reflection helpers for native controls.</summary>
-internal sealed class FmUi
+internal sealed class FmUi : IFmUi
 {
     private const BindingFlags Instance = BindingFlags.Public | BindingFlags.Instance;
     private const BindingFlags Static = BindingFlags.Public | BindingFlags.Static;
@@ -267,8 +304,17 @@ internal sealed class FmUi
             return;
         }
 
+        var textProperty = element.GetType().GetProperty("text", Instance);
+        if (textProperty is not null && textProperty.CanWrite && textProperty.PropertyType == typeof(string))
+        {
+            textProperty.SetValue(element, text);
+            return;
+        }
+
         SetProperty(element, "value", text);
     }
+
+    void IFmUi.SetText(object element, string text) => SetText(element, text);
 
     public void StyleLength(object element, string property, float value, bool percent = false)
     {
@@ -298,7 +344,7 @@ internal sealed class FmUi
         _styleInterfaceType.GetMethod("set_" + property, Instance)?.Invoke(style, new[] { styleEnum });
     }
 
-    public static object GetElementProperty(object target, string name) => GetProperty(target, name) ?? string.Empty;
+    public object GetElementProperty(object target, string name) => GetProperty(target, name) ?? string.Empty;
 
     public void AddClass(object element, string className) =>
         _visualElementType.GetMethod("AddToClassList", Instance, null, new[] { typeof(string) }, null)

@@ -6,7 +6,6 @@ using System.Linq;
 using System.Reflection;
 using BepInEx;
 using FmManagerRp.Adapter.Fm;
-using FmManagerRp.Core.Compatibility;
 
 namespace FmManagerRp.Adapter.Selection;
 
@@ -21,6 +20,7 @@ public sealed class LiveSelectionRuntimeProbe : ISelectionRuntimeProbe
 
     private readonly Func<string?> _buildProvider;
     private readonly Func<SelectionContract, IReadOnlyCollection<string>?> _membersProvider;
+    private readonly Func<string, string, Type?> _typeFinder;
     private readonly object _gate = new();
     private SelectionContractResolution? _supported;
 
@@ -31,9 +31,11 @@ public sealed class LiveSelectionRuntimeProbe : ISelectionRuntimeProbe
 
     internal LiveSelectionRuntimeProbe(
         Func<string?>? buildProvider,
-        Func<SelectionContract, IReadOnlyCollection<string>?>? membersProvider)
+        Func<SelectionContract, IReadOnlyCollection<string>?>? membersProvider,
+        Func<string, string, Type?>? typeFinder = null)
     {
         _buildProvider = buildProvider ?? ReadRunningGameBuild;
+        _typeFinder = typeFinder ?? FmReflection.TryFind;
         _membersProvider = membersProvider ?? ResolveLiveMembers;
     }
 
@@ -162,7 +164,7 @@ public sealed class LiveSelectionRuntimeProbe : ISelectionRuntimeProbe
         return null;
     }
 
-    private static IReadOnlyCollection<string> ResolveLiveMembers(SelectionContract contract)
+    private IReadOnlyCollection<string> ResolveLiveMembers(SelectionContract contract)
     {
         var resolved = new HashSet<string>(StringComparer.Ordinal);
         var catalogs = new Dictionary<Type, FmPropertyCatalog>();
@@ -177,8 +179,15 @@ public sealed class LiveSelectionRuntimeProbe : ISelectionRuntimeProbe
         return resolved;
     }
 
-    private static bool TryResolveMember(string required, Dictionary<Type, FmPropertyCatalog> catalogs)
+    private bool TryResolveMember(string required, Dictionary<Type, FmPropertyCatalog> catalogs)
     {
+        // A required type is resolved on its own; only a dotted member is split into type and member.
+        var wholeType = FindInteropType(required);
+        if (wholeType is not null)
+        {
+            return true;
+        }
+
         var separator = required.LastIndexOf('.');
         if (separator <= 0 || separator >= required.Length - 1)
         {
@@ -214,7 +223,7 @@ public sealed class LiveSelectionRuntimeProbe : ISelectionRuntimeProbe
         }
     }
 
-    private static Type? FindInteropType(string typeName)
+    private Type? FindInteropType(string typeName)
     {
         var assemblyName = typeName.StartsWith("FM.UI.", StringComparison.Ordinal)
             ? "FM.UI"
@@ -223,6 +232,6 @@ public sealed class LiveSelectionRuntimeProbe : ISelectionRuntimeProbe
                 : typeName.StartsWith("SI.", StringComparison.Ordinal)
                     ? typeName.Split('.')[0] + "." + typeName.Split('.')[1]
                     : null;
-        return assemblyName is null ? null : FmReflection.TryFind(assemblyName, typeName);
+        return assemblyName is null ? null : _typeFinder(assemblyName, typeName);
     }
 }

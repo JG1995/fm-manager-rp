@@ -1,7 +1,7 @@
-using FmManagerRp.Core.Compatibility;
+using FmManagerRp.Adapter.Selection;
 using Xunit;
 
-namespace FmManagerRp.Tests.Core;
+namespace FmManagerRp.Tests.Adapter.Selection;
 
 public sealed class CompatibilityGateTests
 {
@@ -72,7 +72,7 @@ public sealed class CompatibilityGateTests
     {
         var gate = new CompatibilityGate(new CompatibilityProfile(new[] { "27.1" }, System.Array.Empty<string>()));
 
-        var result = gate.Evaluate("27.1", System.Array.Empty<string>());
+        var result = gate.Evaluate("27.1", new[] { "Member" });
 
         Assert.False(result.IsSupported);
         Assert.NotEmpty(result.Reasons);

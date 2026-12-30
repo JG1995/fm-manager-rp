@@ -147,18 +147,18 @@ public sealed class ExistingPersonIdentityCreation
         }
 
         var committed = _dispatcher.Invoke(_managerCreation.CommitCreation);
-        if (!committed.Succeeded)
+        switch (committed.Status)
         {
-            var abandoned = AbandonPending(pending, out var cleanupError);
-            var originalUnchanged = IsOriginalUnchanged(pending.OriginalUid);
-            return Failed(
-                Combine(committed.Error ?? "Manager creation was rejected by FM.", cleanupError),
-                abandoned,
-                null,
-                originalUnchanged);
+            case ManagerCommitStatus.Rejected:
+                var abandoned = AbandonPending(pending, out var cleanupError);
+                return Failed(Combine(committed.Error ?? "Manager creation was rejected by FM.", cleanupError),
+                    abandoned, null, IsOriginalUnchanged(pending.OriginalUid));
+            case ManagerCommitStatus.Unconfirmed:
+                return Failed(committed.Error ?? "FM did not confirm manager creation after the creation event.",
+                    pending, null, IsOriginalUnchanged(pending.OriginalUid));
+            default:
+                return VerifyCreatedManager(pending);
         }
-
-        return VerifyCreatedManager(pending);
     }
 
     public IdentityCreationOutcome CancelCreation()

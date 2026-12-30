@@ -31,6 +31,11 @@ public sealed class PersonSearchReader
                 resultsRead.Error ?? "The live person search results are unavailable.");
         }
 
+        if (resultsRead.Value is InteropInvalidValue invalidResults)
+        {
+            return SelectionResults.Failure<PersonSearchResults>(invalidResults.Error);
+        }
+
         if (resultsRead.Value is not InteropListValue list)
         {
             return SelectionResults.Failure<PersonSearchResults>(
@@ -38,6 +43,11 @@ public sealed class PersonSearchReader
         }
 
         var countRead = _interop.ReadSearchMember(_contract.Layout.SearchCountMember);
+        if (countRead.Succeeded && countRead.Value is InteropInvalidValue invalidCount)
+        {
+            return SelectionResults.Failure<PersonSearchResults>(invalidCount.Error);
+        }
+
         if (!countRead.Succeeded
             || countRead.Value is not InteropIntegerValue countValue
             || countValue.Value < 0
@@ -52,6 +62,11 @@ public sealed class PersonSearchReader
         var uids = new List<int>(list.Items.Count);
         foreach (var item in list.Items)
         {
+            if (item is InteropInvalidValue invalidItem)
+            {
+                return SelectionResults.Failure<PersonSearchResults>(invalidItem.Error);
+            }
+
             if (item is not InteropReferenceValue reference)
             {
                 return SelectionResults.Failure<PersonSearchResults>(

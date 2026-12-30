@@ -14,6 +14,24 @@ public sealed record CreationActionResult(bool Succeeded, string? Error)
     public static CreationActionResult Failed(string error) => new(false, error);
 }
 
+public enum ManagerCommitStatus
+{
+    Committed = 1,
+    Rejected = 2,
+    Unconfirmed = 3,
+}
+
+public sealed record ManagerCommitResult(ManagerCommitStatus Status, string? Error)
+{
+    public bool Succeeded => Status == ManagerCommitStatus.Committed;
+
+    public static ManagerCommitResult Committed() => new(ManagerCommitStatus.Committed, null);
+
+    public static ManagerCommitResult Rejected(string error) => new(ManagerCommitStatus.Rejected, error);
+
+    public static ManagerCommitResult Unconfirmed(string error) => new(ManagerCommitStatus.Unconfirmed, error);
+}
+
 public enum CreatedManagerUidReadStatus
 {
     Read = 1,

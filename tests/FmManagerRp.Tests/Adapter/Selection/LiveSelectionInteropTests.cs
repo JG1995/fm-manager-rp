@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using BepInEx.Logging;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
-using FmManagerRp.Core.Compatibility;
 using Xunit;
 
 namespace FmManagerRp.Tests.Adapter.Selection;
@@ -98,10 +97,31 @@ public sealed class LiveSelectionInteropTests
     private static LiveSelectionInterop Create(FakePort? port, RecordingDispatcher dispatcher) =>
         new(Contract, dispatcher, new ManualLogSource("test"), () => port);
 
-    private sealed class FakePort : IFmSelectionPort
+    [Fact]
+    public void LifecycleSignals_AreMarshalledThroughDispatcherAndDisposeReleasesPort()
+    {
+        var port = new FakePort { ObservedCommit = true };
+        var dispatcher = new RecordingDispatcher();
+        var interop = Create(port, dispatcher);
+
+        interop.Initialize();
+        Assert.True(interop.HasObservedCommit());
+        interop.ResetCommitObservation();
+        Assert.False(interop.HasObservedCommit());
+        interop.InvalidateLiveReads();
+        Assert.Contains("InvalidateLiveReads", port.Calls);
+        Assert.Contains("ResetCommitObservation", port.Calls);
+
+        interop.Dispose();
+        Assert.True(port.Disposed);
+        Assert.False(interop.HasObservedCommit());
+    }
+
+    private sealed class FakePort : IFmSelectionPort, IDisposable
     {
         public List<string> Calls { get; } = new();
         public bool Throw { get; set; }
+        public bool Disposed { get; private set; }
 
         public InteropReadResult ReadSearchMember(string member)
         {
@@ -147,12 +167,36 @@ public sealed class LiveSelectionInteropTests
             return InteropActionResult.Ok();
         }
 
-        public InteropActionResult CommitManagerCreation()
+        public InteropCommitResult CommitManagerCreation()
         {
             ThrowIfNeeded();
             Calls.Add("Commit");
-            return InteropActionResult.Ok();
+            return InteropCommitResult.Committed();
         }
+
+        public void InvalidateLiveReads()
+        {
+            ThrowIfNeeded();
+            Calls.Add("InvalidateLiveReads");
+        }
+
+        public bool HasObservedCommit()
+        {
+            ThrowIfNeeded();
+            Calls.Add("HasObservedCommit");
+            return ObservedCommit;
+        }
+
+        public bool ObservedCommit { get; set; }
+
+        public void ResetCommitObservation()
+        {
+            ThrowIfNeeded();
+            Calls.Add("ResetCommitObservation");
+            ObservedCommit = false;
+        }
+
+        public void Dispose() => Disposed = true;
 
         private void ThrowIfNeeded()
         {

@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
@@ -23,45 +22,38 @@ namespace FmManagerRp.Adapter.UI;
 /// </summary>
 public sealed class ManagerCreationUiHost : IDisposable
 {
-    private static readonly TimeSpan CommitPollInterval = TimeSpan.FromMilliseconds(500);
     private static readonly object Gate = new();
     private static ManagerCreationUiHost? s_active;
 
-    private readonly Harmony _harmony;
+    private readonly Harmony? _harmony;
     private readonly ExistingPersonSelector _selector;
     private readonly SelectionLifecycleCoordinator _coordinator;
-    private readonly ISelectionInterop _interop;
     private readonly IMainThreadDispatcher _dispatcher;
     private readonly ManualLogSource _log;
-    private readonly FmUi _ui;
+    private readonly IFmUi _ui;
     private object? _root;
     private readonly object _actionOverlay;
     private readonly object _statusLabel;
-    private readonly Stopwatch _pollClock = Stopwatch.StartNew();
     private NativeExistingPersonSelectorView? _activeView;
     private ExistingPersonSelectorController? _activeController;
     private object? _module;
     private bool _showingSelector;
-    private bool _commitObserved;
     private bool _disposed;
     private bool _ticking;
     private bool _startupResumeDone;
     private int _startupResumeAttempts;
-    private long _lastCommitPollMs = -1000;
 
-    private ManagerCreationUiHost(
-        Harmony harmony,
+    internal ManagerCreationUiHost(
+        Harmony? harmony,
         ExistingPersonSelector selector,
         SelectionLifecycleCoordinator coordinator,
-        ISelectionInterop interop,
         IMainThreadDispatcher dispatcher,
         ManualLogSource log,
-        FmUi ui)
+        IFmUi ui)
     {
         _harmony = harmony;
         _selector = selector;
         _coordinator = coordinator;
-        _interop = interop;
         _dispatcher = dispatcher;
         _log = log;
         _ui = ui;
@@ -81,9 +73,21 @@ public sealed class ManagerCreationUiHost : IDisposable
         ExistingPersonSelector selector,
         ExistingPersonIdentityCreation creation,
         OperationJournal journal,
-        ISelectionInterop interop,
+        ISelectionLifecycleSignals signals,
         IMainThreadDispatcher dispatcher,
-        ManualLogSource log)
+        ManualLogSource log) =>
+        TryCreate(harmony, selector, creation, journal, signals, dispatcher, log, null, true);
+
+    internal static ManagerCreationUiHost? TryCreate(
+        Harmony? harmony,
+        ExistingPersonSelector selector,
+        ExistingPersonIdentityCreation creation,
+        OperationJournal journal,
+        ISelectionLifecycleSignals signals,
+        IMainThreadDispatcher dispatcher,
+        ManualLogSource log,
+        Func<IFmUi?>? uiFactory,
+        bool installHooks)
     {
         lock (Gate)
         {
@@ -94,7 +98,7 @@ public sealed class ManagerCreationUiHost : IDisposable
 
             try
             {
-                var ui = FmUi.TryCreate();
+                var ui = uiFactory is null ? FmUi.TryCreate() : uiFactory();
                 if (ui is null)
                 {
                     log.LogWarning("Existing-person selector UI is unavailable: UI Toolkit types were not found.");
@@ -113,17 +117,25 @@ public sealed class ManagerCreationUiHost : IDisposable
                         }
 
                         log.LogInfo(message);
-                    });
+                    },
+                    signals);
                 var host = new ManagerCreationUiHost(
                     harmony,
                     selector,
                     coordinator,
-                    interop,
                     dispatcher,
                     log,
                     ui);
-                host.InstallHooks();
-                s_active = host;
+                if (installHooks)
+                {
+                    host.InstallHooks();
+                }
+
+                lock (Gate)
+                {
+                    s_active = host;
+                }
+
                 return host;
             }
             catch (Exception exception)
@@ -138,7 +150,7 @@ public sealed class ManagerCreationUiHost : IDisposable
     {
         try
         {
-            FmUi.SetText(_statusLabel, message ?? string.Empty);
+            _ui.SetText(_statusLabel, message ?? string.Empty);
         }
         catch (Exception)
         {
@@ -174,6 +186,11 @@ public sealed class ManagerCreationUiHost : IDisposable
 
     private void InstallHooks()
     {
+        if (_harmony is null)
+        {
+            return;
+        }
+
         Patch(_harmony, "FM.GamePlugin", "FM.GamePlugin.GameInteropSubsystem", "ProcessReplies", postfix: nameof(OnProcessReplies));
         Patch(_harmony, "FM.GamePlugin", "FM.GamePlugin.GameInteropSubsystem", "SendEvent", prefix: nameof(OnSendEvent));
         Patch(_harmony, "FM.UI", "FM.UI.ManagerPersonaModule", "Start", postfix: nameof(OnManagerCreationOpened));
@@ -215,6 +232,7 @@ public sealed class ManagerCreationUiHost : IDisposable
             return;
         }
 
+        _coordinator.BeginManagerCreationLifecycle();
         try
         {
             var root = _root ?? _ui.FindRootVisualElement();
@@ -248,6 +266,7 @@ public sealed class ManagerCreationUiHost : IDisposable
         _showingSelector = false;
         _activeView = null;
         _activeController = null;
+        _coordinator.ResetCommitObservation();
         if (!result.Confirmed)
         {
             ShowStatus("Existing-person selection was cancelled.");
@@ -270,7 +289,7 @@ public sealed class ManagerCreationUiHost : IDisposable
         }
     }
 
-    private void OnProcessReplies(object subsystem)
+    internal void OnProcessReplies(object subsystem)
     {
         if (_disposed || _ticking)
         {
@@ -287,6 +306,11 @@ public sealed class ManagerCreationUiHost : IDisposable
 
             if (!_startupResumeDone)
             {
+                if (_startupResumeAttempts == 0)
+                {
+                    _coordinator.BeginManagerCreationLifecycle();
+                }
+
                 var startup = _coordinator.Resume();
                 _startupResumeAttempts++;
                 if (startup.Status != IdentityCreationStatus.Failed || _startupResumeAttempts >= 5)
@@ -302,27 +326,14 @@ public sealed class ManagerCreationUiHost : IDisposable
 
             if (!_coordinator.HasPendingIdentity)
             {
+                _coordinator.ResetCommitObservation();
                 return;
             }
 
-            if (_pollClock.ElapsedMilliseconds - _lastCommitPollMs >= CommitPollInterval.TotalMilliseconds)
+            if (_coordinator.HasObservedCommit())
             {
-                _lastCommitPollMs = _pollClock.ElapsedMilliseconds;
-                var uid = _interop.ReadCreatedManagerUid();
-                if (uid.Succeeded && uid.Value is InteropIntegerValue)
-                {
-                    _commitObserved = true;
-                }
-            }
-
-            if (_commitObserved)
-            {
-                var outcome = _coordinator.Complete();
+                _coordinator.Complete();
                 ShowStatus(_coordinator.LastStatus);
-                if (outcome.Status != IdentityCreationStatus.Failed)
-                {
-                    _commitObserved = false;
-                }
             }
         }
         catch (Exception exception)
@@ -335,7 +346,7 @@ public sealed class ManagerCreationUiHost : IDisposable
         }
     }
 
-    private void OnSendEvent(object[] args)
+    internal void OnSendEvent(object[] args)
     {
         if (_disposed || args is null || args.Length == 0 || args[0] is null)
         {
@@ -354,14 +365,10 @@ public sealed class ManagerCreationUiHost : IDisposable
 
         switch (eventId)
         {
-            case 5: // EventFmxCreateGame
-            case 6: // EventFmxNewGameCreated
-            case 65: // EventFmxAddManager
-                _commitObserved = true;
-                break;
             case 8: // EventFmxLoadGame
             case 10: // EventFmxLoadedSaveGame
             case 13: // EventFmxContinueGame
+                _coordinator.BeginManagerCreationLifecycle();
                 var resumed = _coordinator.Resume();
                 if (resumed.Status != IdentityCreationStatus.None)
                 {
@@ -378,13 +385,14 @@ public sealed class ManagerCreationUiHost : IDisposable
         }
     }
 
-    private void OnManagerCreationOpened(object module)
+    internal void OnManagerCreationOpened(object module)
     {
         if (_disposed)
         {
             return;
         }
 
+        _coordinator.BeginManagerCreationLifecycle();
         _module = module;
         _root = _ui.FindRootVisualElement() ?? _root;
         if (_root is not null)
@@ -393,13 +401,14 @@ public sealed class ManagerCreationUiHost : IDisposable
         }
     }
 
-    private void OnManagerCreationClosed(object module)
+    internal void OnManagerCreationClosed(object module)
     {
         if (_disposed)
         {
             return;
         }
 
+        _coordinator.ResetCommitObservation();
         if (_activeController is { IsClosed: false } controller)
         {
             try

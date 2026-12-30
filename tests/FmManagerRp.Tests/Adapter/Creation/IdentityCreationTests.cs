@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FmManagerRp.Adapter.Selection;
-using FmManagerRp.Core.Compatibility;
 using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.Journal;
 using FmManagerRp.Core.ManagerCreation;
@@ -1102,5 +1101,37 @@ public sealed class IdentityCreationTests
         Assert.True(recovered.OriginalUnchanged);
         Assert.Equal(verifiedJournal, recovered.Record);
         Assert.Equal(verifiedJournal, env.Journal.Read().Record);
+    }
+    [Fact]
+    public void CompleteCreation_UnconfirmedPostSendManagerUid_LeavesPendingJournalAndFailsClosed()
+    {
+        using var env = new IdentityCreationEnvironment();
+        var originalBefore = env.ReadPerson(1001);
+        Assert.True(env.Creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(originalBefore)).Succeeded);
+        var pendingJournal = env.Journal.Read().Record!;
+        env.Interop.CommitShouldBeUnconfirmed = true;
+
+        var outcome = env.Creation.CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.False(outcome.Succeeded);
+        Assert.Contains("confirm", outcome.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(outcome.ManagerUid);
+        Assert.True(outcome.OriginalUnchanged);
+        Assert.Equal(pendingJournal, outcome.Record);
+        Assert.Equal(pendingJournal, env.Journal.Read().Record);
+        Assert.Equal(OperationState.IdentityPending, env.Journal.Read().Record!.State);
+        Assert.Equal(1, env.Interop.CommitCount);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
+
+        env.Interop.CommitShouldBeUnconfirmed = false;
+        env.Interop.SetCreatedManagerUid(CreatedManagerUid);
+        var recovered = env.CreateService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Verified, recovered.Status);
+        Assert.Equal(CreatedManagerUid, recovered.ManagerUid);
+        Assert.Equal(OperationState.IdentityVerified, env.Journal.Read().Record!.State);
+        Assert.Equal(1, env.Interop.CommitCount);
+        Assert.True(PersonRecordComparer.AreEquivalent(originalBefore, env.ReadPerson(1001)));
     }
 }

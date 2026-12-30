@@ -15,7 +15,7 @@ namespace FmManagerRp.Adapter.UI;
 /// </summary>
 public sealed class NativeExistingPersonSelectorView : IExistingPersonSelectorView
 {
-    private readonly FmUi _ui;
+    private readonly IFmUi _ui;
     private readonly object _root;
     private readonly Action<ExistingPersonSelectionResult> _onClosed;
     private readonly List<object> _resultButtons = new();
@@ -31,9 +31,11 @@ public sealed class NativeExistingPersonSelectorView : IExistingPersonSelectorVi
     private bool _built;
     private bool _closed;
     private SelectorFocus? _lastFocus;
+    private int _lastFocusedResultIndex = -1;
+    private object? _lastFocusedControl;
 
     internal NativeExistingPersonSelectorView(
-        FmUi ui,
+        IFmUi ui,
         object root,
         Action<ExistingPersonSelectionResult> onClosed)
     {
@@ -52,8 +54,8 @@ public sealed class NativeExistingPersonSelectorView : IExistingPersonSelectorVi
         }
 
         EnsureBuilt();
-        FmUi.SetText(_search!, snapshot.SearchText);
-        FmUi.SetText(
+        _ui.SetText(_search!, snapshot.SearchText);
+        _ui.SetText(
             _message!,
             snapshot.Error ?? snapshot.Message ?? DefaultMessage(snapshot));
         RenderResults(snapshot);
@@ -116,7 +118,7 @@ public sealed class NativeExistingPersonSelectorView : IExistingPersonSelectorVi
         _ui.StyleLength(_preview, "flexGrow", 1);
         _ui.Add(_overlay, _preview);
 
-        _confirm = _ui.CreateButton("Confirm selection", () => Activate(SelectorCommand.Activate));
+        _confirm = _ui.CreateButton("Confirm selection", () => Activate(SelectorCommand.Confirm));
         _back = _ui.CreateButton("Back to results", () => Activate(SelectorCommand.Back));
         _cancel = _ui.CreateButton("Cancel", () => Activate(SelectorCommand.Cancel));
         var actions = _ui.CreateVisualElement();
@@ -143,7 +145,7 @@ public sealed class NativeExistingPersonSelectorView : IExistingPersonSelectorVi
 
         var scroll = _ui.CreateScrollView();
         _ui.StyleLength(scroll, "flexGrow", 1);
-        var content = FmUi.GetElementProperty(scroll, "contentContainer");
+        var content = _ui.GetElementProperty(scroll, "contentContainer");
         _ui.Add(_results!, scroll);
         for (var index = 0; index < snapshot.Results.Count; index++)
         {
@@ -206,30 +208,42 @@ public sealed class NativeExistingPersonSelectorView : IExistingPersonSelectorVi
 
     private void ApplyFocus(SelectorSnapshot snapshot)
     {
-        if (_lastFocus == snapshot.Focus && snapshot.Focus != SelectorFocus.SearchInput)
+        object target;
+        var resultIndex = -1;
+        switch (snapshot.Focus)
+        {
+            case SelectorFocus.PreviewConfirm:
+                target = _confirm!;
+                break;
+            case SelectorFocus.PreviewBack:
+                target = _back!;
+                break;
+            case SelectorFocus.CancelAction:
+                target = _cancel!;
+                break;
+            case SelectorFocus.ResultsList:
+                resultIndex = _resultButtons.Count == 0
+                    ? -1
+                    : Math.Min(Math.Max(snapshot.FocusedResultIndex, 0), _resultButtons.Count - 1);
+                target = resultIndex >= 0 ? _resultButtons[resultIndex] : _search!;
+                break;
+            default:
+                target = _search!;
+                break;
+        }
+
+        if (ReferenceEquals(target, _lastFocusedControl)
+            && _lastFocus == snapshot.Focus
+            && _lastFocusedResultIndex == resultIndex
+            && snapshot.Focus != SelectorFocus.SearchInput)
         {
             return;
         }
 
         _lastFocus = snapshot.Focus;
-        switch (snapshot.Focus)
-        {
-            case SelectorFocus.PreviewConfirm:
-                _ui.Focus(_confirm!);
-                break;
-            case SelectorFocus.PreviewBack:
-                _ui.Focus(_back!);
-                break;
-            case SelectorFocus.CancelAction:
-                _ui.Focus(_cancel!);
-                break;
-            case SelectorFocus.ResultsList:
-                _ui.Focus(_resultButtons.Count > 0 ? _resultButtons[snapshot.FocusedResultIndex] : _search!);
-                break;
-            default:
-                _ui.Focus(_search!);
-                break;
-        }
+        _lastFocusedResultIndex = resultIndex;
+        _lastFocusedControl = target;
+        _ui.Focus(target);
     }
 
     private void OnSearchChanged(string value)

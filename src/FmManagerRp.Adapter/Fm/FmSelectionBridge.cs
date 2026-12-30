@@ -15,7 +15,7 @@ namespace FmManagerRp.Adapter.Fm;
 /// profiles, and manager persona, hooks the channel-data delivery FM sends to its UI, and sends
 /// manager-persona writes through the reference record FM's manager-creation screen binds.
 /// </summary>
-internal sealed partial class FmSelectionBridge
+internal sealed partial class FmSelectionBridge : IDisposable
 {
     private const uint ReferenceTypeKey = 825307168; // "110 "
     private const uint GuidKey = 1198877028; // "Guid"
@@ -43,15 +43,17 @@ internal sealed partial class FmSelectionBridge
     private readonly FmPropertyCatalog _managerProperties;
     private readonly Dictionary<string, InteropValue> _searchCache = new(StringComparer.Ordinal);
     private readonly Dictionary<int, Dictionary<string, InteropValue>> _personCache = new();
-    private readonly Dictionary<int, string?> _personErrors = new();
     private readonly object _gate = new();
+    private Harmony? _harmony;
     private int _sessionGuid;
     private int _humanManagerIndex;
     private int _teamIndex;
     private long _channelCounter;
     private ChannelRead? _activeRead;
     private bool _searchLoaded;
-    private bool _externalCommitObserved;
+    private bool _commitObserved;
+    private bool _suppressCommitCapture;
+    private bool _disposed;
 
     private FmSelectionBridge(SelectionContract contract, ManualLogSource log)
     {
@@ -77,6 +79,7 @@ internal sealed partial class FmSelectionBridge
             {
                 var bridge = new FmSelectionBridge(contract, log);
                 var harmony = new Harmony("fmmanagerrp.existing-person-selection");
+                bridge._harmony = harmony;
                 var captureData = new HarmonyMethod(typeof(FmSelectionBridge).GetMethod(
                     nameof(CaptureChannelData),
                     BindingFlags.Static | BindingFlags.NonPublic));
@@ -97,7 +100,7 @@ internal sealed partial class FmSelectionBridge
                     // Without the event hook the bridge still commits with its own event.
                 }
 
-                s_active = bridge;
+                Volatile.Write(ref s_active, bridge);
                 return bridge;
             }
             catch (Exception exception)
@@ -107,6 +110,40 @@ internal sealed partial class FmSelectionBridge
             }
         }
     }
+
+    public void Dispose()
+    {
+        lock (InstallGate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            if (ReferenceEquals(Volatile.Read(ref s_active), this))
+            {
+                Volatile.Write(ref s_active, null);
+            }
+        }
+
+        _harmony?.UnpatchSelf();
+        _harmony = null;
+    }
+
+    public void InvalidateLiveReads()
+    {
+        lock (_gate)
+        {
+            _searchLoaded = false;
+            _searchCache.Clear();
+            _personCache.Clear();
+        }
+    }
+
+    public bool HasObservedCommit() => Volatile.Read(ref _commitObserved);
+
+    public void ResetCommitObservation() => Volatile.Write(ref _commitObserved, false);
 
     public InteropReadResult ReadSearchMember(string member)
     {
@@ -127,11 +164,7 @@ internal sealed partial class FmSelectionBridge
     {
         if (!EnsurePersonLoaded(uid))
         {
-            lock (_gate)
-            {
-                _personErrors.TryGetValue(uid, out var error);
-                return InteropReadResult.Failure(error ?? $"Person {uid} is unavailable from FM.");
-            }
+            return InteropReadResult.Failure($"Person {uid} is unavailable from FM.");
         }
 
         lock (_gate)
@@ -198,6 +231,7 @@ internal sealed partial class FmSelectionBridge
                 && _searchCache.ContainsKey(layout.SearchCountMember);
             if (!_searchLoaded)
             {
+                _searchCache.Clear();
                 return false;
             }
         }
@@ -211,9 +245,9 @@ internal sealed partial class FmSelectionBridge
     {
         lock (_gate)
         {
-            if (_personCache.ContainsKey(uid) || _personErrors.ContainsKey(uid))
+            if (_personCache.ContainsKey(uid))
             {
-                return _personCache.ContainsKey(uid);
+                return true;
             }
         }
 
@@ -270,10 +304,6 @@ internal sealed partial class FmSelectionBridge
                     if (values.TryGetValue(uid, out var members) && members.Count > 0)
                     {
                         _personCache[uid] = members;
-                    }
-                    else
-                    {
-                        _personErrors[uid] = $"Person {uid} is unavailable from FM.";
                     }
                 }
             }
@@ -345,7 +375,8 @@ internal sealed partial class FmSelectionBridge
     private static void CaptureEvent(object[] __args)
     {
         var bridge = Volatile.Read(ref s_active);
-        if (bridge is null || __args is null || __args.Length == 0 || __args[0] is null)
+        if (bridge is null || bridge._disposed || Volatile.Read(ref bridge._suppressCommitCapture)
+            || __args is null || __args.Length == 0 || __args[0] is null)
         {
             return;
         }
@@ -355,7 +386,7 @@ internal sealed partial class FmSelectionBridge
             var eventId = Convert.ToUInt32(__args[0], System.Globalization.CultureInfo.InvariantCulture);
             if (eventId is 5 or 6 or 65)
             {
-                Volatile.Write(ref bridge._externalCommitObserved, true);
+                Volatile.Write(ref bridge._commitObserved, true);
             }
         }
         catch (Exception)
@@ -367,31 +398,48 @@ internal sealed partial class FmSelectionBridge
     private static void CaptureSessionGuid(object reference)
     {
         var bridge = Volatile.Read(ref s_active);
-        if (bridge is null || reference is null)
+        if (bridge is null || bridge._disposed || reference is null)
         {
             return;
         }
 
         try
         {
-            if (bridge._types.TryReadGuid(reference, out var guid) && guid != 0)
-            {
-                Volatile.Write(ref bridge._sessionGuid, guid);
-            }
-
-            if (bridge._types.TryReadPair(reference, out _, out var human, HumanManagerKey) && human != 0)
-            {
-                Volatile.Write(ref bridge._humanManagerIndex, human & 0x00FF_FFFF);
-            }
-
-            if (bridge._types.TryReadPair(reference, out _, out var team, TeamKey) && team != 0)
-            {
-                Volatile.Write(ref bridge._teamIndex, team & 0x00FF_FFFF);
-            }
+            bridge.ObserveSessionReference(reference);
         }
         catch (Exception)
         {
             // The session Guid is optional; FM accepts references without it.
+        }
+    }
+
+    private void ObserveSessionReference(object reference)
+    {
+        if (_types.TryReadGuid(reference, out var guid) && guid != 0)
+        {
+            var previous = Volatile.Read(ref _sessionGuid);
+            if (previous != guid)
+            {
+                InvalidateLiveReads();
+                ResetCommitObservation();
+                if (previous != 0)
+                {
+                    Volatile.Write(ref _humanManagerIndex, 0);
+                    Volatile.Write(ref _teamIndex, 0);
+                }
+
+                Volatile.Write(ref _sessionGuid, guid);
+            }
+        }
+
+        if (_types.TryReadPair(reference, out _, out var human, HumanManagerKey) && human != 0)
+        {
+            Volatile.Write(ref _humanManagerIndex, human & 0x00FF_FFFF);
+        }
+
+        if (_types.TryReadPair(reference, out _, out var team, TeamKey) && team != 0)
+        {
+            Volatile.Write(ref _teamIndex, team & 0x00FF_FFFF);
         }
     }
 }

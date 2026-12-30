@@ -83,6 +83,11 @@ public sealed class ManagerCreationReader
                 read.Error ?? "The created manager UID is unreadable.");
         }
 
+        if (read.Value is InteropInvalidValue invalid)
+        {
+            return CreatedManagerUidReadResult.Unreadable(invalid.Error);
+        }
+
         if (read.Value is InteropNullValue)
         {
             return CreatedManagerUidReadResult.Missing();
@@ -108,6 +113,13 @@ public sealed class ManagerCreationReader
         {
             value = null;
             error = read.Error ?? $"Manager persona member '{member}' is unavailable.";
+            return false;
+        }
+
+        if (read.Value is InteropInvalidValue invalid)
+        {
+            value = null;
+            error = invalid.Error;
             return false;
         }
 
@@ -137,6 +149,13 @@ public sealed class ManagerCreationReader
         {
             value = null;
             error = read.Error ?? $"Manager persona member '{member}' is unavailable.";
+            return false;
+        }
+
+        if (read.Value is InteropInvalidValue invalid)
+        {
+            value = null;
+            error = invalid.Error;
             return false;
         }
 

@@ -13,7 +13,7 @@ public interface IManagerCreationPort
 {
     CreationActionResult WritePersona(ManagerPersona persona);
 
-    CreationActionResult CommitCreation();
+    ManagerCommitResult CommitCreation();
 
     CreationReadResult<ManagerPersona> ReadPersona();
 

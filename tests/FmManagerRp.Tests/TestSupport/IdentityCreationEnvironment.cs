@@ -4,7 +4,6 @@ using System.IO;
 using FmManagerRp.Adapter.Creation;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
-using FmManagerRp.Core.Compatibility;
 using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.Journal;
 using FmManagerRp.Core.People;

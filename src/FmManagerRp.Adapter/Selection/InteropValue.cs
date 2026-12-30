@@ -26,3 +26,5 @@ public sealed record InteropListValue(IReadOnlyList<InteropValue> Items) : Inter
 public sealed record InteropRecordValue(IReadOnlyDictionary<string, InteropValue> Members) : InteropValue;
 
 public sealed record InteropReferenceValue(int RecordKind, int Index) : InteropValue;
+
+public sealed record InteropInvalidValue(string Error) : InteropValue;

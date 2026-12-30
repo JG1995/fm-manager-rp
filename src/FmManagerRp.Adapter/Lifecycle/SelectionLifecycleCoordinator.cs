@@ -19,17 +19,20 @@ public sealed class SelectionLifecycleCoordinator
     private readonly ExistingPersonIdentityCreation _creation;
     private readonly OperationJournal _journal;
     private readonly IMainThreadDispatcher _dispatcher;
+    private readonly ISelectionLifecycleSignals _signals;
     private readonly Action<string> _report;
 
     public SelectionLifecycleCoordinator(
         ExistingPersonIdentityCreation creation,
         OperationJournal journal,
         IMainThreadDispatcher dispatcher,
-        Action<string>? report = null)
+        Action<string>? report = null,
+        ISelectionLifecycleSignals? signals = null)
     {
         _creation = creation ?? throw new ArgumentNullException(nameof(creation));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _signals = signals ?? NullSelectionLifecycleSignals.Instance;
         _report = report ?? (_ => { });
     }
 
@@ -37,9 +40,22 @@ public sealed class SelectionLifecycleCoordinator
 
     public bool HasPendingIdentity => ReadJournal() == OperationState.IdentityPending;
 
+    public void BeginManagerCreationLifecycle()
+    {
+        _signals.InvalidateLiveReads();
+        _signals.ResetCommitObservation();
+    }
+
+    public bool HasObservedCommit() => _signals.HasObservedCommit();
+
+    public void ResetCommitObservation() => _signals.ResetCommitObservation();
+
+    public void InvalidateLiveReads() => _signals.InvalidateLiveReads();
+
     public SelectionApplyOutcome Apply(ExistingPersonSelectionResult selection)
     {
         ArgumentNullException.ThrowIfNull(selection);
+        BeginManagerCreationLifecycle();
         SelectionApplyOutcome outcome;
         try
         {
@@ -64,6 +80,7 @@ public sealed class SelectionLifecycleCoordinator
 
     public IdentityCreationOutcome Complete()
     {
+        InvalidateLiveReads();
         IdentityCreationOutcome outcome;
         try
         {
@@ -73,6 +90,10 @@ public sealed class SelectionLifecycleCoordinator
         {
             outcome = Failed("Manager identity verification could not be completed: " + exception.Message);
         }
+        finally
+        {
+            ResetCommitObservation();
+        }
 
         Report(DescribeIdentity(outcome));
         return outcome;
@@ -80,6 +101,7 @@ public sealed class SelectionLifecycleCoordinator
 
     public IdentityCreationOutcome Cancel()
     {
+        BeginManagerCreationLifecycle();
         IdentityCreationOutcome outcome;
         try
         {
@@ -96,6 +118,7 @@ public sealed class SelectionLifecycleCoordinator
 
     public IdentityCreationOutcome Resume()
     {
+        InvalidateLiveReads();
         IdentityCreationOutcome outcome;
         try
         {
@@ -140,6 +163,21 @@ public sealed class SelectionLifecycleCoordinator
 
         var error = outcome.Error ?? "The selected person could not be applied.";
         return "Selection failed: " + error;
+    }
+
+    private sealed class NullSelectionLifecycleSignals : ISelectionLifecycleSignals
+    {
+        public static NullSelectionLifecycleSignals Instance { get; } = new();
+
+        public void InvalidateLiveReads()
+        {
+        }
+
+        public bool HasObservedCommit() => false;
+
+        public void ResetCommitObservation()
+        {
+        }
     }
 
     private static string DescribeIdentity(IdentityCreationOutcome outcome)

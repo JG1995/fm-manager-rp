@@ -18,7 +18,13 @@ internal interface IFmSelectionPort
 
     InteropActionResult WriteManagerPersonaMember(string member, InteropValue value);
 
-    InteropActionResult CommitManagerCreation();
+    InteropCommitResult CommitManagerCreation();
+
+    void InvalidateLiveReads();
+
+    bool HasObservedCommit();
+
+    void ResetCommitObservation();
 }
 
 /// <summary>
@@ -26,7 +32,7 @@ internal interface IFmSelectionPort
 /// main-thread dispatcher to <see cref="FmSelectionBridge"/>. If the bridge cannot resolve the live
 /// FM27 interop members, every operation fails closed with a visible error instead of guessing.
 /// </summary>
-public sealed class LiveSelectionInterop : ISelectionInterop
+public sealed class LiveSelectionInterop : ISelectionInterop, IDisposable
 {
     private readonly SelectionContract _contract;
     private readonly IMainThreadDispatcher _dispatcher;
@@ -34,6 +40,7 @@ public sealed class LiveSelectionInterop : ISelectionInterop
     private readonly Func<IFmSelectionPort?> _portFactory;
     private readonly object _gate = new();
     private IFmSelectionPort? _port;
+    private bool _disposed;
 
     public LiveSelectionInterop(SelectionContract contract, IMainThreadDispatcher dispatcher)
         : this(contract, dispatcher, Logger.CreateLogSource("FmManagerRp.Selection"), null)
@@ -75,8 +82,51 @@ public sealed class LiveSelectionInterop : ISelectionInterop
     public InteropActionResult WriteManagerPersonaMember(string member, InteropValue value) =>
         RunAction(port => port.WriteManagerPersonaMember(member, value), "manager persona write");
 
-    public InteropActionResult CommitManagerCreation() =>
-        RunAction(port => port.CommitManagerCreation(), "manager creation commit");
+    public InteropCommitResult CommitManagerCreation() =>
+        RunCommit(port => port.CommitManagerCreation(), "manager creation commit");
+
+    public void InvalidateLiveReads() =>
+        RunSignal(port => port.InvalidateLiveReads(), "invalidate live reads");
+
+    public bool HasObservedCommit() => RunQuery(port => port.HasObservedCommit(), "observed commit");
+
+    public void ResetCommitObservation() =>
+        RunSignal(port => port.ResetCommitObservation(), "reset commit observation");
+
+    public void Initialize()
+    {
+        try
+        {
+            _dispatcher.Invoke(() =>
+            {
+                ResolvePort();
+                return true;
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.LogWarning($"The live FM selection bridge could not be initialized: {exception.Message}");
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            if (_port is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+
+            _port = null;
+        }
+    }
 
     private InteropReadResult RunRead(Func<IFmSelectionPort, InteropReadResult> call, string operation)
     {
@@ -116,10 +166,73 @@ public sealed class LiveSelectionInterop : ISelectionInterop
         }
     }
 
+    private InteropCommitResult RunCommit(Func<IFmSelectionPort, InteropCommitResult> call, string operation)
+    {
+        try
+        {
+            return _dispatcher.Invoke(() =>
+            {
+                var port = ResolvePort();
+                return port is null
+                    ? InteropCommitResult.Rejected(
+                        $"The live FM interop for the {operation} is unavailable in this game build or screen.")
+                    : call(port);
+            });
+        }
+        catch (Exception exception)
+        {
+            return InteropCommitResult.Rejected($"The live FM interop for the {operation} failed: {exception.Message}");
+        }
+    }
+
+    private void RunSignal(Action<IFmSelectionPort> call, string operation)
+    {
+        try
+        {
+            _dispatcher.Invoke(() =>
+            {
+                var port = ResolvePort();
+                if (port is null)
+                {
+                    return true;
+                }
+
+                call(port);
+                return true;
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.LogWarning($"The live FM interop could not {operation}: {exception.Message}");
+        }
+    }
+
+    private bool RunQuery(Func<IFmSelectionPort, bool> call, string operation)
+    {
+        try
+        {
+            return _dispatcher.Invoke(() =>
+            {
+                var port = ResolvePort();
+                return port is not null && call(port);
+            });
+        }
+        catch (Exception exception)
+        {
+            _log.LogWarning($"The live FM interop could not read {operation}: {exception.Message}");
+            return false;
+        }
+    }
+
     private IFmSelectionPort? ResolvePort()
     {
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return null;
+            }
+
             if (_port is not null)
             {
                 return _port;

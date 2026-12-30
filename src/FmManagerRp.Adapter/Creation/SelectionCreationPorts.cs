@@ -44,13 +44,7 @@ public sealed class SelectionManagerCreationPort : IManagerCreationPort
             : CreationActionResult.Failed(result.Error ?? "Manager persona could not be updated.");
     }
 
-    public CreationActionResult CommitCreation()
-    {
-        var result = _writer.CommitCreation();
-        return result.Succeeded
-            ? CreationActionResult.Ok()
-            : CreationActionResult.Failed(result.Error ?? "Manager creation was rejected by FM.");
-    }
+    public ManagerCommitResult CommitCreation() => _writer.CommitCreation();
 
     public CreationReadResult<ManagerPersona> ReadPersona()
     {

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace FmManagerRp.Core.Compatibility;
+namespace FmManagerRp.Adapter.Selection;
 
 public sealed record CompatibilityProfile(
     IReadOnlyCollection<string> SupportedGameBuilds,

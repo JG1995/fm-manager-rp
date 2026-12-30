@@ -42,24 +42,30 @@ internal sealed partial class FmSelectionBridge
     public InteropReadResult ReadCreatedManagerUid()
     {
         var read = ReadManagerPersonaMember(_contract.Layout.ManagerPersonaUidMember);
-        if (read.Succeeded && read.Value is InteropIntegerValue uid && uid.Value > 0)
+        return ResolveCreatedManagerUid(read, Volatile.Read(ref _humanManagerIndex));
+    }
+
+    internal static InteropReadResult ResolveCreatedManagerUid(InteropReadResult personaRead, int humanManagerIndex)
+    {
+        if (personaRead.Succeeded && personaRead.Value is InteropIntegerValue uid && uid.Value > 0)
         {
-            return read;
+            return personaRead;
         }
 
-        var human = Volatile.Read(ref _humanManagerIndex);
-        if (human > 0)
+        if (humanManagerIndex > 0)
         {
-            return InteropReadResult.Success(InteropValue.FromInteger(human));
+            return InteropReadResult.Success(InteropValue.FromInteger(humanManagerIndex));
         }
 
-        if (!read.Succeeded)
+        if (!personaRead.Succeeded)
         {
-            // No manager-creation persona and no observed human manager: the manager is absent.
-            return InteropReadResult.Success(InteropValue.Null);
+            return InteropReadResult.Failure(
+                personaRead.Error ?? "The manager-creation persona is unavailable.");
         }
 
-        return InteropReadResult.Success(InteropValue.Null);
+        return personaRead.Value is InteropNullValue or InteropIntegerValue
+            ? InteropReadResult.Success(InteropValue.Null)
+            : personaRead;
     }
 
     public InteropActionResult WriteManagerPersonaMember(string member, InteropValue value)
@@ -92,25 +98,29 @@ internal sealed partial class FmSelectionBridge
         }
     }
 
-    public InteropActionResult CommitManagerCreation()
+    public InteropCommitResult CommitManagerCreation()
     {
+        var eventSent = false;
         try
         {
-            if (Volatile.Read(ref _externalCommitObserved))
+            if (ConsumeObservedCommit())
             {
-                return InteropActionResult.Ok();
+                return WaitForCreatedManagerUid()
+                    ? InteropCommitResult.Committed()
+                    : InteropCommitResult.Unconfirmed(
+                        "FM's manager-creation event was observed but the created manager UID could not be confirmed.");
             }
 
             var subsystem = _types.GetSubsystem();
             if (subsystem is null)
             {
-                return InteropActionResult.Failure("FM has not opened a game screen yet.");
+                return InteropCommitResult.Rejected("FM has not opened a game screen yet.");
             }
 
             var persona = FindManagerPersona();
             if (persona is null)
             {
-                return InteropActionResult.Failure("The manager-creation persona is unavailable.");
+                return InteropCommitResult.Rejected("The manager-creation persona is unavailable.");
             }
 
             object? target = null;
@@ -130,24 +140,55 @@ internal sealed partial class FmSelectionBridge
             }
 
             var data = _types.NewReferenceTypedValue(persona);
-            _types.SendEvent.Invoke(subsystem, new[] { (object)AddManagerEvent, target!, data! });
-            var wait = System.Diagnostics.Stopwatch.StartNew();
-            while (wait.Elapsed < Longest)
+            Volatile.Write(ref _suppressCommitCapture, true);
+            try
             {
-                PumpFor(TimeSpan.FromMilliseconds(100));
-                var created = ReadCreatedManagerUid();
-                if (created.Succeeded && created.Value is InteropIntegerValue)
-                {
-                    return InteropActionResult.Ok();
-                }
+                _types.SendEvent.Invoke(subsystem, new[] { (object)AddManagerEvent, target!, data! });
+                eventSent = true;
+            }
+            finally
+            {
+                Volatile.Write(ref _suppressCommitCapture, false);
             }
 
-            return InteropActionResult.Failure("FM did not create the manager after the creation event.");
+            return WaitForCreatedManagerUid()
+                ? InteropCommitResult.Committed()
+                : InteropCommitResult.Unconfirmed(
+                    "FM did not confirm the created manager UID after the creation event.");
         }
         catch (Exception exception)
         {
-            return InteropActionResult.Failure($"FM rejected manager creation: {Message(exception)}");
+            return eventSent
+                ? InteropCommitResult.Unconfirmed($"Manager creation could not be confirmed: {Message(exception)}")
+                : InteropCommitResult.Rejected($"FM rejected manager creation: {Message(exception)}");
         }
+    }
+
+    private bool ConsumeObservedCommit()
+    {
+        if (!Volatile.Read(ref _commitObserved))
+        {
+            return false;
+        }
+
+        Volatile.Write(ref _commitObserved, false);
+        return true;
+    }
+
+    private bool WaitForCreatedManagerUid()
+    {
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        while (wait.Elapsed < Longest)
+        {
+            PumpFor(TimeSpan.FromMilliseconds(100));
+            var created = ReadCreatedManagerUid();
+            if (created.Succeeded && created.Value is InteropIntegerValue uid && uid.Value > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private object? FindManagerPersona()
