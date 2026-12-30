@@ -362,6 +362,15 @@ public sealed class ExistingPersonIdentityCreation
     private IdentityCreationOutcome VerifyCreatedManager(OperationRecord pending)
     {
         var managerUidRead = ReadCreatedManagerUid();
+        if (managerUidRead.Status == CreatedManagerUidReadStatus.Unreadable)
+        {
+            return Failed(
+                managerUidRead.Error ?? "The created manager UID is unreadable.",
+                pending,
+                null,
+                IsOriginalUnchanged(pending.OriginalUid));
+        }
+
         if (managerUidRead.Status != CreatedManagerUidReadStatus.Read || !managerUidRead.Uid.HasValue)
         {
             return PersistFailure(
