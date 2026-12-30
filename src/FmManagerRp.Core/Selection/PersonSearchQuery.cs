@@ -45,6 +45,12 @@ public static class PersonSearchQuery
                 continue;
             }
 
+            if (candidate.Person.Identity is null)
+            {
+                excluded.Add(new ExcludedPerson(candidate.Uid, "The person identifier is invalid."));
+                continue;
+            }
+
             if (candidate.Person.Identity.Uid != candidate.Uid)
             {
                 excluded.Add(new ExcludedPerson(candidate.Uid, "The person record does not match the selected UID."));

@@ -34,6 +34,22 @@ public sealed class PersonSearchQueryTests
     }
 
     [Fact]
+    public void Search_PersonWithNullIdentity_IsExcludedInsteadOfThrowing()
+    {
+        var candidates = new[]
+        {
+            new PersonCandidate(60, new PersonRecord(null!, PersonHistory.Empty, PersonTraits.Real), null),
+        };
+
+        var outcome = PersonSearchQuery.Search(candidates, string.Empty);
+
+        Assert.Empty(outcome.Results);
+        var excluded = Assert.Single(outcome.Excluded);
+        Assert.Equal(60, excluded.Uid);
+        Assert.Contains("identifier", excluded.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Search_TextFiltersByIdentityCaseInsensitivelyAndPreservesUnicode()
     {
         var candidates = new[]
