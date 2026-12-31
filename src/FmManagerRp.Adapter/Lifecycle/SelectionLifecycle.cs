@@ -30,6 +30,7 @@ internal sealed class SelectionLifecycle
     private readonly IMainThreadDispatcher _dispatcher;
     private readonly Func<TimeSpan> _clock;
     private readonly Action<string> _report;
+    private readonly Action _gameReplaced;
     private bool _operating;
     private bool _addManagerSeen;
     private bool _abortSeen;
@@ -39,13 +40,18 @@ internal sealed class SelectionLifecycle
 
     /// <param name="worker">The worker every identity operation runs on, shared with the apply of a selection.</param>
     /// <param name="report">Told each outcome worth telling, on the main thread.</param>
+    /// <param name="gameReplaced">
+    /// Called when FM creates or loads a game, so what was read of the last one can be forgotten.
+    /// It runs inside FM's own send and must only take note.
+    /// </param>
     public SelectionLifecycle(
         ExistingPersonIdentityCreation creation,
         OperationJournal journal,
         IBackgroundRunner worker,
         IMainThreadDispatcher dispatcher,
         Func<TimeSpan> clock,
-        Action<string> report)
+        Action<string> report,
+        Action gameReplaced)
     {
         _creation = creation ?? throw new ArgumentNullException(nameof(creation));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
@@ -53,6 +59,7 @@ internal sealed class SelectionLifecycle
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _report = report ?? throw new ArgumentNullException(nameof(report));
+        _gameReplaced = gameReplaced ?? throw new ArgumentNullException(nameof(gameReplaced));
     }
 
     /// <summary>The words for an outcome, or null when there is nothing to tell.</summary>
@@ -81,6 +88,14 @@ internal sealed class SelectionLifecycle
     /// <summary>Notes an event FM's UI sent. Called inside FM's own send, so it only takes note.</summary>
     public void OnEvent(uint eventId)
     {
+        if (eventId is SelectionContract.Events.CreateGame
+            or SelectionContract.Events.LoadGame
+            or SelectionContract.Events.LoadedSaveGame)
+        {
+            // Another game is created or loaded, so what was read of the last one is stale.
+            _gameReplaced();
+        }
+
         switch (eventId)
         {
             case SelectionContract.Events.AddManager:

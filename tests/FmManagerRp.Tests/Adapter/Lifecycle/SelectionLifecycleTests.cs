@@ -17,6 +17,7 @@ namespace FmManagerRp.Tests.Adapter.Lifecycle;
 
 public sealed class SelectionLifecycleTests : IDisposable
 {
+    private const uint CreateGame = 5;
     private const uint LoadGame = 8;
     private const uint LoadedSaveGame = 10;
     private const uint ContinueGame = 13;
@@ -50,6 +51,7 @@ public sealed class SelectionLifecycleTests : IDisposable
     private readonly ManualClock _clock = new();
     private readonly MainThreadDispatcher _dispatcher = new();
     private readonly List<string> _reports = new();
+    private int _gamesReplaced;
 
     public SelectionLifecycleTests()
     {
@@ -278,6 +280,22 @@ public sealed class SelectionLifecycleTests : IDisposable
         // The loaded career has no manager for it: FM exited before the manager was created.
         Assert.Equal(new[] { CancelledNothingPending }, _reports);
         Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Theory]
+    [InlineData(CreateGame, 1)]
+    [InlineData(LoadGame, 1)]
+    [InlineData(LoadedSaveGame, 1)]
+    [InlineData(ContinueGame, 0)]
+    [InlineData(AddManager, 0)]
+    [InlineData(AbortAddManager, 0)]
+    public void GameThatIsCreatedOrLoaded_IsToldAtOnce_SoWhatWasReadOfTheLastOneIsForgotten(uint eventId, int told)
+    {
+        var lifecycle = Lifecycle(Creation());
+
+        lifecycle.OnEvent(eventId);
+
+        Assert.Equal(told, _gamesReplaced);
     }
 
     [Fact]
@@ -667,7 +685,14 @@ public sealed class SelectionLifecycleTests : IDisposable
     }
 
     private SelectionLifecycle Lifecycle(ExistingPersonIdentityCreation creation, IBackgroundRunner? worker = null) =>
-        new(creation, _journal.Journal, worker ?? new InlineRunner(), _dispatcher, _clock.Read, _reports.Add);
+        new(
+            creation,
+            _journal.Journal,
+            worker ?? new InlineRunner(),
+            _dispatcher,
+            _clock.Read,
+            _reports.Add,
+            () => _gamesReplaced++);
 
     /// <summary>One game tick, and the outcome of whatever it started arriving back on the game's thread.</summary>
     private void Run(SelectionLifecycle lifecycle)

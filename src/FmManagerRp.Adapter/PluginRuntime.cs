@@ -123,7 +123,18 @@ internal sealed class PluginRuntime : IDisposable
             log.LogInfo(status);
             trace.Write("STATUS " + status);
         };
-        var lifecycle = new SelectionLifecycle(creation, journal, worker, dispatcher, () => clock.Elapsed, uiHost.ShowStatus);
+        var lifecycle = new SelectionLifecycle(
+            creation,
+            journal,
+            worker,
+            dispatcher,
+            () => clock.Elapsed,
+            uiHost.ShowStatus,
+            gameReplaced: () =>
+            {
+                directory.Clear();
+                personaSources.Clear();
+            });
 
         var bound = false;
         host.Ticked += () =>
@@ -140,19 +151,7 @@ internal sealed class PluginRuntime : IDisposable
             uiHost.Tick();
             lifecycle.Tick();
         };
-        host.EventSeen += eventId =>
-        {
-            // A game is created or loaded, so what was read of another is stale.
-            if (eventId is SelectionContract.Events.CreateGame
-                or SelectionContract.Events.LoadGame
-                or SelectionContract.Events.LoadedSaveGame)
-            {
-                directory.Clear();
-                personaSources.Clear();
-            }
-
-            lifecycle.OnEvent(eventId);
-        };
+        host.EventSeen += lifecycle.OnEvent;
         if (trace.Enabled)
         {
             host.EventTraced += sent => trace.Write(
