@@ -317,53 +317,85 @@ public sealed class ExistingPersonIdentityCreation
     private IdentityCreationOutcome ResumeVerified(OperationRecord verified)
     {
         var managerUid = verified.NewManagerUid;
-        var current = _managerCreation.ReadCurrentManager();
-        if (current.Status is CurrentManagerStatus.NoGame or CurrentManagerStatus.NoManager)
+        var current = ReadManagerOfTheOperation(verified, managerUid, out var notItsCareer);
+        if (current?.Manager is not { } manager)
         {
-            return IdentityCreationOutcome.None();
-        }
-
-        if (current.Status != CurrentManagerStatus.Read || current.Manager is not { Uid: > 0 } manager)
-        {
-            return Unreadable(UnreadableManager(current), verified, managerUid);
-        }
-
-        if (manager.Uid != managerUid)
-        {
-            // Another save is loaded. That is no failure and says nothing about the operation, so
-            // the journal stays as it is and there is nothing to report.
-            return IdentityCreationOutcome.None();
+            return notItsCareer!;
         }
 
         var original = ReadOriginal(verified, out var originalError, out var originalIsAbsent);
         if (original is null)
         {
+            // A career that does not hold the original is not the operation's own either.
             return originalIsAbsent
-                ? Failed(originalError, verified, managerUid)
+                ? IdentityCreationOutcome.None()
                 : Unreadable(originalError, verified, managerUid);
         }
 
-        var unchanged = MatchesCapturedOriginal(original);
-        var verification = Verify(original, manager, current.IsFemale);
-        if (!verification.Matches)
+        if (!Verify(original, manager, current.IsFemale).Matches)
         {
-            var invalidated = _stateMachine.InvalidateIdentity(verified, verification.Error!);
-            return invalidated.Succeeded
-                ? Persist(verified, invalidated.Record!, unchanged == true)
-                : Failed(invalidated.Error!, verified, managerUid);
+            // The same id under another identity is another career: the first managers of two
+            // careers on one database can share an id, and FM does not rename a manager. Nothing
+            // about the verified operation changed, so the journal stays as it is.
+            return IdentityCreationOutcome.None();
         }
 
-        return new IdentityCreationOutcome(IdentityCreationStatus.Verified, verified, managerUid, unchanged ?? true, null);
+        return new IdentityCreationOutcome(
+            IdentityCreationStatus.Verified,
+            verified,
+            managerUid,
+            MatchesCapturedOriginal(original) ?? true,
+            null);
     }
 
     private IdentityCreationOutcome ReportRecordedFailure(OperationRecord failed)
     {
+        // A failure recorded because the manager was the original itself holds no manager id of its own.
+        if (ReadManagerOfTheOperation(failed, failed.NewManagerUid ?? failed.OriginalUid, out var notItsCareer) is null)
+        {
+            return notItsCareer!;
+        }
+
         var originalUnchanged = ConfirmOriginalUnchanged(failed);
         return Failed(
             IdentityFailureCopy(failed.Outcome ?? "Manager identity verification failed.", originalUnchanged),
             failed,
             failed.NewManagerUid,
             originalUnchanged);
+    }
+
+    /// <summary>
+    /// Reads the loaded career's manager for an operation that was decided before. Null when that
+    /// manager does not have <paramref name="managerUid"/>; <paramref name="otherwise"/> is then
+    /// nothing to report, because another save proves nothing about the operation, or that FM could
+    /// not be read.
+    /// </summary>
+    private CurrentManagerRead? ReadManagerOfTheOperation(
+        OperationRecord record,
+        int? managerUid,
+        out IdentityCreationOutcome? otherwise)
+    {
+        otherwise = null;
+        var current = _managerCreation.ReadCurrentManager();
+        if (current.Status is CurrentManagerStatus.NoGame or CurrentManagerStatus.NoManager)
+        {
+            otherwise = IdentityCreationOutcome.None();
+            return null;
+        }
+
+        if (current.Status != CurrentManagerStatus.Read || current.Manager is not { Uid: > 0 } manager)
+        {
+            otherwise = Unreadable(UnreadableManager(current), record, record.NewManagerUid);
+            return null;
+        }
+
+        if (manager.Uid != managerUid)
+        {
+            otherwise = IdentityCreationOutcome.None();
+            return null;
+        }
+
+        return current;
     }
 
     /// <summary>

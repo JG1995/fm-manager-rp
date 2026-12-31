@@ -1388,40 +1388,57 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void Resume_VerifiedButTheManagerNoLongerCarriesTheIdentity_InvalidatesTheOperation()
+    public void Resume_VerifiedButAManagerWithTheSameIdCarriesOtherNames_IsAnotherCareer_AndDecidesNothing()
     {
+        // FM gives a career's human manager an id just above the database's highest, so the first
+        // managers of two careers on one database can share it. FM does not rename a manager.
         ApplyAndLetFmCreateTheManager(Player);
         Assert.True(_creation.CompleteCreation().Succeeded);
+        var journalBefore = File.ReadAllText(_journalPath);
         _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Jo Bloggs", "Bloggs"), ManagerRecordHint);
 
-        var outcome = RestartedService().Resume();
-        var reportedAgain = RestartedService().Resume();
+        var afterRestart = RestartedService().Resume();
+        var sameSession = _creation.Resume();
 
-        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
-        Assert.Equal(NameMismatch + Unconfirmed, outcome.Error);
-        Assert.False(outcome.OriginalUnchanged);
-        Assert.Equal(ManagerUid, outcome.ManagerUid);
-        var journaled = _journal.Read().Record!;
-        Assert.Equal(OperationState.IdentityVerificationFailed, journaled.State);
-        Assert.Equal(ManagerUid, journaled.NewManagerUid);
-        Assert.Equal(NameMismatch, journaled.Outcome);
-        Assert.Equal(IdentityCreationStatus.Failed, reportedAgain.Status);
-        Assert.Equal(outcome.Error, reportedAgain.Error);
-        Assert.Equal(journaled, reportedAgain.Record);
+        foreach (var outcome in new[] { afterRestart, sameSession })
+        {
+            Assert.Equal(IdentityCreationStatus.None, outcome.Status);
+            Assert.Null(outcome.Error);
+        }
+
+        Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
+
+        // Back in its own career the operation is verified as before.
+        _fm.CreateManagerFromAppliedNames(ManagerUid, ManagerRecordHint);
+        Assert.Equal(IdentityCreationStatus.Verified, RestartedService().Resume().Status);
     }
 
     [Fact]
-    public void Resume_VerifiedButTheManagersPronounsNoLongerMatch_InvalidatesTheOperation()
+    public void Resume_VerifiedButTheCareerDoesNotHoldTheOriginal_IsAnotherCareer_AndDecidesNothing()
+    {
+        ApplyAndLetFmCreateTheManager(Player);
+        Assert.True(_creation.CompleteCreation().Succeeded);
+        var journalBefore = File.ReadAllText(_journalPath);
+        _people.Remove(1001);
+
+        var outcome = RestartedService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.None, outcome.Status);
+        Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
+    }
+
+    [Fact]
+    public void Resume_VerifiedButAManagerWithTheSameIdAndNamesHasOtherPronouns_DecidesNothing()
     {
         ApplyAndLetFmCreateTheManager(Woman);
         Assert.True(_creation.CompleteCreation().Succeeded);
+        var journalBefore = File.ReadAllText(_journalPath);
         _fm.CurrentManager = _fm.CurrentManager with { IsFemale = false };
 
         var outcome = RestartedService().Resume();
 
-        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
-        Assert.Equal(PronounMismatch + Unconfirmed, outcome.Error);
-        Assert.Equal(PronounMismatch, _journal.Read().Record!.Outcome);
+        Assert.Equal(IdentityCreationStatus.None, outcome.Status);
+        Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
     }
 
     [Fact]
@@ -1450,7 +1467,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
             Assert.False(outcome.OriginalUnchanged);
         }
 
-        Assert.Equal(IdentityCreationStatus.Failed, absentOriginal.Status);
+        Assert.Equal(IdentityCreationStatus.None, absentOriginal.Status);
 
         Assert.Equal("FM did not answer 'UniqueId'.", unreadableOriginal.Error);
         Assert.Equal("FM did not answer 'GameCurrentManager'.", unreadableManager.Error);
@@ -1477,7 +1494,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void Resume_RecordedIdentityFailure_IsReportedAgainWithoutChangingTheJournal()
+    public void Resume_RecordedIdentityFailure_IsReportedAgainInItsOwnCareer_WithoutChangingTheJournal()
     {
         ApplyAndLetFmCreateTheManager(Player);
         _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Alex Sorensen", "Sorensen"), ManagerRecordHint);
@@ -1485,7 +1502,6 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         var journalBefore = File.ReadAllText(_journalPath);
 
         var sameSession = _creation.Resume();
-        _fm.CurrentManager = CurrentManagerRead.NoGame();
         var afterRestart = RestartedService().Resume();
 
         Assert.Equal(IdentityCreationStatus.Failed, sameSession.Status);
@@ -1498,6 +1514,66 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Equal(ManagerUid, afterRestart.ManagerUid);
         Assert.Equal(OperationState.IdentityVerificationFailed, afterRestart.Record!.State);
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
+    }
+
+    [Fact]
+    public void Resume_RecordedIdentityFailure_IsNotReportedWhereItsManagerIsNotTheCareers()
+    {
+        ApplyAndLetFmCreateTheManager(Player);
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Alex Sorensen", "Sorensen"), ManagerRecordHint);
+        Assert.Equal(IdentityCreationStatus.Failed, _creation.CompleteCreation().Status);
+        var journalBefore = File.ReadAllText(_journalPath);
+        _people.Reads.Clear();
+
+        _fm.CurrentManager = CurrentManagerRead.NoGame();
+        var withoutGame = RestartedService().Resume();
+        _fm.CurrentManager = CurrentManagerRead.NoManager();
+        var withoutManager = RestartedService().Resume();
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid + 1, "Alex Sorensen", "Sorensen"), 3);
+        var anotherCareer = RestartedService().Resume();
+
+        foreach (var outcome in new[] { withoutGame, withoutManager, anotherCareer })
+        {
+            Assert.Equal(IdentityCreationStatus.None, outcome.Status);
+            Assert.Null(outcome.Error);
+        }
+
+        Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
+        Assert.Empty(_people.Reads);
+    }
+
+    [Fact]
+    public void Resume_RecordedIdentityFailure_WhenTheManagerCannotBeRead_DecidesNothing()
+    {
+        ApplyAndLetFmCreateTheManager(Player);
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Alex Sorensen", "Sorensen"), ManagerRecordHint);
+        Assert.Equal(IdentityCreationStatus.Failed, _creation.CompleteCreation().Status);
+        var journalBefore = File.ReadAllText(_journalPath);
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer 'GameCurrentManager'.");
+
+        var outcome = RestartedService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Unreadable, outcome.Status);
+        Assert.Equal("FM did not answer 'GameCurrentManager'.", outcome.Error);
+        Assert.Equal(OperationState.IdentityVerificationFailed, outcome.Record!.State);
+        Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
+    }
+
+    [Fact]
+    public void Resume_RecordedFailureOfAManagerThatWasTheOriginalItself_IsReportedWhereThatPersonIsTheManager()
+    {
+        Assert.True(_creation.Apply(Select(Player)).Succeeded);
+        _fm.CreateManagerFromAppliedNames(1001);
+        Assert.Equal(IdentityCreationStatus.Failed, _creation.CompleteCreation().Status);
+        Assert.Null(_journal.Read().Record!.NewManagerUid);
+
+        var sameCareer = RestartedService().Resume();
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        var anotherCareer = RestartedService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Failed, sameCareer.Status);
+        Assert.Equal("The created manager UID equals the original person UID." + Unconfirmed, sameCareer.Error);
+        Assert.Equal(IdentityCreationStatus.None, anotherCareer.Status);
     }
 
     [Theory]

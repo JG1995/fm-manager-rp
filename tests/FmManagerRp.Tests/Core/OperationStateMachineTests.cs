@@ -190,30 +190,6 @@ public sealed class OperationStateMachineTests
     }
 
     [Fact]
-    public void InvalidateIdentity_Verified_BecomesFailedWithoutAdvancing()
-    {
-        var verified = Verify();
-
-        var transition = _machine.InvalidateIdentity(verified, "Live manager changed.");
-
-        Assert.True(transition.Succeeded);
-        Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
-        Assert.Equal(200, transition.Record.NewManagerUid);
-        Assert.Equal("Live manager changed.", transition.Record.Outcome);
-        Assert.False(_machine.BeginHistory(transition.Record).Succeeded);
-    }
-
-    [Fact]
-    public void InvalidateIdentity_RequiresVerifiedState()
-    {
-        var pending = _machine.StartIdentityOperation("27.1", 100, null).Record!;
-
-        var transition = _machine.InvalidateIdentity(pending, "Too early.");
-
-        Assert.False(transition.Succeeded);
-    }
-
-    [Fact]
     public void BeginHistory_RequiresIdentityVerified()
     {
         var pending = _machine.StartIdentityOperation("27.1", 100, null).Record!;

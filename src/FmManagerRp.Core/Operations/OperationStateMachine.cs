@@ -98,25 +98,6 @@ public sealed class OperationStateMachine
         });
     }
 
-    public OperationTransition InvalidateIdentity(OperationRecord record, string error)
-    {
-        ArgumentNullException.ThrowIfNull(record);
-
-        if (record.State != OperationState.IdentityVerified)
-        {
-            return OperationTransition.Rejected("Only a verified identity operation can be invalidated.");
-        }
-
-        return OperationTransition.Accepted(record with
-        {
-            State = OperationState.IdentityVerificationFailed,
-            UpdatedAtUtc = _utcNow(),
-            Outcome = string.IsNullOrWhiteSpace(error)
-                ? "The verified manager identity no longer matches live state."
-                : error,
-        });
-    }
-
     public OperationTransition AbandonUncreated(OperationRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
