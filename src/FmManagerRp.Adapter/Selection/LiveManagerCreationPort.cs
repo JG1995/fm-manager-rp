@@ -137,7 +137,7 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
         }
         catch (Exception exception)
         {
-            return unreachable("FM's manager creation could not be reached: " + exception.Message);
+            return unreachable("FM's manager creation could not be reached: " + GameFailure.Reason(exception));
         }
     }
 }

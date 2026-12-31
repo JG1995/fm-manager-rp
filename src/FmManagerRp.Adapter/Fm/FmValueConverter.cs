@@ -159,7 +159,7 @@ internal sealed class FmValueConverter
         }
         catch (Exception exception)
         {
-            return new InteropInvalidValue($"FM's value could not be read: {(exception.InnerException ?? exception).Message}");
+            return new InteropInvalidValue($"FM's value could not be read: {GameFailure.Reason(exception)}");
         }
     }
 

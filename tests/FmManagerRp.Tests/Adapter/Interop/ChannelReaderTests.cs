@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Tests.TestSupport;
@@ -194,6 +195,20 @@ public sealed class ChannelReaderTests
         Assert.Equal(ChannelAnswerStatus.Failed, read.Answers[0].Status);
         Assert.Contains("Broken", read.Answers[0].Error, StringComparison.Ordinal);
         Assert.Equal(ChannelAnswerStatus.Value, read.Answers[1].Status);
+    }
+
+    [Fact]
+    public void FailedOpen_SaysWhyInOneLine_WithoutTheGamesStackTrace()
+    {
+        _gateway.FailingProperties.Add("Broken");
+        _gateway.OpenFailure = new TargetInvocationException(new InvalidOperationException(
+            "The game refused the channel.\n--- BEGIN IL2CPP STACK TRACE ---\n  at FM.GamePlugin.GameInteropSubsystem.OpenChannel"));
+        var reader = NewReader();
+        var read = reader.Begin(Requests("Broken"));
+
+        reader.Tick();
+
+        Assert.Equal("FM could not open 'Broken': The game refused the channel.", read.Answers[0].Error);
     }
 
     [Fact]

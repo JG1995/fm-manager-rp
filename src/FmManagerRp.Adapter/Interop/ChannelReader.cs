@@ -251,7 +251,7 @@ internal sealed class ChannelReader
                 Close(channel);
                 channel.Owner.Completed(
                     channel.Index,
-                    ChannelAnswer.Failed($"FM could not open '{request.Property}': {Reason(exception)}"));
+                    ChannelAnswer.Failed($"FM could not open '{request.Property}': {GameFailure.Reason(exception)}"));
                 continue;
             }
 
@@ -286,7 +286,7 @@ internal sealed class ChannelReader
             {
                 channel.Owner.Completed(
                     channel.Index,
-                    ChannelAnswer.Failed($"FM did not take the value for '{channel.Request.Property}': {Reason(exception)}"));
+                    ChannelAnswer.Failed($"FM did not take the value for '{channel.Request.Property}': {GameFailure.Reason(exception)}"));
             }
         }
     }
@@ -303,8 +303,6 @@ internal sealed class ChannelReader
             // Best effort: the channel or node may already be gone.
         }
     }
-
-    private static string Reason(Exception exception) => (exception.InnerException ?? exception).Message;
 
     internal enum ChannelState
     {

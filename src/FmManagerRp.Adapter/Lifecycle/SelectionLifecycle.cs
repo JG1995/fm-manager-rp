@@ -1,4 +1,5 @@
 using System;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.Journal;
@@ -213,7 +214,7 @@ internal sealed class SelectionLifecycle
             catch (Exception exception)
             {
                 // An operation that broke is a failed one; the next event gets its turn all the same.
-                outcome = new IdentityCreationOutcome(IdentityCreationStatus.Failed, null, null, false, exception.Message);
+                outcome = new IdentityCreationOutcome(IdentityCreationStatus.Failed, null, null, false, GameFailure.Reason(exception));
             }
 
             _dispatcher.Post(() =>

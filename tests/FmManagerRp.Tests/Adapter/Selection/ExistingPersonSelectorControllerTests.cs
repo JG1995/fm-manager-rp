@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;
@@ -403,6 +404,20 @@ public sealed class ExistingPersonSelectorControllerTests
         Assert.Equal(SelectorMode.SearchFailed, selector.View.Last.Mode);
         Assert.Equal("The live read failed: The game did not answer in time.", selector.View.Last.Error);
         Assert.Empty(selector.Closed);
+    }
+
+    [Fact]
+    public void ReadThatThrowsWhatTheGameThrew_SaysWhyInOneLine()
+    {
+        var selector = new Selector();
+        selector.Search.DuringSearch = _ => throw new TargetInvocationException(new InvalidOperationException(
+            "The search reference is gone.\n--- BEGIN IL2CPP STACK TRACE ---\n  at FM.UI.SearchReference.get_Name"));
+        selector.Controller.Open();
+
+        selector.Controller.SetSearchText("al");
+        selector.Dispatcher.Pump();
+
+        Assert.Equal("The live read failed: The search reference is gone.", selector.View.Last.Error);
     }
 
     [Fact]

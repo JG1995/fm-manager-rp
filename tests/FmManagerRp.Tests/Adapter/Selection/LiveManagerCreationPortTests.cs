@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using FmManagerRp.Adapter.Fm;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
@@ -304,6 +305,18 @@ public sealed class LiveManagerCreationPortTests
             "FM's manager creation could not be reached: The main-thread dispatch did not complete before the timeout.",
             result.Error);
         Assert.Empty(fixture.Screen.Calls);
+    }
+
+    [Fact]
+    public void ApplyIdentity_WhenReachingTheGameThrowsWhatTheGameThrew_SaysWhyInOneLine()
+    {
+        var fixture = new Fixture();
+        fixture.Dispatcher.Failure = new TargetInvocationException(new InvalidOperationException(
+            "The panel is gone.\n--- BEGIN IL2CPP STACK TRACE ---\n  at UnityEngine.UIElements.VisualElement.Q"));
+
+        var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
+
+        Assert.Equal("FM's manager creation could not be reached: The panel is gone.", result.Error);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Tests.TestSupport;
 using Xunit;
@@ -83,6 +84,23 @@ public sealed class ChannelWatchTests
         Assert.Equal(
             new[] { InteropValue.FromString("a"), InteropValue.FromString("ad") },
             _gateway.Written.Select(written => written.Value));
+    }
+
+    [Fact]
+    public void WriteTheGameRefuses_IsReportedInOneLine_WithoutTheGamesStackTrace()
+    {
+        _gateway.WriteFailure = new TargetInvocationException(new InvalidOperationException(
+            "The game refused the value.\r\n--- BEGIN IL2CPP STACK TRACE ---\r\n  at FM.GamePlugin.GameInteropSubsystem.SetData"));
+        var reader = NewReader();
+        var watch = reader.Watch(Requests("Name"), _updates.Add);
+        reader.Tick();
+
+        watch.Write(0, InteropValue.FromString("ada"));
+        reader.Tick();
+
+        var update = Assert.Single(_updates);
+        Assert.Equal(ChannelAnswerStatus.Failed, update.Answer.Status);
+        Assert.Equal("FM did not take the value for 'Name': The game refused the value.", update.Answer.Error);
     }
 
     [Fact]

@@ -70,7 +70,7 @@ internal sealed class FmInteropHost : IDisposable
         }
         catch (Exception exception)
         {
-            log.LogWarning($"FM's live interop is unavailable in this game build: {(exception.InnerException ?? exception).Message}");
+            log.LogWarning($"FM's live interop is unavailable in this game build: {GameFailure.Reason(exception)}");
             return null;
         }
 
@@ -177,7 +177,7 @@ internal sealed class FmInteropHost : IDisposable
             // A hook that keeps failing would otherwise write a line every frame.
             if (Interlocked.Increment(ref _reportedFailures) <= 5)
             {
-                _log.LogWarning($"FM Manager RP's {what} failed: {(exception.InnerException ?? exception).Message}");
+                _log.LogWarning($"FM Manager RP's {what} failed: {GameFailure.Reason(exception)}");
             }
         }
     }

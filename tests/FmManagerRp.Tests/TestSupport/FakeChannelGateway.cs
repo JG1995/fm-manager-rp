@@ -21,6 +21,12 @@ internal sealed class FakeChannelGateway : IChannelGateway
 
     public bool FailCloses { get; set; }
 
+    /// <summary>What opening a failing property throws, when it is not the fake's own refusal.</summary>
+    public Exception? OpenFailure { get; set; }
+
+    /// <summary>Thrown instead of writing, as the game can refuse a value.</summary>
+    public Exception? WriteFailure { get; set; }
+
     public bool TryResolveProperty(FmReference target, string propertyName, out uint propertyId)
     {
         if (UnknownProperties.Contains(propertyName))
@@ -43,7 +49,7 @@ internal sealed class FakeChannelGateway : IChannelGateway
         var property = NameOf(propertyId);
         if (FailingProperties.Contains(property))
         {
-            throw new InvalidOperationException($"The game refused to open '{property}'.");
+            throw OpenFailure ?? new InvalidOperationException($"The game refused to open '{property}'.");
         }
 
         Opened.Add((key, target, property));
@@ -58,7 +64,15 @@ internal sealed class FakeChannelGateway : IChannelGateway
         }
     }
 
-    public void WriteChannel(ulong key, InteropValue value) => Written.Add((key, value));
+    public void WriteChannel(ulong key, InteropValue value)
+    {
+        if (WriteFailure is not null)
+        {
+            throw WriteFailure;
+        }
+
+        Written.Add((key, value));
+    }
 
     private string NameOf(uint propertyId)
     {

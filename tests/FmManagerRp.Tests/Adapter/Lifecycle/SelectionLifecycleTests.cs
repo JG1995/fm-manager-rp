@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using FmManagerRp.Adapter.Lifecycle;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;
@@ -569,6 +570,25 @@ public sealed class SelectionLifecycleTests : IDisposable
     }
 
     [Fact]
+    public void OperationThatThrowsWhatTheGameThrew_IsReportedInOneLine()
+    {
+        CreationWithPendingAlex();
+        var thrownByTheGame = new TargetInvocationException(new InvalidOperationException(
+            "The manager reference is gone.\n--- BEGIN IL2CPP STACK TRACE ---\n  at FM.UI.GameReference.get_Instance"));
+        var lifecycle = Lifecycle(
+            new ExistingPersonIdentityCreation(
+                _people,
+                new BreakableManagerPort(_fm, () => true, thrownByTheGame),
+                _journal.Journal,
+                compatibility: _compatibility));
+
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { "Identity creation failed: The manager reference is gone." }, _reports);
+    }
+
+    [Fact]
     public void CompletionThatThrows_IsReported_AndStopsAsking()
     {
         CreationWithPendingAlex();
@@ -661,17 +681,19 @@ public sealed class SelectionLifecycleTests : IDisposable
     {
         private readonly IManagerCreationPort _inner;
         private readonly Func<bool> _broken;
+        private readonly Exception _failure;
 
-        public BreakableManagerPort(IManagerCreationPort inner, Func<bool> broken)
+        public BreakableManagerPort(IManagerCreationPort inner, Func<bool> broken, Exception? failure = null)
         {
             _inner = inner;
             _broken = broken;
+            _failure = failure ?? new TimeoutException("The game's thread did not answer.");
         }
 
         public PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona names) =>
             _inner.ApplyIdentity(person, names);
 
         public CurrentManagerRead ReadCurrentManager() =>
-            _broken() ? throw new TimeoutException("The game's thread did not answer.") : _inner.ReadCurrentManager();
+            _broken() ? throw _failure : _inner.ReadCurrentManager();
     }
 }

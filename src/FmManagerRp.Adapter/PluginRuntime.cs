@@ -75,7 +75,7 @@ internal sealed class PluginRuntime : IDisposable
         }
         catch (Exception exception)
         {
-            log.LogWarning($"Existing-person selection is unavailable: FM's UI could not be bound: {exception.Message}");
+            log.LogWarning($"Existing-person selection is unavailable: FM's UI could not be bound: {GameFailure.Reason(exception)}");
             return null;
         }
 
@@ -92,7 +92,7 @@ internal sealed class PluginRuntime : IDisposable
         var dispatcher = new MainThreadDispatcher();
         var worker = new SerialWorker(
             "FM Manager RP",
-            exception => log.LogWarning($"An existing-person operation failed: {exception.Message}"));
+            exception => log.LogWarning($"An existing-person operation failed: {GameFailure.Reason(exception)}"));
         IGameInterop game = new LiveGameInterop(host, dispatcher);
         if (trace.Enabled)
         {

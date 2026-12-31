@@ -35,7 +35,7 @@ internal sealed class LiveGameInterop : IGameInterop
         }
         catch (Exception exception)
         {
-            return GameRead.Failed($"FM's running game could not be read: {Reason(exception)}");
+            return GameRead.Failed($"FM's running game could not be read: {GameFailure.Reason(exception)}");
         }
     }
 
@@ -75,14 +75,12 @@ internal sealed class LiveGameInterop : IGameInterop
         }
         catch (Exception exception)
         {
-            return InteropResult.Failed($"FM did not take event {eventId}: {Reason(exception)}");
+            return InteropResult.Failed($"FM did not take event {eventId}: {GameFailure.Reason(exception)}");
         }
     }
 
     private static IReadOnlyList<ChannelAnswer> AllFailed(IReadOnlyList<ChannelRequest> requests, string error) =>
         requests.Select(_ => ChannelAnswer.Failed(error)).ToArray();
-
-    private static string Reason(Exception exception) => (exception.InnerException ?? exception).Message;
 
     private sealed class Watched : IGameWatch
     {

@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.Selection;
@@ -147,7 +148,7 @@ internal sealed class ExistingPersonSelectorController
         }
         catch (Exception exception)
         {
-            answer = Failure(request, "The live read failed: " + exception.Message);
+            answer = Failure(request, "The live read failed: " + GameFailure.Reason(exception));
         }
 
         _dispatcher.Post(() =>
