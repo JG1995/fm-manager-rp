@@ -40,33 +40,38 @@ public sealed class OperationStateMachine
         return OperationTransition.Accepted(record);
     }
 
+    /// <summary>
+    /// Records whether <paramref name="manager"/>, read back from FM, is a separate person carrying
+    /// <paramref name="expectedNames"/>, the names derived from <paramref name="original"/>.
+    /// </summary>
     public OperationTransition VerifyIdentity(
         OperationRecord record,
-        PersonIdentity expectedOriginal,
-        int managerUid,
-        ManagerPersona managerReadback)
+        PersonIdentity original,
+        ManagerPersona expectedNames,
+        PersonIdentity manager,
+        int? newManagerRecordHint)
     {
         ArgumentNullException.ThrowIfNull(record);
-        ArgumentNullException.ThrowIfNull(expectedOriginal);
-        ArgumentNullException.ThrowIfNull(managerReadback);
+        ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(expectedNames);
+        ArgumentNullException.ThrowIfNull(manager);
 
         if (record.State != OperationState.IdentityPending)
         {
             return OperationTransition.Rejected("Identity verification requires a pending identity operation.");
         }
 
-        if (expectedOriginal.Uid != record.OriginalUid)
+        if (original.Uid != record.OriginalUid)
         {
             return OperationTransition.Rejected("The expected original identity does not match the captured original UID.");
         }
 
-        var verification = IdentityVerifier.VerifyManager(expectedOriginal, managerUid, managerReadback);
-        var distinctManagerUid = managerUid > 0 && managerUid != record.OriginalUid
-            ? managerUid
-            : (int?)null;
+        var verification = IdentityVerifier.VerifyManager(original, expectedNames, manager);
+        var distinctManagerUid = DistinctManagerUid(record, manager.Uid);
         var next = record with
         {
             NewManagerUid = distinctManagerUid,
+            NewManagerRecordHint = distinctManagerUid is null ? null : UsableRecordHint(newManagerRecordHint),
             State = verification.Matches ? OperationState.IdentityVerified : OperationState.IdentityVerificationFailed,
             UpdatedAtUtc = _utcNow(),
             Outcome = verification.Error,
@@ -83,14 +88,9 @@ public sealed class OperationStateMachine
             return OperationTransition.Rejected("Identity failure requires a pending identity operation.");
         }
 
-        var distinctManagerUid = newManagerUid.HasValue
-            && newManagerUid.Value > 0
-            && newManagerUid.Value != record.OriginalUid
-            ? newManagerUid
-            : null;
         return OperationTransition.Accepted(record with
         {
-            NewManagerUid = distinctManagerUid,
+            NewManagerUid = DistinctManagerUid(record, newManagerUid),
             State = OperationState.IdentityVerificationFailed,
             UpdatedAtUtc = _utcNow(),
             Outcome = string.IsNullOrWhiteSpace(error) ? "Identity verification failed." : error,
@@ -198,6 +198,10 @@ public sealed class OperationStateMachine
             Outcome = null,
         });
     }
+
+    // An equal or invalid manager UID is ambiguous, so it is never recorded as the new manager.
+    private static int? DistinctManagerUid(OperationRecord record, int? managerUid) =>
+        managerUid > 0 && managerUid != record.OriginalUid ? managerUid : null;
 
     // A hint only helps to find a person again, so an unusable one is dropped instead of failing the operation.
     private static int? UsableRecordHint(int? recordHint) =>

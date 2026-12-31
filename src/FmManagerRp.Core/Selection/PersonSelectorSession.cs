@@ -1,39 +1,49 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using FmManagerRp.Core.People;
 
 namespace FmManagerRp.Core.Selection;
 
+/// <summary>
+/// The selector as a synchronous state machine. Reading people from FM takes several game ticks, so the
+/// session never reads: after an input it may hold one <see cref="SelectorRequest"/>, and the answer
+/// arrives later through the matching Complete, Fail or Reject method. A newer request supersedes an
+/// older one, and an answer to a superseded request is ignored.
+/// </summary>
 public sealed class PersonSelectorSession
 {
-    private const string EmptyBrowseMessage = "No eligible real people are available in this career.";
+    private const string BrowseHint = "Type at least two letters of a name to search the people in this career.";
     private const string NoResultsMessage = "No eligible real people match this search.";
 
-    private readonly IReadOnlyList<PersonCandidate> _candidates;
-    private readonly string? _sourceError;
+    private const string NoEligibleAmongFirstMatchesMessage =
+        "None of the first matches is an eligible real person. Refine the search to narrow them.";
+
     private string _searchText = string.Empty;
-    private SelectorMode _mode;
+    private SelectorMode _mode = SelectorMode.Browse;
     private IReadOnlyList<PersonSearchResult> _results = Array.Empty<PersonSearchResult>();
     private IReadOnlyList<ExcludedPerson> _excluded = Array.Empty<ExcludedPerson>();
+    private bool _truncated;
     private int _focusedIndex;
     private SelectorFocus _focus = SelectorFocus.SearchInput;
     private PersonPreview? _preview;
-    private string? _message;
-    private string? _transientError;
+    private string? _error;
+    private SelectorRequest? _awaitedRequest;
+    private bool _awaitedRequestTaken;
+    private int _lastRequestId;
     private SelectorOutcome? _outcome;
 
-    public PersonSelectorSession(IReadOnlyList<PersonCandidate> candidates, string? sourceError = null)
+    /// <param name="sourceError">Why the selector cannot be used, such as an unsupported game build.</param>
+    public PersonSelectorSession(string? sourceError = null)
     {
-        _candidates = candidates ?? throw new ArgumentNullException(nameof(candidates));
-        _sourceError = string.IsNullOrWhiteSpace(sourceError) ? null : sourceError;
-        if (_sourceError is not null)
+        if (string.IsNullOrWhiteSpace(sourceError))
         {
-            _mode = SelectorMode.Unavailable;
-            _focus = SelectorFocus.CancelAction;
             return;
         }
 
-        ApplySearch(resetIndex: true);
+        _mode = SelectorMode.Unavailable;
+        _focus = SelectorFocus.CancelAction;
+        _error = sourceError;
     }
 
     public SelectorSnapshot Snapshot => new(
@@ -42,40 +52,72 @@ public sealed class PersonSelectorSession
         _results,
         _focusedIndex,
         _focus,
-        _mode == SelectorMode.Preview ? _preview : null,
-        _message,
-        _transientError ?? _sourceError,
-        _excluded);
+        _preview,
+        Message(),
+        _error,
+        _excluded,
+        IsBusy,
+        _truncated);
 
     public SelectorOutcome? Outcome => _outcome;
 
+    private bool IsBusy =>
+        _mode is SelectorMode.Searching or SelectorMode.LoadingPreview or SelectorMode.Confirming;
+
+    /// <summary>Returns the read the session waits for, once; null when there is nothing new to read.</summary>
+    public SelectorRequest? TakeRequest()
+    {
+        if (_awaitedRequest is null || _awaitedRequestTaken)
+        {
+            return null;
+        }
+
+        _awaitedRequestTaken = true;
+        return _awaitedRequest;
+    }
+
     public void SetSearchText(string? text)
     {
-        if (_outcome is not null)
+        if (_outcome is not null || _mode == SelectorMode.Unavailable)
         {
             return;
         }
 
         _searchText = text ?? string.Empty;
-        if (_sourceError is not null)
-        {
-            return;
-        }
-
         _preview = null;
-        _transientError = null;
         _focus = SelectorFocus.SearchInput;
-        ApplySearch(resetIndex: true);
+        StartSearch();
     }
 
     public void Execute(SelectorCommand command)
     {
+        if (!Enum.IsDefined(command))
+        {
+            throw new ArgumentOutOfRangeException(nameof(command), command, "Unsupported selector command.");
+        }
+
         if (_outcome is not null)
         {
             return;
         }
 
-        _transientError = null;
+        if (command == SelectorCommand.Cancel)
+        {
+            Close(SelectorOutcome.CreateCancelled());
+            return;
+        }
+
+        if (IsBusy)
+        {
+            return;
+        }
+
+        if (_mode is not (SelectorMode.SearchFailed or SelectorMode.Unavailable))
+        {
+            // Elsewhere an error reports the previous input and ends with the next one.
+            _error = null;
+        }
+
         switch (command)
         {
             case SelectorCommand.FocusNext:
@@ -96,210 +138,235 @@ public sealed class PersonSelectorSession
             case SelectorCommand.Back:
                 Back();
                 break;
-            case SelectorCommand.Cancel:
-                _outcome = SelectorOutcome.CreateCancelled();
-                break;
             case SelectorCommand.Confirm:
                 Confirm();
                 break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(command), command, "Unsupported selector command.");
         }
     }
 
-    public void RejectConfirmation(string error)
+    public void CompleteSearch(int requestId, PersonSearchOutcome outcome)
     {
-        if (_outcome is not null || _mode != SelectorMode.Preview)
+        ArgumentNullException.ThrowIfNull(outcome);
+        if (Answered<SearchRequest>(requestId) is null)
         {
             return;
         }
 
-        _transientError = string.IsNullOrWhiteSpace(error)
-            ? "The selected person could not be confirmed."
-            : error;
-    }
-
-    public void ConfirmSelection(PersonRecord person)
-    {
-        ArgumentNullException.ThrowIfNull(person);
-
-        if (_outcome is not null || _mode != SelectorMode.Preview || _preview is null)
-        {
-            return;
-        }
-
-        if (person.Identity.Uid != _preview.Uid)
-        {
-            RejectConfirmation("The confirmed person does not match the previewed person.");
-            return;
-        }
-
-        _outcome = SelectorOutcome.CreateConfirmed(person);
-    }
-
-    private void ApplySearch(bool resetIndex)
-    {
-        var outcome = PersonSearchQuery.Search(_candidates, _searchText);
         _results = outcome.Results;
         _excluded = outcome.Excluded;
-        if (resetIndex)
-        {
-            _focusedIndex = 0;
-        }
-        else if (_results.Count == 0)
-        {
-            _focusedIndex = 0;
-        }
-        else if (_focusedIndex >= _results.Count)
-        {
-            _focusedIndex = _results.Count - 1;
-        }
-
-        SetResultsMode();
+        _truncated = outcome.Truncated;
+        _mode = _results.Count > 0 ? SelectorMode.Results : SelectorMode.NoResults;
     }
 
-    private void SetResultsMode()
+    public void FailSearch(int requestId, string error)
     {
-        if (string.IsNullOrWhiteSpace(_searchText))
+        if (Answered<SearchRequest>(requestId) is null)
         {
+            return;
+        }
+
+        _mode = SelectorMode.SearchFailed;
+        _error = OrDefault(error, "The people in this career could not be searched.");
+    }
+
+    public void CompletePreview(int requestId, PersonRecord person)
+    {
+        var request = Answered<PreviewRequest>(requestId);
+        if (request is null)
+        {
+            return;
+        }
+
+        var eligibility = PersonEligibility.Evaluate(person);
+        if (!eligibility.IsEligible)
+        {
+            ReturnToResults(eligibility.Reason);
+            return;
+        }
+
+        if (person.Identity.Uid != request.Person.Identity.Uid)
+        {
+            ReturnToResults("The person that was read is not the selected person.");
+            return;
+        }
+
+        _preview = PersonPreview.FromRecord(person);
+        _mode = SelectorMode.Preview;
+        _focus = SelectorFocus.PreviewConfirm;
+    }
+
+    public void FailPreview(int requestId, string error)
+    {
+        if (Answered<PreviewRequest>(requestId) is not null)
+        {
+            ReturnToResults(OrDefault(error, "The person could not be read."));
+        }
+    }
+
+    public void CompleteConfirmation(int requestId, PersonRecord live)
+    {
+        var request = Answered<ConfirmRequest>(requestId);
+        if (request is null)
+        {
+            return;
+        }
+
+        var validation = LiveSelectionRevalidator.Revalidate(request.Previewed, live, null);
+        if (validation.Succeeded && validation.Person is not null)
+        {
+            Close(SelectorOutcome.CreateConfirmed(validation.Person));
+            return;
+        }
+
+        _mode = SelectorMode.Preview;
+        _error = validation.Error;
+    }
+
+    public void RejectConfirmation(int requestId, string error)
+    {
+        if (Answered<ConfirmRequest>(requestId) is null)
+        {
+            return;
+        }
+
+        _mode = SelectorMode.Preview;
+        _error = OrDefault(error, "The selected person could not be confirmed.");
+    }
+
+    private static string OrDefault(string? error, string fallback) =>
+        string.IsNullOrWhiteSpace(error) ? fallback : error;
+
+    private string? Message() => _mode switch
+    {
+        SelectorMode.Browse => BrowseHint,
+        SelectorMode.NoResults => _truncated ? NoEligibleAmongFirstMatchesMessage : NoResultsMessage,
+        SelectorMode.Results or SelectorMode.LoadingPreview when _truncated =>
+            "Showing the first "
+            + _results.Count.ToString(CultureInfo.InvariantCulture)
+            + " matches. Refine the search to narrow them.",
+        _ => null,
+    };
+
+    private void StartSearch()
+    {
+        _results = Array.Empty<PersonSearchResult>();
+        _excluded = Array.Empty<ExcludedPerson>();
+        _truncated = false;
+        _focusedIndex = 0;
+        _error = null;
+
+        var query = PersonSearchQuery.NormalizeQuery(_searchText);
+        if (query.Length < PersonSearchQuery.MinimumQueryLength)
+        {
+            _awaitedRequest = null;
             _mode = SelectorMode.Browse;
-            _message = _results.Count == 0 ? EmptyBrowseMessage : null;
             return;
         }
 
-        if (_results.Count == 0)
+        _mode = SelectorMode.Searching;
+        Await(new SearchRequest(++_lastRequestId, query));
+    }
+
+    private void Await(SelectorRequest request)
+    {
+        _awaitedRequest = request;
+        _awaitedRequestTaken = false;
+    }
+
+    /// <summary>Returns the awaited request when <paramref name="requestId"/> answers it, and stops waiting for it.</summary>
+    private TRequest? Answered<TRequest>(int requestId)
+        where TRequest : SelectorRequest
+    {
+        if (_outcome is not null || _awaitedRequest is not TRequest request || request.Id != requestId)
         {
-            _mode = SelectorMode.NoResults;
-            _message = NoResultsMessage;
-            return;
+            return null;
         }
 
+        _awaitedRequest = null;
+        return request;
+    }
+
+    private void Close(SelectorOutcome outcome)
+    {
+        _outcome = outcome;
+        _awaitedRequest = null;
+    }
+
+    private void ReturnToResults(string? error)
+    {
+        _preview = null;
         _mode = SelectorMode.Results;
-        _message = null;
+        _focus = SelectorFocus.ResultsList;
+        _error = error;
     }
 
     private void MoveFocus(int delta)
     {
         var order = FocusOrder();
         var current = Array.IndexOf(order, _focus);
-        if (current < 0)
-        {
-            _focus = order[0];
-            return;
-        }
-
-        var next = (current + delta + order.Length) % order.Length;
-        _focus = order[next];
+        _focus = current < 0 ? order[0] : order[(current + delta + order.Length) % order.Length];
     }
 
-    private SelectorFocus[] FocusOrder()
+    private SelectorFocus[] FocusOrder() => _mode switch
     {
-        if (_mode == SelectorMode.Unavailable)
-        {
-            return new[] { SelectorFocus.CancelAction };
-        }
-
-        if (_mode == SelectorMode.Preview)
-        {
-            return new[] { SelectorFocus.PreviewConfirm, SelectorFocus.PreviewBack };
-        }
-
-        if (_results.Count > 0)
-        {
-            return new[] { SelectorFocus.SearchInput, SelectorFocus.ResultsList, SelectorFocus.CancelAction };
-        }
-
-        return new[] { SelectorFocus.SearchInput, SelectorFocus.CancelAction };
-    }
+        SelectorMode.Unavailable => new[] { SelectorFocus.CancelAction },
+        SelectorMode.Preview => new[] { SelectorFocus.PreviewConfirm, SelectorFocus.PreviewBack },
+        SelectorMode.Results => new[] { SelectorFocus.SearchInput, SelectorFocus.ResultsList, SelectorFocus.CancelAction },
+        _ => new[] { SelectorFocus.SearchInput, SelectorFocus.CancelAction },
+    };
 
     private void MoveResult(int delta)
     {
-        if (_mode is SelectorMode.Preview or SelectorMode.Unavailable || _results.Count == 0)
+        if (_mode != SelectorMode.Results || _focus == SelectorFocus.CancelAction)
         {
             return;
         }
 
-        if (_focus == SelectorFocus.CancelAction)
-        {
-            return;
-        }
-
-        var next = _focusedIndex + delta;
-        if (next < 0)
-        {
-            next = 0;
-        }
-        else if (next >= _results.Count)
-        {
-            next = _results.Count - 1;
-        }
-
-        _focusedIndex = next;
-    }
-
-    private void Confirm()
-    {
-        if (_mode == SelectorMode.Preview && _preview is not null)
-        {
-            _outcome = SelectorOutcome.CreateConfirmed(_preview.Person);
-        }
+        _focusedIndex = Math.Clamp(_focusedIndex + delta, 0, _results.Count - 1);
     }
 
     private void Activate()
     {
-        if (_mode == SelectorMode.Unavailable)
-        {
-            if (_focus == SelectorFocus.CancelAction)
-            {
-                _outcome = SelectorOutcome.CreateCancelled();
-            }
-
-            return;
-        }
-
-        if (_mode == SelectorMode.Preview)
-        {
-            if (_focus == SelectorFocus.PreviewBack)
-            {
-                Back();
-                return;
-            }
-
-            if (_focus == SelectorFocus.PreviewConfirm && _preview is not null)
-            {
-                _outcome = SelectorOutcome.CreateConfirmed(_preview.Person);
-            }
-
-            return;
-        }
-
         if (_focus == SelectorFocus.CancelAction)
         {
-            _outcome = SelectorOutcome.CreateCancelled();
+            Close(SelectorOutcome.CreateCancelled());
             return;
         }
 
-        if (_results.Count == 0)
+        switch (_mode)
+        {
+            case SelectorMode.Preview when _focus == SelectorFocus.PreviewBack:
+                Back();
+                break;
+            case SelectorMode.Preview:
+                Confirm();
+                break;
+            case SelectorMode.Results:
+                _mode = SelectorMode.LoadingPreview;
+                Await(new PreviewRequest(++_lastRequestId, _results[_focusedIndex].Person));
+                break;
+            case SelectorMode.SearchFailed:
+                StartSearch();
+                break;
+        }
+    }
+
+    private void Confirm()
+    {
+        if (_mode != SelectorMode.Preview || _preview is null)
         {
             return;
         }
 
-        _preview = PersonPreview.FromSearchResult(_results[_focusedIndex]);
-        _mode = SelectorMode.Preview;
-        _focus = SelectorFocus.PreviewConfirm;
-        _message = null;
+        _mode = SelectorMode.Confirming;
+        Await(new ConfirmRequest(++_lastRequestId, _preview.Person));
     }
 
     private void Back()
     {
-        if (_mode != SelectorMode.Preview)
+        if (_mode == SelectorMode.Preview)
         {
-            return;
+            ReturnToResults(null);
         }
-
-        _preview = null;
-        _transientError = null;
-        SetResultsMode();
-        _focus = _results.Count > 0 ? SelectorFocus.ResultsList : SelectorFocus.SearchInput;
     }
 }

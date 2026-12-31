@@ -1,155 +1,103 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using FmManagerRp.Core.People;
 
 namespace FmManagerRp.Core.Selection;
 
-public sealed record PersonSearchResult(int Uid, PersonRecord Person, string DisplayName, string RoleContext);
+public sealed record PersonSearchResult(int Uid, PersonSummary Person, string DisplayName, string RoleContext);
 
 public sealed record ExcludedPerson(int Uid, string Reason);
 
 public sealed record PersonSearchOutcome(
     IReadOnlyList<PersonSearchResult> Results,
-    IReadOnlyList<ExcludedPerson> Excluded);
+    IReadOnlyList<ExcludedPerson> Excluded,
+    bool Truncated);
 
+/// <summary>
+/// Turns the people FM found for a search text into selector rows. FM does the text matching and
+/// supplies the order; this decides who may be shown and how a row describes its person.
+/// </summary>
 public static class PersonSearchQuery
 {
-    public static PersonSearchOutcome Search(IReadOnlyList<PersonCandidate> candidates, string? searchText)
-    {
-        if (candidates is null)
-        {
-            throw new ArgumentNullException(nameof(candidates));
-        }
+    public const int MinimumQueryLength = 2;
 
-        var query = (searchText ?? string.Empty).Trim();
+    public static string NormalizeQuery(string? text) => (text ?? string.Empty).Trim();
+
+    public static PersonSearchOutcome Evaluate(IReadOnlyList<PersonCandidate> candidates, bool truncated)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+
         var results = new List<PersonSearchResult>();
         var excluded = new List<ExcludedPerson>();
+        var seenUids = new HashSet<int>();
 
         foreach (var candidate in candidates)
         {
-            if (candidate is null)
+            // A uid of 0 means the id itself could not be read, so such rows are never duplicates of each other.
+            if (candidate is null || (candidate.Uid > 0 && !seenUids.Add(candidate.Uid)))
             {
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(candidate.ReadError))
+            var exclusion = ExclusionReason(candidate);
+            if (exclusion is not null)
             {
-                excluded.Add(new ExcludedPerson(candidate.Uid, candidate.ReadError!));
+                excluded.Add(new ExcludedPerson(candidate.Uid, exclusion));
                 continue;
             }
 
-            if (candidate.Person is null)
-            {
-                excluded.Add(new ExcludedPerson(candidate.Uid, "The person's data is unreadable."));
-                continue;
-            }
-
-            if (candidate.Person.Identity is null)
-            {
-                excluded.Add(new ExcludedPerson(candidate.Uid, "The person identifier is invalid."));
-                continue;
-            }
-
-            if (candidate.Person.Identity.Uid != candidate.Uid)
-            {
-                excluded.Add(new ExcludedPerson(candidate.Uid, "The person record does not match the selected UID."));
-                continue;
-            }
-
-            var eligibility = PersonEligibility.Evaluate(candidate.Person);
-            if (!eligibility.IsEligible)
-            {
-                excluded.Add(new ExcludedPerson(candidate.Uid, eligibility.Reason!));
-                continue;
-            }
-
-            if (query.Length > 0 && !Matches(candidate.Person, query))
-            {
-                continue;
-            }
-
+            var person = candidate.Person!;
             results.Add(new PersonSearchResult(
                 candidate.Uid,
-                candidate.Person,
-                BuildDisplayName(candidate.Person.Identity),
-                BuildRoleContext(candidate.Person.History!)));
+                person,
+                person.Identity.Name,
+                DescribeRole(person.Details, person.Traits)));
         }
 
-        return new PersonSearchOutcome(results, excluded);
+        return new PersonSearchOutcome(results, excluded, truncated);
     }
 
-    private static bool Matches(PersonRecord person, string query)
+    /// <summary>The person's job and club, as far as FM supplies them, and whether they are retired.</summary>
+    public static string DescribeRole(PersonDetails? details, PersonTraits? traits)
     {
-        var identity = person.Identity;
-        return Contains(identity.FirstName, query)
-            || Contains(identity.SecondName, query)
-            || Contains(identity.CommonName, query)
-            || Contains(string.Concat(identity.FirstName, " ", identity.SecondName), query)
-            || Contains(identity.Uid.ToString(CultureInfo.InvariantCulture), query);
+        var parts = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(details?.Job))
+        {
+            parts.Add(details.Job);
+        }
+
+        if (!string.IsNullOrWhiteSpace(details?.Club))
+        {
+            parts.Add(details.Club);
+        }
+
+        if (parts.Count == 0)
+        {
+            parts.Add("No current role");
+        }
+
+        if (traits is { IsRetired: true })
+        {
+            parts.Add("Retired");
+        }
+
+        return string.Join(" · ", parts);
     }
 
-    private static bool Contains(string? value, string query)
+    private static string? ExclusionReason(PersonCandidate candidate)
     {
-        if (string.IsNullOrEmpty(value))
+        if (!string.IsNullOrWhiteSpace(candidate.ReadError))
         {
-            return false;
+            return candidate.ReadError;
         }
 
-        return CultureInfo.InvariantCulture.CompareInfo.IndexOf(
-            value,
-            query,
-            CompareOptions.IgnoreCase) >= 0;
-    }
-
-    private static string BuildDisplayName(PersonIdentity identity) =>
-        string.Concat(identity.FirstName, " ", identity.SecondName).Trim();
-
-    private static string BuildRoleContext(PersonHistory history)
-    {
-        PlayingHistoryEntry? latestPlaying = null;
-        foreach (var entry in history.Playing)
+        var person = candidate.Person;
+        if (person?.Identity is not null && person.Identity.Uid != candidate.Uid)
         {
-            if (latestPlaying is null || entry.Year > latestPlaying.Year)
-            {
-                latestPlaying = entry;
-            }
+            return "The person record does not match the selected UID.";
         }
 
-        NonPlayingHistoryEntry? latestNonPlaying = null;
-        foreach (var entry in history.NonPlaying)
-        {
-            if (latestNonPlaying is null || entry.Year > latestNonPlaying.Year)
-            {
-                latestNonPlaying = entry;
-            }
-        }
-
-        if (latestPlaying is null && latestNonPlaying is null)
-        {
-            return "No history recorded";
-        }
-
-        if (latestNonPlaying is null
-            || (latestPlaying is not null && latestPlaying.Year >= latestNonPlaying.Year))
-        {
-            return FormatRole("Player", latestPlaying!.Club, latestPlaying.Year);
-        }
-
-        return FormatRole(
-            string.IsNullOrWhiteSpace(latestNonPlaying.Role) ? "Non-playing" : latestNonPlaying.Role,
-            latestNonPlaying.Club,
-            latestNonPlaying.Year);
-    }
-
-    private static string FormatRole(string role, string? club, int year)
-    {
-        var yearText = year.ToString(CultureInfo.InvariantCulture);
-        if (string.IsNullOrWhiteSpace(club))
-        {
-            return string.Concat(role, " (", yearText, ")");
-        }
-
-        return string.Concat(role, " · ", club, " (", yearText, ")");
+        var eligibility = PersonEligibility.EvaluateSummary(person);
+        return eligibility.IsEligible ? null : eligibility.Reason;
     }
 }

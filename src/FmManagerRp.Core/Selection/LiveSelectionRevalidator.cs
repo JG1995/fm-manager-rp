@@ -22,8 +22,9 @@ public static class LiveSelectionRevalidator
     {
         if (live is null)
         {
+            const string unresolved = "The selected person no longer resolves in the live new-career source";
             return LiveSelectionValidation.Rejected(
-                $"The selected person no longer resolves in the live new-career source: {readError}");
+                string.IsNullOrWhiteSpace(readError) ? unresolved + "." : $"{unresolved}: {readError}");
         }
 
         var eligibility = PersonEligibility.Evaluate(live);

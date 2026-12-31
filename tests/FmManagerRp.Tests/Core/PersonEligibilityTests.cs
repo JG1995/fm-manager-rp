@@ -1,114 +1,147 @@
-using System;
 using FmManagerRp.Core.People;
 using FmManagerRp.Core.Selection;
+using FmManagerRp.Tests.TestSupport;
 using Xunit;
 
 namespace FmManagerRp.Tests.Core;
 
 public sealed class PersonEligibilityTests
 {
-    private static readonly PersonIdentity Identity = new(10, "José", "Müller", "José");
+    private static readonly PersonRecord Person = TestPeople.Record(10, "José Müller", "Müller");
 
     [Fact]
-    public void Evaluate_ReadableRealPerson_IsEligible()
+    public void ReadableRealPerson_IsEligibleAsSummaryAndAsRecord()
     {
-        var person = new PersonRecord(Identity, PersonHistory.Empty, PersonTraits.Real);
-
-        var decision = PersonEligibility.Evaluate(person);
-
-        Assert.True(decision.IsEligible);
-        Assert.Null(decision.Reason);
+        AssertEligible(PersonEligibility.EvaluateSummary(TestPeople.SummaryOf(Person)));
+        AssertEligible(PersonEligibility.Evaluate(Person));
     }
 
     [Fact]
-    public void Evaluate_NullPerson_IsIneligibleWithReason()
+    public void UnreadablePerson_IsIneligible()
     {
-        var decision = PersonEligibility.Evaluate(null);
-
-        Assert.False(decision.IsEligible);
-        Assert.False(string.IsNullOrWhiteSpace(decision.Reason));
-    }
-
-    [Fact]
-    public void Evaluate_MissingTraits_IsIneligibleWithReason()
-    {
-        var person = new PersonRecord(Identity, PersonHistory.Empty);
-
-        var decision = PersonEligibility.Evaluate(person);
-
-        Assert.False(decision.IsEligible);
-        Assert.Contains("eligibility", decision.Reason, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Theory]
-    [InlineData(true, false, false, "generated")]
-    [InlineData(false, true, false, "newgen")]
-    [InlineData(false, false, true, "human-managed")]
-    public void Evaluate_IneligibleTrait_IsIneligibleWithReason(
-        bool isGenerated,
-        bool isNewgen,
-        bool isHumanManaged,
-        string expectedReason)
-    {
-        var traits = new PersonTraits(isGenerated, isNewgen, isHumanManaged, false);
-
-        var decision = PersonEligibility.Evaluate(new PersonRecord(Identity, PersonHistory.Empty, traits));
-
-        Assert.False(decision.IsEligible);
-        Assert.Contains(expectedReason, decision.Reason, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void Evaluate_RetiredRealPerson_RemainsEligible()
-    {
-        var traits = new PersonTraits(false, false, false, true);
-
-        var decision = PersonEligibility.Evaluate(new PersonRecord(Identity, PersonHistory.Empty, traits));
-
-        Assert.True(decision.IsEligible);
-        Assert.Null(decision.Reason);
-    }
-
-    [Fact]
-    public void Evaluate_MissingHistory_IsIneligibleRatherThanEmpty()
-    {
-        var person = new PersonRecord(Identity, History: null, PersonTraits.Real);
-
-        var decision = PersonEligibility.Evaluate(person);
-
-        Assert.False(decision.IsEligible);
-        Assert.Contains("history", decision.Reason, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Theory]
-    [InlineData("", "Müller")]
-    [InlineData("José", " ")]
-    public void Evaluate_IncompleteIdentity_IsIneligible(string firstName, string secondName)
-    {
-        var person = new PersonRecord(
-            new PersonIdentity(10, firstName, secondName, string.Empty),
-            PersonHistory.Empty,
-            PersonTraits.Real);
-
-        var decision = PersonEligibility.Evaluate(person);
-
-        Assert.False(decision.IsEligible);
-        Assert.Contains("identity", decision.Reason, StringComparison.OrdinalIgnoreCase);
+        AssertIneligible("The person's data is unreadable.", PersonEligibility.EvaluateSummary(null));
+        AssertIneligible("The person's data is unreadable.", PersonEligibility.Evaluate(null));
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public void Evaluate_InvalidUid_IsIneligible(int uid)
+    public void NonPositiveUid_IsIneligible(int uid)
     {
-        var person = new PersonRecord(
-            new PersonIdentity(uid, "José", "Müller", string.Empty),
-            PersonHistory.Empty,
-            PersonTraits.Real);
+        var person = Person with { Identity = Person.Identity with { Uid = uid } };
 
-        var decision = PersonEligibility.Evaluate(person);
+        AssertIneligible("The person identifier is invalid.", PersonEligibility.EvaluateSummary(TestPeople.SummaryOf(person)));
+        AssertIneligible("The person identifier is invalid.", PersonEligibility.Evaluate(person));
+    }
 
+    [Fact]
+    public void MissingIdentity_IsIneligibleInsteadOfThrowing()
+    {
+        var person = Person with { Identity = null! };
+
+        AssertIneligible("The person identifier is invalid.", PersonEligibility.EvaluateSummary(TestPeople.SummaryOf(person)));
+        AssertIneligible("The person identifier is invalid.", PersonEligibility.Evaluate(person));
+    }
+
+    [Fact]
+    public void MissingTraits_IsIneligible()
+    {
+        var person = Person with { Traits = null };
+
+        AssertIneligible(
+            "The person's eligibility data is unavailable.",
+            PersonEligibility.EvaluateSummary(TestPeople.SummaryOf(person)));
+        AssertIneligible("The person's eligibility data is unavailable.", PersonEligibility.Evaluate(person));
+    }
+
+    [Theory]
+    [InlineData(true, false, false, "Generated people cannot be selected.")]
+    [InlineData(false, true, false, "Newgens cannot be selected.")]
+    [InlineData(false, false, true, "Human-managed people cannot be selected.")]
+    public void GeneratedNewgenOrHumanManagedPerson_IsIneligibleWithItsReason(
+        bool isGenerated,
+        bool isNewgen,
+        bool isHumanManaged,
+        string expectedReason)
+    {
+        var person = Person with { Traits = new PersonTraits(isGenerated, isNewgen, isHumanManaged, false) };
+
+        AssertIneligible(expectedReason, PersonEligibility.EvaluateSummary(TestPeople.SummaryOf(person)));
+        AssertIneligible(expectedReason, PersonEligibility.Evaluate(person));
+    }
+
+    [Fact]
+    public void RetiredRealPerson_RemainsEligible()
+    {
+        var person = Person with { Traits = new PersonTraits(false, false, false, true) };
+
+        AssertEligible(PersonEligibility.EvaluateSummary(TestPeople.SummaryOf(person)));
+        AssertEligible(PersonEligibility.Evaluate(person));
+    }
+
+    [Theory]
+    [InlineData("", "Müller", "FM supplies no name for this person.")]
+    [InlineData("José Müller", " ", "FM supplies no name for this person.")]
+    [InlineData(
+        "Neymar",
+        "Neymar",
+        "FM supplies only a single name for this person, so the first and second name cannot be filled.")]
+    public void NameThatCannotFillTheManagerNames_IsIneligibleWithTheNamingReason(
+        string name,
+        string surname,
+        string expectedReason)
+    {
+        var person = Person with { Identity = new PersonIdentity(10, name, surname) };
+
+        AssertIneligible(expectedReason, PersonEligibility.EvaluateSummary(TestPeople.SummaryOf(person)));
+        AssertIneligible(expectedReason, PersonEligibility.Evaluate(person));
+    }
+
+    [Fact]
+    public void GeneratedPersonWithSingleName_ReportsTheKindOfPersonFirst()
+    {
+        var person = Person with
+        {
+            Identity = new PersonIdentity(10, "Neymar", "Neymar"),
+            Traits = new PersonTraits(true, false, false, false),
+        };
+
+        AssertIneligible("Generated people cannot be selected.", PersonEligibility.Evaluate(person));
+    }
+
+    [Fact]
+    public void UnreadHistory_MakesTheRecordIneligibleButNotTheSummary()
+    {
+        var person = Person with { History = null };
+
+        AssertIneligible("The person's history is unreadable.", PersonEligibility.Evaluate(person));
+        AssertEligible(PersonEligibility.EvaluateSummary(TestPeople.SummaryOf(person)));
+    }
+
+    [Fact]
+    public void EmptyHistory_IsValid()
+    {
+        AssertEligible(PersonEligibility.Evaluate(Person with { History = PersonHistory.Empty }));
+    }
+
+    [Fact]
+    public void MissingDetails_DoNotAffectEligibility()
+    {
+        var person = Person with { Details = null };
+
+        AssertEligible(PersonEligibility.EvaluateSummary(TestPeople.SummaryOf(person)));
+        AssertEligible(PersonEligibility.Evaluate(person));
+    }
+
+    private static void AssertEligible(EligibilityDecision decision)
+    {
+        Assert.True(decision.IsEligible);
+        Assert.Null(decision.Reason);
+    }
+
+    private static void AssertIneligible(string expectedReason, EligibilityDecision decision)
+    {
         Assert.False(decision.IsEligible);
-        Assert.Contains("identifier", decision.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(expectedReason, decision.Reason);
     }
 }

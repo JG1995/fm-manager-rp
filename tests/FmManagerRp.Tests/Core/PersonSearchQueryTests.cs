@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using FmManagerRp.Core.People;
 using FmManagerRp.Core.Selection;
+using FmManagerRp.Tests.TestSupport;
 using Xunit;
 
 namespace FmManagerRp.Tests.Core;
@@ -11,166 +13,227 @@ namespace FmManagerRp.Tests.Core;
 public sealed class PersonSearchQueryTests
 {
     [Fact]
-    public void Search_BlankText_ReturnsAllEligibleInOrderAndExcludesIneligibleWithReasons()
+    public void Evaluate_KeepsFmOrderAndExcludesIneligibleAndUnreadablePeopleWithReasons()
     {
         var candidates = new[]
         {
-            Candidate(10, "Álex", "Sørensen", "Álex", PersonTraits.Real),
-            Candidate(11, "Genny", "Generated", string.Empty, new PersonTraits(true, false, false, false)),
-            Candidate(12, "Neo", "Newgen", string.Empty, new PersonTraits(false, true, false, false)),
-            Candidate(13, "Hugo", "Manager", string.Empty, new PersonTraits(false, false, true, false)),
-            PersonCandidate.Unreadable(14, "Person 14 member 'FirstName' is missing."),
-            Candidate(15, "Retired", "Real", "Retired Real", new PersonTraits(false, false, false, true)),
+            Readable(15, "Zoë Real", "Real", new PersonTraits(false, false, false, true)),
+            Readable(11, "Genny Generated", "Generated", new PersonTraits(true, false, false, false)),
+            Readable(12, "Neo Newgen", "Newgen", new PersonTraits(false, true, false, false)),
+            Readable(13, "Hugo Manager", "Manager", new PersonTraits(false, false, true, false)),
+            PersonCandidate.Unreadable(14, "Person 14 did not answer 'Name'."),
+            Readable(10, "Álex Sørensen", "Sørensen"),
+            Readable(16, "Neymar", "Neymar"),
         };
 
-        var outcome = PersonSearchQuery.Search(candidates, "   ");
+        var outcome = PersonSearchQuery.Evaluate(candidates, truncated: false);
 
-        Assert.Equal(new[] { 10, 15 }, outcome.Results.Select(result => result.Uid));
-        Assert.Equal(4, outcome.Excluded.Count);
-        Assert.Contains(outcome.Excluded, item => item.Uid == 11 && item.Reason.Contains("generated", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(outcome.Excluded, item => item.Uid == 12 && item.Reason.Contains("newgen", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(outcome.Excluded, item => item.Uid == 13 && item.Reason.Contains("human-managed", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(outcome.Excluded, item => item.Uid == 14 && item.Reason.Contains("FirstName", StringComparison.Ordinal));
+        Assert.Equal(new[] { 15, 10 }, outcome.Results.Select(result => result.Uid));
+        Assert.Equal(
+            new[]
+            {
+                new ExcludedPerson(11, "Generated people cannot be selected."),
+                new ExcludedPerson(12, "Newgens cannot be selected."),
+                new ExcludedPerson(13, "Human-managed people cannot be selected."),
+                new ExcludedPerson(14, "Person 14 did not answer 'Name'."),
+                new ExcludedPerson(
+                    16,
+                    "FM supplies only a single name for this person, so the first and second name cannot be filled."),
+            },
+            outcome.Excluded);
+        Assert.False(outcome.Truncated);
     }
 
     [Fact]
-    public void Search_PersonWithNullIdentity_IsExcludedInsteadOfThrowing()
+    public void Evaluate_ReportsWhetherFmCutTheResultsShort()
+    {
+        var candidates = new[] { Readable(10, "Álex Sørensen", "Sørensen") };
+
+        Assert.True(PersonSearchQuery.Evaluate(candidates, truncated: true).Truncated);
+        Assert.False(PersonSearchQuery.Evaluate(candidates, truncated: false).Truncated);
+    }
+
+    [Fact]
+    public void Evaluate_DuplicateUid_KeepsTheFirstOccurrenceOnly()
     {
         var candidates = new[]
         {
-            new PersonCandidate(60, new PersonRecord(null!, PersonHistory.Empty, PersonTraits.Real), null),
+            Readable(10, "Álex Sørensen", "Sørensen"),
+            Readable(10, "Álex Sørensen", "Sørensen"),
+            PersonCandidate.Unreadable(20, "Person 20 did not answer 'Surname'."),
+            Readable(20, "Mia O'Neil", "O'Neil"),
+            PersonCandidate.Unreadable(10, "Person 10 did not answer 'Name'."),
         };
 
-        var outcome = PersonSearchQuery.Search(candidates, string.Empty);
+        var outcome = PersonSearchQuery.Evaluate(candidates, truncated: false);
+
+        Assert.Equal(new[] { 10 }, outcome.Results.Select(result => result.Uid));
+        Assert.Equal(new[] { new ExcludedPerson(20, "Person 20 did not answer 'Surname'.") }, outcome.Excluded);
+    }
+
+    [Fact]
+    public void Evaluate_PeopleWhoseIdCouldNotBeRead_AreEachExcluded()
+    {
+        var candidates = new[]
+        {
+            PersonCandidate.Unreadable(0, "The first row did not answer 'UniqueId'."),
+            PersonCandidate.Unreadable(0, "The second row did not answer 'UniqueId'."),
+            PersonCandidate.Unreadable(0, " "),
+        };
+
+        var outcome = PersonSearchQuery.Evaluate(candidates, truncated: false);
 
         Assert.Empty(outcome.Results);
-        var excluded = Assert.Single(outcome.Excluded);
-        Assert.Equal(60, excluded.Uid);
-        Assert.Contains("identifier", excluded.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(
+            new[]
+            {
+                new ExcludedPerson(0, "The first row did not answer 'UniqueId'."),
+                new ExcludedPerson(0, "The second row did not answer 'UniqueId'."),
+                new ExcludedPerson(0, "The person's data is unreadable."),
+            },
+            outcome.Excluded);
     }
 
     [Fact]
-    public void Search_TextFiltersByIdentityCaseInsensitivelyAndPreservesUnicode()
+    public void Evaluate_MalformedCandidates_AreExcludedInsteadOfThrowing()
     {
-        var candidates = new[]
+        var candidates = new PersonCandidate?[]
         {
-            Candidate(20, "Álex", "Sørensen", "Álex", PersonTraits.Real),
-            Candidate(21, "Åsa", "Öberg", "Åsa", PersonTraits.Real),
-            Candidate(22, "若林", "蓮", string.Empty, PersonTraits.Real),
+            null,
+            PersonCandidate.Readable(new PersonSummary(null!, PersonTraits.Real, null)),
+            new PersonCandidate(60, null, null),
+            new PersonCandidate(61, TestPeople.Summary(62, "Mia O'Neil", "O'Neil"), null),
         };
 
-        var accented = PersonSearchQuery.Search(candidates, "áLEX");
-        var swedish = PersonSearchQuery.Search(candidates, "öBERG");
-        var japanese = PersonSearchQuery.Search(candidates, "若林");
+        var outcome = PersonSearchQuery.Evaluate(candidates!, truncated: false);
 
-        Assert.Equal(new[] { 20 }, accented.Results.Select(result => result.Uid));
-        Assert.Equal(new PersonIdentity(20, "Álex", "Sørensen", "Álex"), accented.Results[0].Person.Identity);
-        Assert.Equal(new[] { 21 }, swedish.Results.Select(result => result.Uid));
-        Assert.Equal(new PersonIdentity(21, "Åsa", "Öberg", "Åsa"), swedish.Results[0].Person.Identity);
-        Assert.Equal(new[] { 22 }, japanese.Results.Select(result => result.Uid));
-        Assert.Equal(new PersonIdentity(22, "若林", "蓮", string.Empty), japanese.Results[0].Person.Identity);
+        Assert.Empty(outcome.Results);
+        Assert.Equal(
+            new[]
+            {
+                new ExcludedPerson(0, "The person identifier is invalid."),
+                new ExcludedPerson(60, "The person's data is unreadable."),
+                new ExcludedPerson(61, "The person record does not match the selected UID."),
+            },
+            outcome.Excluded);
     }
 
     [Fact]
-    public void Search_FullNameQuery_MatchesAcrossFirstAndSecondNames()
+    public void Evaluate_SameNamePeople_RemainDistinctRowsSelectedByUid()
     {
         var candidates = new[]
         {
-            Candidate(20, "Álex", "Sørensen", "Álex", PersonTraits.Real),
+            Readable(30, "Álex Sørensen", "Sørensen", details: new PersonDetails(Job: "Player", Club: "Synthetic Athletic")),
+            Readable(31, "Álex Sørensen", "Sørensen", details: new PersonDetails(Job: "Scout", Club: "Fictional United")),
         };
 
-        var outcome = PersonSearchQuery.Search(candidates, "álex sørensen");
-
-        Assert.Equal(new[] { 20 }, outcome.Results.Select(result => result.Uid));
-    }
-
-    [Fact]
-    public void Search_SameNamePeople_RemainDistinctByUid()
-    {
-        var candidates = new[]
-        {
-            Candidate(30, "Álex", "Sørensen", "Álex", PersonTraits.Real),
-            Candidate(31, "Álex", "Sørensen", "Álex", PersonTraits.Real),
-        };
-
-        var outcome = PersonSearchQuery.Search(candidates, "álex");
+        var outcome = PersonSearchQuery.Evaluate(candidates, truncated: false);
 
         Assert.Equal(new[] { 30, 31 }, outcome.Results.Select(result => result.Uid));
-        Assert.NotEqual(outcome.Results[0].Person.Identity.Uid, outcome.Results[1].Person.Identity.Uid);
+        Assert.Equal(outcome.Results[0].DisplayName, outcome.Results[1].DisplayName);
+        Assert.Equal(30, outcome.Results[0].Person.Identity.Uid);
+        Assert.Equal(31, outcome.Results[1].Person.Identity.Uid);
+        Assert.NotEqual(outcome.Results[0].RoleContext, outcome.Results[1].RoleContext);
     }
 
     [Fact]
-    public void Search_NoMatch_ReturnsEmptyResultsWhileKeepingExcludedReasons()
+    public void Evaluate_DisplayNameAndRowKeepUnicodeExactlyAsSupplied()
     {
+        var details = new PersonDetails(Nationality: "Česko", Job: "Trenér", Club: "Fútbol Ñandú");
         var candidates = new[]
         {
-            Candidate(40, "Mia", "O'Neil", "Mia", PersonTraits.Real),
-            Candidate(41, "Genny", "Generated", string.Empty, new PersonTraits(true, false, false, false)),
+            Readable(22, "若林 蓮", "蓮", details: details, recordHint: 4821),
+            Readable(23, "Jose\u0301 Mu\u0308ller", "Mu\u0308ller"),
         };
 
-        var outcome = PersonSearchQuery.Search(candidates, "no such person");
+        var outcome = PersonSearchQuery.Evaluate(candidates, truncated: false);
 
-        Assert.Empty(outcome.Results);
-        Assert.Single(outcome.Excluded);
-        Assert.Equal(41, outcome.Excluded[0].Uid);
+        Assert.Equal("若林 蓮", outcome.Results[0].DisplayName);
+        Assert.Equal("Trenér · Fútbol Ñandú", outcome.Results[0].RoleContext);
+        Assert.Equal(TestPeople.Summary(22, "若林 蓮", "蓮", details: details, recordHint: 4821), outcome.Results[0].Person);
+        Assert.Equal("Jose\u0301 Mu\u0308ller", outcome.Results[1].DisplayName);
+    }
+
+    [Theory]
+    [InlineData("Head of Youth", "Synthetic Athletic", false, "Head of Youth · Synthetic Athletic")]
+    [InlineData("Player", null, false, "Player")]
+    [InlineData(" ", "Synthetic Athletic", false, "Synthetic Athletic")]
+    [InlineData(null, null, false, "No current role")]
+    [InlineData("Coach", "Synthetic Athletic", true, "Coach · Synthetic Athletic · Retired")]
+    [InlineData("Player", "", true, "Player · Retired")]
+    [InlineData(null, null, true, "No current role · Retired")]
+    public void DescribeRole_CombinesJobClubAndRetirement(string? job, string? club, bool retired, string expected)
+    {
+        var details = new PersonDetails(Job: job, Club: club);
+        var traits = new PersonTraits(false, false, false, retired);
+
+        Assert.Equal(expected, PersonSearchQuery.DescribeRole(details, traits));
     }
 
     [Fact]
-    public void Search_RoleContext_UsesMostRecentHistoryEntry()
+    public void DescribeRole_WithoutDetailsOrTraits_ReportsNoCurrentRole()
     {
-        var playing = new PersonHistory(
-            new[] { new PlayingHistoryEntry(2025, "Synthetic Athletic", "Fictional Premier", 21, 4) },
-            new[] { new NonPlayingHistoryEntry(2024, "Coach", "Old Club") });
-        var staff = new PersonHistory(
-            Array.Empty<PlayingHistoryEntry>(),
-            new[] { new NonPlayingHistoryEntry(2026, "Head of Youth", "Synthetic Athletic") });
-        var empty = PersonHistory.Empty;
-        var candidates = new[]
-        {
-            new PersonCandidate(50, new PersonRecord(new PersonIdentity(50, "A", "One", string.Empty), playing, PersonTraits.Real), null),
-            new PersonCandidate(51, new PersonRecord(new PersonIdentity(51, "B", "Two", string.Empty), staff, PersonTraits.Real), null),
-            new PersonCandidate(52, new PersonRecord(new PersonIdentity(52, "C", "Three", string.Empty), empty, PersonTraits.Real), null),
-        };
+        Assert.Equal("No current role", PersonSearchQuery.DescribeRole(null, null));
+        Assert.Equal("No current role · Retired", PersonSearchQuery.DescribeRole(null, new PersonTraits(false, false, false, true)));
+    }
 
-        var outcome = PersonSearchQuery.Search(candidates, string.Empty);
-
-        Assert.Contains("Player", outcome.Results[0].RoleContext, StringComparison.Ordinal);
-        Assert.Contains("Synthetic Athletic", outcome.Results[0].RoleContext, StringComparison.Ordinal);
-        Assert.Contains("Head of Youth", outcome.Results[1].RoleContext, StringComparison.Ordinal);
-        Assert.Contains("2026", outcome.Results[1].RoleContext, StringComparison.Ordinal);
-        Assert.Equal("No history recorded", outcome.Results[2].RoleContext);
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("", "")]
+    [InlineData("  \t ", "")]
+    [InlineData("  Sørensen ", "Sørensen")]
+    [InlineData("Álex  Sørensen", "Álex  Sørensen")]
+    public void NormalizeQuery_TrimsTheTextAndNothingElse(string? text, string expected)
+    {
+        Assert.Equal(expected, PersonSearchQuery.NormalizeQuery(text));
     }
 
     [Fact]
-    public void Search_LargeCandidateSet_CompletesWithinTwoSeconds()
+    public void MinimumQueryLength_IsTwoCharacters()
     {
-        var candidates = new List<PersonCandidate>(20000);
-        for (var index = 0; index < 19999; index++)
+        Assert.Equal(2, PersonSearchQuery.MinimumQueryLength);
+    }
+
+    [Fact]
+    public void Evaluate_NullCandidates_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => PersonSearchQuery.Evaluate(null!, truncated: false));
+    }
+
+    [Fact]
+    public void Evaluate_FewThousandCandidates_CompletesWellUnderASecond()
+    {
+        var candidates = new List<PersonCandidate>(5000);
+        for (var index = 0; index < 5000; index++)
         {
-            candidates.Add(Candidate(10000 + index, "Person", $"Number {index}", string.Empty, PersonTraits.Real));
+            var number = index.ToString(CultureInfo.InvariantCulture);
+            candidates.Add(index % 7 == 0
+                ? PersonCandidate.Unreadable(10000 + index, "Person did not answer 'Name'.")
+                : Readable(
+                    10000 + index,
+                    "Person Number " + number,
+                    "Number " + number,
+                    details: new PersonDetails(Job: "Player", Club: "Club " + number)));
         }
 
-        candidates.Add(Candidate(999999, "Étoile", "Target", string.Empty, PersonTraits.Real));
+        PersonSearchQuery.Evaluate(candidates, truncated: true);
         var stopwatch = Stopwatch.StartNew();
 
-        var outcome = PersonSearchQuery.Search(candidates, "étoile");
+        var outcome = PersonSearchQuery.Evaluate(candidates, truncated: true);
 
         stopwatch.Stop();
-        Assert.Single(outcome.Results);
-        Assert.Equal(999999, outcome.Results[0].Uid);
+        Assert.Equal(5000, outcome.Results.Count + outcome.Excluded.Count);
         Assert.True(
-            stopwatch.Elapsed < TimeSpan.FromSeconds(2),
-            $"Search took {stopwatch.Elapsed.TotalMilliseconds:F0} ms.");
+            stopwatch.Elapsed < TimeSpan.FromMilliseconds(500),
+            $"Evaluating 5,000 candidates took {stopwatch.Elapsed.TotalMilliseconds:F0} ms.");
     }
 
-    private static PersonCandidate Candidate(
+    private static PersonCandidate Readable(
         int uid,
-        string firstName,
-        string secondName,
-        string commonName,
-        PersonTraits traits) =>
-        PersonCandidate.Readable(new PersonRecord(
-            new PersonIdentity(uid, firstName, secondName, commonName),
-            PersonHistory.Empty,
-            traits));
+        string name,
+        string surname,
+        PersonTraits? traits = null,
+        PersonDetails? details = null,
+        int? recordHint = null) =>
+        PersonCandidate.Readable(TestPeople.Summary(uid, name, surname, traits, details, recordHint));
 }

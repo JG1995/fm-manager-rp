@@ -11,39 +11,44 @@ public sealed record IdentityVerificationResult(bool Matches, string? Error)
     public static IdentityVerificationResult Failure(string error) => new(false, error);
 }
 
+/// <summary>
+/// Checks that the manager FM created is a separate person who carries the names derived from the
+/// original. Names are compared trimmed and otherwise exactly as FM supplies them.
+/// </summary>
 public static class IdentityVerifier
 {
+    private const string NameMismatch = "The new manager's name does not match the selected person.";
+
     public static IdentityVerificationResult VerifyManager(
-        PersonIdentity requested,
-        int managerUid,
-        ManagerPersona readback)
+        PersonIdentity original,
+        ManagerPersona expectedNames,
+        PersonIdentity manager)
     {
-        if (requested is null)
-        {
-            throw new ArgumentNullException(nameof(requested));
-        }
+        ArgumentNullException.ThrowIfNull(original);
+        ArgumentNullException.ThrowIfNull(expectedNames);
+        ArgumentNullException.ThrowIfNull(manager);
 
-        if (readback is null)
-        {
-            throw new ArgumentNullException(nameof(readback));
-        }
-
-        if (requested.Uid <= 0 || managerUid <= 0)
+        if (original.Uid <= 0 || manager.Uid <= 0)
         {
             return IdentityVerificationResult.Failure("Person UIDs must be positive identifiers.");
         }
 
-        if (requested.Uid == managerUid)
+        if (original.Uid == manager.Uid)
         {
-            return IdentityVerificationResult.Failure("The new manager must have a UID distinct from the original person.");
+            return IdentityVerificationResult.Failure("The created manager UID equals the original person UID.");
         }
 
-        if (!string.Equals(requested.FirstName, readback.FirstName, StringComparison.Ordinal)
-            || !string.Equals(requested.SecondName, readback.SecondName, StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(expectedNames.FirstName)
+            || string.IsNullOrWhiteSpace(expectedNames.SecondName)
+            || !SameText(manager.Surname, expectedNames.SecondName)
+            || !SameText(manager.Name, expectedNames.DisplayName))
         {
-            return IdentityVerificationResult.Failure("The new manager identity does not match the selected person.");
+            return IdentityVerificationResult.Failure(NameMismatch);
         }
 
         return IdentityVerificationResult.Success();
     }
+
+    private static bool SameText(string? actual, string expected) =>
+        string.Equals((actual ?? string.Empty).Trim(), expected.Trim(), StringComparison.Ordinal);
 }

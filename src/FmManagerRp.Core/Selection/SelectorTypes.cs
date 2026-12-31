@@ -5,11 +5,20 @@ namespace FmManagerRp.Core.Selection;
 
 public enum SelectorMode
 {
+    /// <summary>The search text is blank or too short to search: a hint, no results, not an error.</summary>
     Browse = 0,
-    Results = 1,
-    NoResults = 2,
-    Preview = 3,
-    Unavailable = 4,
+    Searching = 1,
+    Results = 2,
+    NoResults = 3,
+
+    /// <summary>The search could not be read. This is an error, never an empty result.</summary>
+    SearchFailed = 4,
+    LoadingPreview = 5,
+    Preview = 6,
+    Confirming = 7,
+
+    /// <summary>The selector cannot be used at all; only cancelling is possible.</summary>
+    Unavailable = 8,
 }
 
 public enum SelectorFocus
@@ -33,6 +42,18 @@ public enum SelectorCommand
     Confirm = 7,
 }
 
+/// <summary>
+/// A read the session needs before it can continue. The session reads nothing itself: whoever drives it
+/// takes the request, performs the read and reports the answer under the same <see cref="Id"/>.
+/// </summary>
+public abstract record SelectorRequest(int Id);
+
+public sealed record SearchRequest(int Id, string Query) : SelectorRequest(Id);
+
+public sealed record PreviewRequest(int Id, PersonSummary Person) : SelectorRequest(Id);
+
+public sealed record ConfirmRequest(int Id, PersonRecord Previewed) : SelectorRequest(Id);
+
 public sealed record SelectorOutcome(bool Closed, bool Confirmed, PersonRecord? SelectedPerson)
 {
     public static SelectorOutcome CreateCancelled() => new(true, false, null);
@@ -49,7 +70,9 @@ public sealed record SelectorSnapshot(
     PersonPreview? Preview,
     string? Message,
     string? Error,
-    IReadOnlyList<ExcludedPerson> Excluded)
+    IReadOnlyList<ExcludedPerson> Excluded,
+    bool IsBusy,
+    bool Truncated)
 {
     public bool HasResults => Results.Count > 0;
 }

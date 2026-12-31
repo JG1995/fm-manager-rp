@@ -9,8 +9,9 @@ namespace FmManagerRp.Tests.Core;
 
 public sealed class OperationStateMachineTests
 {
-    private static readonly PersonIdentity Original = new(100, "Alex", "Morgan", "Al");
-    private static readonly ManagerPersona ManagerPersona = new("Alex", "Morgan");
+    private static readonly PersonIdentity Original = new(100, "Alex Morgan", "Morgan");
+    private static readonly ManagerPersona ExpectedNames = new("Alex", "Morgan");
+    private static readonly PersonIdentity Manager = new(200, "Alex Morgan", "Morgan");
 
     private readonly DateTimeOffset _clock = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
     private readonly OperationStateMachine _machine;
@@ -68,32 +69,48 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void VerifyIdentity_MatchingDistinctManager_BecomesIdentityVerified()
     {
-        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
+        var started = _machine.StartIdentityOperation("27.1", 100, 48211).Record!;
         var later = _clock.AddMinutes(1);
         var clockMachine = new OperationStateMachine(() => later);
 
-        var transition = clockMachine.VerifyIdentity(started, Original, 200, ManagerPersona);
+        var transition = clockMachine.VerifyIdentity(started, Original, ExpectedNames, Manager, 509585);
 
         Assert.True(transition.Succeeded);
         Assert.Equal(OperationState.IdentityVerified, transition.Record!.State);
         Assert.Equal(200, transition.Record.NewManagerUid);
+        Assert.Equal(509585, transition.Record.NewManagerRecordHint);
+        Assert.Equal(48211, transition.Record.OriginalRecordHint);
         Assert.Equal(_clock, transition.Record.CreatedAtUtc);
         Assert.Equal(later, transition.Record.UpdatedAtUtc);
         Assert.Null(transition.Record.Outcome);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1)]
+    public void VerifyIdentity_WithoutUsableManagerRecordHint_VerifiesWithoutOne(int? newManagerRecordHint)
+    {
+        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
+
+        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames, Manager, newManagerRecordHint);
+
+        Assert.Equal(OperationState.IdentityVerified, transition.Record!.State);
+        Assert.Equal(200, transition.Record.NewManagerUid);
+        Assert.Null(transition.Record.NewManagerRecordHint);
     }
 
     [Fact]
     public void VerifyIdentity_MismatchedName_MarksFailedWithoutAdvancing()
     {
         var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
-        var mismatch = new ManagerPersona("Someone", "Else");
+        var mismatch = new PersonIdentity(200, "Someone Else", "Else");
 
-        var transition = _machine.VerifyIdentity(started, Original, 200, mismatch);
+        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames, mismatch, 509585);
 
         Assert.True(transition.Succeeded);
         Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
         Assert.Equal(200, transition.Record.NewManagerUid);
-        Assert.False(string.IsNullOrWhiteSpace(transition.Record.Outcome));
+        Assert.Equal("The new manager's name does not match the selected person.", transition.Record.Outcome);
         Assert.False(_machine.BeginHistory(transition.Record).Succeeded);
         Assert.False(_machine.BeginRetirement(transition.Record).Succeeded);
     }
@@ -103,12 +120,13 @@ public sealed class OperationStateMachineTests
     {
         var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
 
-        var transition = _machine.VerifyIdentity(started, Original, Original.Uid, ManagerPersona);
+        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames, Manager with { Uid = Original.Uid }, 48211);
 
         Assert.True(transition.Succeeded);
         Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
         Assert.Null(transition.Record.NewManagerUid);
-        Assert.False(string.IsNullOrWhiteSpace(transition.Record.Outcome));
+        Assert.Null(transition.Record.NewManagerRecordHint);
+        Assert.Equal("The created manager UID equals the original person UID.", transition.Record.Outcome);
     }
 
     [Fact]
@@ -116,7 +134,7 @@ public sealed class OperationStateMachineTests
     {
         var verified = Verify();
 
-        var transition = _machine.VerifyIdentity(verified, Original, 200, ManagerPersona);
+        var transition = _machine.VerifyIdentity(verified, Original, ExpectedNames, Manager, null);
 
         Assert.False(transition.Succeeded);
         Assert.Null(transition.Record);
@@ -126,9 +144,9 @@ public sealed class OperationStateMachineTests
     public void VerifyIdentity_OriginalUidMismatch_RejectsUnmatchedCapture()
     {
         var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
-        var otherOriginal = new PersonIdentity(101, "Alex", "Morgan", "Al");
+        var otherOriginal = Original with { Uid = 101 };
 
-        var transition = _machine.VerifyIdentity(started, otherOriginal, 200, ManagerPersona);
+        var transition = _machine.VerifyIdentity(started, otherOriginal, ExpectedNames, Manager, null);
 
         Assert.False(transition.Succeeded);
         Assert.Null(transition.Record);
@@ -187,8 +205,9 @@ public sealed class OperationStateMachineTests
         var failed = _machine.VerifyIdentity(
             pending,
             Original,
-            200,
-            new ManagerPersona("Someone", "Else")).Record!;
+            ExpectedNames,
+            new PersonIdentity(200, "Someone Else", "Else"),
+            null).Record!;
 
         Assert.False(_machine.BeginHistory(pending).Succeeded);
         Assert.False(_machine.BeginHistory(failed).Succeeded);
@@ -282,6 +301,7 @@ public sealed class OperationStateMachineTests
         _machine.VerifyIdentity(
             _machine.StartIdentityOperation("27.1", 100, null).Record!,
             Original,
-            200,
-            ManagerPersona).Record!;
+            ExpectedNames,
+            Manager,
+            null).Record!;
 }

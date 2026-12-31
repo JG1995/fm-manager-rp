@@ -4,14 +4,14 @@ using System.Collections.Generic;
 namespace FmManagerRp.Core.People;
 
 public sealed record PlayingHistoryEntry(
-    int Year,
+    string Season,
     string Club,
     string Division,
     int Appearances,
     int Goals);
 
 public sealed record NonPlayingHistoryEntry(
-    int Year,
+    string Period,
     string Role,
     string Club);
 
