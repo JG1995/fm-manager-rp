@@ -31,6 +31,11 @@ public sealed class SelectionLifecycleTests : IDisposable
     private const string CancelledUnchanged = "Manager creation was cancelled; the original person is unchanged.";
     private const string CancelledNothingPending = "Manager creation was cancelled; no existing-person operation is pending.";
 
+    private const string AbandonedUnchanged =
+        "The existing-person selection was not used for a manager and is no longer pending; the original person is unchanged.";
+
+    private const string Abandoned = "An earlier existing-person selection was not used for a manager and is no longer pending.";
+
     private const string GaveUp =
         "FM did not report the new manager within 10 minutes. The existing-person operation stays pending "
         + "and is checked again when the career is loaded or continued.";
@@ -121,7 +126,8 @@ public sealed class SelectionLifecycleTests : IDisposable
         _clock.Advance(TimeSpan.FromSeconds(5));
         Run(lifecycle);
 
-        Assert.Equal(new[] { CancelledNothingPending }, _reports);
+        // Nothing was cancelled: the manager was created, only not from that selection.
+        Assert.Equal(new[] { Abandoned }, _reports);
         Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
         Assert.Equal(reads, _fm.CurrentManagerReads);
     }
@@ -329,7 +335,7 @@ public sealed class SelectionLifecycleTests : IDisposable
         Run(lifecycle);
 
         // The loaded career has no manager for it: FM exited before the manager was created.
-        Assert.Equal(new[] { CancelledNothingPending }, _reports);
+        Assert.Equal(new[] { Abandoned }, _reports);
         Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
     }
 
@@ -707,8 +713,8 @@ public sealed class SelectionLifecycleTests : IDisposable
     [InlineData(IdentityCreationStatus.Failed, false, null, "Identity creation failed: no reason was given.")]
     [InlineData(IdentityCreationStatus.Cancelled, true, null, CancelledUnchanged)]
     [InlineData(IdentityCreationStatus.Cancelled, false, null, CancelledNothingPending)]
-    [InlineData(IdentityCreationStatus.Abandoned, true, null, CancelledUnchanged)]
-    [InlineData(IdentityCreationStatus.Abandoned, false, null, CancelledNothingPending)]
+    [InlineData(IdentityCreationStatus.Abandoned, true, null, AbandonedUnchanged)]
+    [InlineData(IdentityCreationStatus.Abandoned, false, null, Abandoned)]
     [InlineData(IdentityCreationStatus.None, true, null, null)]
     [InlineData(IdentityCreationStatus.AwaitingManager, false, "FM has not created the manager yet.", null)]
     public void EveryOutcome_HasItsOwnWords(

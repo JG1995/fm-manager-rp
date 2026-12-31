@@ -68,9 +68,15 @@ internal sealed class SelectionLifecycle
                 ? "Manager identity verified. The original person is unchanged and the operation is ready for history transfer."
                 : "Manager identity verified. The operation is ready for history transfer.",
             IdentityCreationStatus.Failed => "Identity creation failed: " + (outcome.Error ?? "no reason was given."),
-            IdentityCreationStatus.Cancelled or IdentityCreationStatus.Abandoned => outcome.OriginalUnchanged
+            IdentityCreationStatus.Cancelled => outcome.OriginalUnchanged
                 ? "Manager creation was cancelled; the original person is unchanged."
                 : "Manager creation was cancelled; no existing-person operation is pending.",
+
+            // Nothing was cancelled just now: FM closed before it created the manager, or the
+            // manager it has was created without the selection.
+            IdentityCreationStatus.Abandoned => outcome.OriginalUnchanged
+                ? "The existing-person selection was not used for a manager and is no longer pending; the original person is unchanged."
+                : "An earlier existing-person selection was not used for a manager and is no longer pending.",
 
             // FM also adds and aborts managers this plugin has no part in.
             _ => null,
