@@ -86,7 +86,7 @@ internal sealed class ExistingPersonSelectorController
         Advance();
     }
 
-    /// <summary>Shows the session's new state and starts the read it now waits for.</summary>
+    /// <summary>Starts the read the session now waits for and shows the session's new state.</summary>
     private void Advance()
     {
         var request = _session.TakeRequest();
@@ -96,26 +96,35 @@ internal sealed class ExistingPersonSelectorController
             return;
         }
 
-        _view.Render(_session.Snapshot);
-        if (request is null)
+        var snapshot = _session.Snapshot;
+        if (request is not null)
         {
-            return;
+            // The read is handed over before anything is drawn: a view that fails to draw must not
+            // leave the session waiting for an answer nobody reads. A newer request also makes an
+            // older one pointless before the worker gets to it.
+            Volatile.Write(ref _latestRequestId, request.Id);
+            _worker.Run(() => Fulfil(request));
         }
 
-        // A newer request makes an older one pointless before the worker gets to it.
-        Volatile.Write(ref _latestRequestId, request.Id);
-        _worker.Run(() => Fulfil(request));
+        _view.Render(snapshot);
     }
 
     private void Close(SelectorOutcome outcome)
     {
         _closed = true;
         Volatile.Write(ref _latestRequestId, NoRequest);
-        _view.Close();
-        _worker.Run(() => (_search as IDisposable)?.Dispose());
-        _onClosed(outcome.Confirmed && outcome.SelectedPerson is not null
-            ? ExistingPersonSelectionResult.ConfirmedSelection(outcome.SelectedPerson)
-            : ExistingPersonSelectionResult.Cancelled());
+        try
+        {
+            _view.Close();
+        }
+        finally
+        {
+            // Whatever became of the view, the search is released and the owner learns the selector is gone.
+            _worker.Run(() => (_search as IDisposable)?.Dispose());
+            _onClosed(outcome.Confirmed && outcome.SelectedPerson is not null
+                ? ExistingPersonSelectionResult.ConfirmedSelection(outcome.SelectedPerson)
+                : ExistingPersonSelectionResult.Cancelled());
+        }
     }
 
     /// <summary>Runs on the worker, where a live read may wait across game ticks.</summary>

@@ -472,6 +472,40 @@ public sealed class ExistingPersonSelectorControllerTests
     }
 
     [Fact]
+    public void ViewThatFailsToDraw_DoesNotLoseTheReadTheSessionWaitsFor()
+    {
+        var selector = SelectorWithResults(Alex, Mia);
+        selector.View.RenderFailure = new InvalidOperationException("The game refused the draw.");
+
+        Assert.Throws<InvalidOperationException>(() => selector.Controller.ChooseResult(1));
+
+        // The preview was asked for all the same, so the selector is not left waiting for ever.
+        selector.View.RenderFailure = null;
+        selector.Dispatcher.Pump();
+
+        Assert.Equal(SelectorMode.Preview, selector.View.Last.Mode);
+        Assert.Equal(Mia, selector.View.Last.Preview!.Person);
+    }
+
+    [Fact]
+    public void ViewThatFailsToClose_StillTellsTheOwner_AndDisposesTheSearch()
+    {
+        var selector = SelectorWithResults(Alex);
+        selector.View.CloseFailure = new InvalidOperationException("The game refused the removal.");
+
+        Assert.Throws<InvalidOperationException>(() => selector.Controller.Execute(SelectorCommand.Cancel));
+
+        Assert.False(Assert.Single(selector.Closed).Confirmed);
+        Assert.True(selector.Search.Disposed);
+
+        selector.Controller.SetSearchText("mia");
+        selector.Dispatcher.Pump();
+
+        Assert.Single(selector.Closed);
+        Assert.Equal(new[] { "search" }, selector.Search.Queries);
+    }
+
+    [Fact]
     public void PeopleWithTheSameName_AreChosenByUid()
     {
         var selector = SelectorWithResults(Alex, OtherAlex);
@@ -632,9 +666,29 @@ public sealed class ExistingPersonSelectorControllerTests
 
         public SelectorSnapshot Last => Rendered[^1];
 
-        public void Render(SelectorSnapshot snapshot) => Rendered.Add(snapshot);
+        /// <summary>Thrown instead of drawing, as a call into the game can.</summary>
+        public Exception? RenderFailure { get; set; }
 
-        public void Close() => CloseCount++;
+        public Exception? CloseFailure { get; set; }
+
+        public void Render(SelectorSnapshot snapshot)
+        {
+            if (RenderFailure is not null)
+            {
+                throw RenderFailure;
+            }
+
+            Rendered.Add(snapshot);
+        }
+
+        public void Close()
+        {
+            CloseCount++;
+            if (CloseFailure is not null)
+            {
+                throw CloseFailure;
+            }
+        }
     }
 
     /// <summary>Answers <see cref="Person"/> while one is set and throws otherwise, as a read does when the game's thread stalls.</summary>
