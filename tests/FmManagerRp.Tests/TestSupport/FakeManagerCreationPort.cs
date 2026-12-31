@@ -1,0 +1,44 @@
+using System;
+using System.Collections.Generic;
+using FmManagerRp.Core.Creation;
+using FmManagerRp.Core.ManagerCreation;
+using FmManagerRp.Core.People;
+
+namespace FmManagerRp.Tests.TestSupport;
+
+/// <summary>FM's manager creation, held in memory: it records what was filled in and answers who the manager is.</summary>
+internal sealed class FakeManagerCreationPort : IManagerCreationPort
+{
+    public PersonaApplyResult ApplyResult { get; set; } = PersonaApplyResult.Applied(Array.Empty<string>());
+
+    public CurrentManagerRead CurrentManager { get; set; } = CurrentManagerRead.NoManager();
+
+    /// <summary>Runs when the identity is about to be filled in, so a test can check what was done before.</summary>
+    public Action? BeforeApply { get; set; }
+
+    public List<(PersonRecord Person, ManagerPersona Names)> Applied { get; } = new();
+
+    public int CurrentManagerReads { get; private set; }
+
+    public PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona names)
+    {
+        BeforeApply?.Invoke();
+        Applied.Add((person, names));
+        return ApplyResult;
+    }
+
+    public CurrentManagerRead ReadCurrentManager()
+    {
+        CurrentManagerReads++;
+        return CurrentManager;
+    }
+
+    /// <summary>Lets FM create the manager from the names that were filled in last, as its own start-game button does.</summary>
+    public void CreateManagerFromAppliedNames(int managerUid, int? recordHint = null)
+    {
+        var names = Applied[^1].Names;
+        CurrentManager = CurrentManagerRead.Read(
+            new PersonIdentity(managerUid, names.DisplayName, names.SecondName),
+            recordHint);
+    }
+}
