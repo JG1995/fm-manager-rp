@@ -101,7 +101,14 @@ internal sealed class FmUiTypes
 
     public ConstructorInfo NewButton { get; private set; } = null!;
 
+    /// <summary>
+    /// Subscribes a click handler: FM's own <c>SIButton.OnClick</c> where this build's button has
+    /// it, otherwise Unity's <c>Button.clicked</c>.
+    /// </summary>
     public MethodInfo AddClicked { get; private set; } = null!;
+
+    /// <summary>The type of the event a click handler is called with; null when it is called with nothing.</summary>
+    public Type? ClickArgument { get; private set; }
 
     public ConstructorInfo NewTextField { get; private set; } = null!;
 
@@ -127,7 +134,7 @@ internal sealed class FmUiTypes
 
     public MethodInfo StopPropagation { get; private set; } = null!;
 
-    /// <summary>DelegateSupport.ConvertDelegate to the delegate type of Button.clicked.</summary>
+    /// <summary>DelegateSupport.ConvertDelegate to the delegate type <see cref="AddClicked"/> takes.</summary>
     public MethodInfo ToClickHandler { get; private set; } = null!;
 
     public MethodInfo Il2CppTypeOf { get; private set; } = null!;
@@ -200,7 +207,13 @@ internal sealed class FmUiTypes
             "Il2CppObjectBase.TryCast");
         var text = FmControl("SI.Bindable.SIText", textElement) ?? Ui("Label");
         var clickable = FmControl("SI.Bindable.SIButton", button) ?? button;
-        var addClicked = Member(Find(button, "add_clicked", parameters: null), "Button.clicked");
+
+        // FM's button raises its own OnClick from its clickable and lets the keyboard focus a
+        // button only when it has FM events or an OnClick handler; Unity's clicked alone leaves it
+        // out of keyboard navigation. A build without FM's button has Unity's and its clicked.
+        var addClicked = (clickable == button ? null : Find(clickable, "add_OnClick", parameters: null))
+            ?? Member(Find(button, "add_clicked", parameters: null), "Button.clicked");
+        var clickHandler = addClicked.GetParameters()[0].ParameterType;
         var convertDelegate = Member(
             interop.GetType("Il2CppInterop.Runtime.DelegateSupport")?.GetMethods(Static)
                 .SingleOrDefault(method => method.Name == "ConvertDelegate" && method.IsGenericMethodDefinition),
@@ -265,6 +278,7 @@ internal sealed class FmUiTypes
             SetText = Setter(textElement, "text"),
             NewButton = Constructor(clickable),
             AddClicked = addClicked,
+            ClickArgument = clickHandler.IsGenericType ? clickHandler.GetGenericArguments()[0] : null,
             NewTextField = Constructor(textField),
             TextFieldValue = Getter(textField, "value"),
             NewScrollView = Constructor(scrollView),
@@ -276,7 +290,7 @@ internal sealed class FmUiTypes
             TrickleDown = Enum.Parse(trickleDown, "TrickleDown"),
             BubbleUp = Enum.Parse(trickleDown, "NoTrickleDown"),
             StopPropagation = Method(Ui("EventBase"), "StopPropagation"),
-            ToClickHandler = convertDelegate.MakeGenericMethod(addClicked.GetParameters()[0].ParameterType),
+            ToClickHandler = convertDelegate.MakeGenericMethod(clickHandler),
             Il2CppTypeOf = Method(
                 Member(interop.GetType("Il2CppInterop.Runtime.Il2CppType"), "Il2CppInterop.Runtime.Il2CppType"),
                 "From",

@@ -44,9 +44,17 @@ internal sealed class FmUi : IFmUi
     public object CreateButton(Action onClick)
     {
         var button = _types.NewButton.Invoke(null);
-        _types.AddClicked.Invoke(button, new[] { _types.ToClickHandler.Invoke(null, new object[] { onClick }) });
+        var handler = ClickHandler(_types.ClickArgument, onClick);
+        _types.AddClicked.Invoke(button, new[] { _types.ToClickHandler.Invoke(null, new object[] { handler }) });
         return button;
     }
+
+    /// <summary>
+    /// The managed handler of a click: the action itself where a click carries nothing, otherwise a
+    /// delegate that takes the click's event, as the game's own delegate type requires, and calls the action.
+    /// </summary>
+    internal static Delegate ClickHandler(Type? argument, Action onClick) =>
+        argument is null ? onClick : Receiver(argument, _ => onClick());
 
     public object CreateTextField(Action<string> onChanged)
     {
@@ -155,12 +163,18 @@ internal sealed class FmUi : IFmUi
 
     private static void Listen(object element, FmUiTypes.EventBinding binding, object phase, Action<object> handler)
     {
-        var listener = typeof(Listener<>).MakeGenericType(binding.Event);
-        var received = Delegate.CreateDelegate(
-            typeof(Action<>).MakeGenericType(binding.Event),
+        var received = Receiver(binding.Event, handler);
+        binding.Register.Invoke(element, new[] { binding.ToCallback.Invoke(null, new object[] { received }), phase });
+    }
+
+    /// <summary>A delegate that takes one argument of the given type, as the game's delegate types require, and passes it on untyped.</summary>
+    private static Delegate Receiver(Type argument, Action<object> handler)
+    {
+        var listener = typeof(Listener<>).MakeGenericType(argument);
+        return Delegate.CreateDelegate(
+            typeof(Action<>).MakeGenericType(argument),
             Activator.CreateInstance(listener, handler),
             listener.GetMethod(nameof(Listener<object>.Receive))!);
-        binding.Register.Invoke(element, new[] { binding.ToCallback.Invoke(null, new object[] { received }), phase });
     }
 
     /// <summary>Receives one kind of UI event with its own type, as the game's callback requires, and passes it on untyped.</summary>

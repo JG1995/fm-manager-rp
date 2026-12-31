@@ -28,6 +28,14 @@ public sealed class InstalledGameInteropTests
         Assert.True(types.SetText.DeclaringType!.IsAssignableFrom(types.NewText.DeclaringType));
         Assert.True(types.AddClicked.DeclaringType!.IsAssignableFrom(types.NewButton.DeclaringType));
 
+        // FM's button takes its click through its own OnClick event, which carries the event. A
+        // button that has only Unity's clicked is one FM does not let the keyboard focus.
+        Assert.Equal("add_OnClick", types.AddClicked.Name);
+        Assert.Equal("UnityEngine.UIElements.EventBase", types.ClickArgument?.FullName);
+        Assert.Equal(
+            typeof(Action<>).MakeGenericType(types.ClickArgument!),
+            FmUi.ClickHandler(types.ClickArgument, () => { }).GetType());
+
         // The members are called with exactly these arguments.
         Assert.Equal(
             new[] { "UnityEngine.UIElements.VisualElement", "System.String", "System.String" },
