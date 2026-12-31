@@ -18,10 +18,11 @@ public interface IPersonProfilePort
 public interface IManagerCreationPort
 {
     /// <summary>
-    /// Fills the selected identity into FM's manager creation and leaves every field editable. The two
-    /// name fields are written together or not at all: on failure the fields hold what they held before.
+    /// Carries out <paramref name="plan"/> in FM's manager creation and leaves every field editable. The
+    /// two name fields are written together or not at all: on failure the fields hold what they held
+    /// before. An optional field FM does not take is reported, and the rest is still filled.
     /// </summary>
-    PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona names);
+    PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona plan);
 
     /// <summary>Reads the career's human manager back from FM. FM's own UI creates the manager; this never does.</summary>
     CurrentManagerRead ReadCurrentManager();

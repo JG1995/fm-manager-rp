@@ -83,7 +83,7 @@ public sealed class ExistingPersonIdentityCreation
         }
 
         var live = validation.Person;
-        if (!ManagerPersona.TryFromIdentity(live.Identity, out var names, out var namingReason) || names is null)
+        if (!ManagerPersona.TryFromPerson(live, out var plan, out var namingReason) || plan is null)
         {
             return SelectionApplyOutcome.Rejected(namingReason!);
         }
@@ -104,18 +104,21 @@ public sealed class ExistingPersonIdentityCreation
             return SelectionApplyOutcome.Failed($"Safe continuation is unavailable: {journalWrite.Error}");
         }
 
-        var applied = _managerCreation.ApplyIdentity(live, names);
+        var applied = _managerCreation.ApplyIdentity(live, plan);
         if (!applied.Succeeded)
         {
             var remaining = AbandonPending(pending, out var cleanupError);
             return SelectionApplyOutcome.Failed(
                 Combine(applied.Error ?? "FM did not accept the selected identity.", cleanupError),
-                names,
+                plan,
                 remaining);
         }
 
         _capturedOriginal = live;
-        return SelectionApplyOutcome.Applied(names, pending, applied.UnfilledFields ?? Array.Empty<string>());
+        return SelectionApplyOutcome.Applied(
+            plan,
+            pending,
+            plan.UnfilledLabels(applied.Refused ?? Array.Empty<PersonaField>()));
     }
 
     /// <summary>

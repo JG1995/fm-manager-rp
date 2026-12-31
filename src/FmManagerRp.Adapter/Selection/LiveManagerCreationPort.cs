@@ -9,11 +9,11 @@ using FmManagerRp.Core.People;
 namespace FmManagerRp.Adapter.Selection;
 
 /// <summary>
-/// Fills a selected person's identity into FM's manager creation through FM's own controls, which
+/// Carries out the core's persona plan in FM's manager creation through FM's own controls, which
 /// stay FM's: every field remains editable and FM's validation is untouched. The two names are
-/// written together or not at all; pronouns and date of birth are filled where FM takes them, and
-/// what is not filled is named so the user picks it. Called on the worker; each call to the
-/// screen is made on the game's main thread.
+/// written together or not at all; the pronouns and the date of birth the plan fills are written
+/// where FM takes them, and one FM does not take is reported back. Called on the worker; each
+/// call to the screen is made on the game's main thread.
 /// </summary>
 internal sealed class LiveManagerCreationPort : IManagerCreationPort
 {
@@ -38,39 +38,32 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
         _readCurrentManager = readCurrentManager ?? throw new ArgumentNullException(nameof(readCurrentManager));
     }
 
-    public PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona names)
+    public PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona plan)
     {
         ArgumentNullException.ThrowIfNull(person);
-        ArgumentNullException.ThrowIfNull(names);
+        ArgumentNullException.ThrowIfNull(plan);
 
-        var namesError = Set(() => _screen.IsNameStepOpen() ? null : NameStepClosed) ?? FillNames(names);
+        var namesError = Set(() => _screen.IsNameStepOpen() ? null : NameStepClosed) ?? FillNames(plan);
         if (namesError is not null)
         {
             return PersonaApplyResult.Failed(namesError);
         }
 
-        // Named as FM labels them, in the order of FM's screens.
-        var unfilled = new List<string>();
-        var source = _personaSources.TryGet(person.Identity.Uid);
-        if (source?.IsFemale is not { } female || Set(() => _screen.SetGender(female)) is not null)
+        var refused = new List<PersonaField>();
+        if (plan.IsFemale is { } female && Set(() => _screen.SetGender(female)) is not null)
         {
-            unfilled.Add("Pronouns");
+            refused.Add(PersonaField.Pronouns);
         }
 
-        if (GameDateOf(source) is not { } dateOfBirth || Set(() => _screen.SetDateOfBirth(dateOfBirth)) is not null)
+        // The plan says that the date is filled; FM's own value for it is what the person's read kept.
+        if (plan.FillsDateOfBirth
+            && (GameDateOf(_personaSources.TryGet(person.Identity.Uid)) is not { } dateOfBirth
+                || Set(() => _screen.SetDateOfBirth(dateOfBirth)) is not null))
         {
-            unfilled.Add("Date of birth");
+            refused.Add(PersonaField.DateOfBirth);
         }
 
-        // What FM's nationality and city dropdowns store is not established, so they are never written.
-        unfilled.Add("Nationality");
-        if (!string.IsNullOrWhiteSpace(person.Details?.SecondNationality))
-        {
-            unfilled.Add("Second nationality");
-        }
-
-        unfilled.Add("City of birth");
-        return PersonaApplyResult.Applied(unfilled);
+        return PersonaApplyResult.Applied(refused);
     }
 
     public CurrentManagerRead ReadCurrentManager() => _readCurrentManager();

@@ -1,14 +1,25 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using FmManagerRp.Core.People;
 
 namespace FmManagerRp.Core.ManagerCreation;
 
 /// <summary>
-/// The two name fields of FM's manager creation. FM exposes a person's display name and surname only,
-/// so the names are derived from those two and compared as FM supplies them: no case folding and no
-/// Unicode normalisation.
+/// What goes into FM's manager creation for a selected person: the two name fields, the optional
+/// fields that are filled as well, and the fields that are left to the user. FM exposes a person's
+/// display name and surname only, so the names are derived from those two and compared as FM
+/// supplies them: no case folding and no Unicode normalisation.
 /// </summary>
-public sealed record ManagerPersona(string FirstName, string SecondName)
+/// <param name="IsFemale">The pronouns to select, she/her or he/him; null leaves them to the user.</param>
+/// <param name="FillsDateOfBirth">Whether the person's date of birth is filled in.</param>
+/// <param name="LeftToUser">The fields the user picks themselves, in the order of FM's screens.</param>
+public sealed record ManagerPersona(
+    string FirstName,
+    string SecondName,
+    bool? IsFemale,
+    bool FillsDateOfBirth,
+    IReadOnlyList<PersonaField> LeftToUser)
 {
     private const string NoName = "FM supplies no name for this person.";
 
@@ -17,11 +28,72 @@ public sealed record ManagerPersona(string FirstName, string SecondName)
 
     public string DisplayName => FirstName + " " + SecondName;
 
-    public static bool TryFromIdentity(PersonIdentity identity, out ManagerPersona? persona, out string? reason)
+    /// <summary>The persona of a person of whom only the identity is known: the names, and every other field left to the user.</summary>
+    public static bool TryFromIdentity(PersonIdentity identity, out ManagerPersona? persona, out string? reason) =>
+        TryPlan(identity, null, out persona, out reason);
+
+    /// <summary>
+    /// Plans manager creation from a person as read from the career. The pronouns and the date of
+    /// birth are filled where the person has them; the nationalities and the city of birth are
+    /// always left to the user.
+    /// </summary>
+    public static bool TryFromPerson(PersonRecord person, out ManagerPersona? persona, out string? reason)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        return TryPlan(person.Identity, person.Details, out persona, out reason);
+    }
+
+    /// <summary>
+    /// The labels of the fields the user fills in: those the plan leaves to them and those FM
+    /// <paramref name="refused"/>, in the order of FM's screens.
+    /// </summary>
+    public IReadOnlyList<string> UnfilledLabels(IReadOnlyList<PersonaField> refused)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+        return LeftToUser.Concat(refused)
+            .Distinct()
+            .OrderBy(field => field)
+            .Select(field => field.Label())
+            .ToArray();
+    }
+
+    private static bool TryPlan(PersonIdentity identity, PersonDetails? details, out ManagerPersona? persona, out string? reason)
     {
         ArgumentNullException.ThrowIfNull(identity);
+        if (!TrySplitName(identity, out var firstName, out var secondName, out reason))
+        {
+            persona = null;
+            return false;
+        }
 
-        persona = null;
+        var fillsDateOfBirth = !string.IsNullOrWhiteSpace(details?.DateOfBirth);
+        var leftToUser = new List<PersonaField>();
+        if (details?.IsFemale is null)
+        {
+            leftToUser.Add(PersonaField.Pronouns);
+        }
+
+        if (!fillsDateOfBirth)
+        {
+            leftToUser.Add(PersonaField.DateOfBirth);
+        }
+
+        // What FM stores for a nationality or a city is not established, so these are never filled.
+        leftToUser.Add(PersonaField.Nationality);
+        if (!string.IsNullOrWhiteSpace(details?.SecondNationality))
+        {
+            leftToUser.Add(PersonaField.SecondNationality);
+        }
+
+        leftToUser.Add(PersonaField.CityOfBirth);
+        persona = new ManagerPersona(firstName, secondName, details?.IsFemale, fillsDateOfBirth, leftToUser);
+        return true;
+    }
+
+    private static bool TrySplitName(PersonIdentity identity, out string firstName, out string secondName, out string? reason)
+    {
+        firstName = string.Empty;
+        secondName = string.Empty;
         reason = null;
         var name = (identity.Name ?? string.Empty).Trim();
         var surname = (identity.Surname ?? string.Empty).Trim();
@@ -36,7 +108,8 @@ public sealed record ManagerPersona(string FirstName, string SecondName)
             var beforeSurname = name[..^surname.Length].TrimEnd();
             if (beforeSurname.Length > 0)
             {
-                persona = new ManagerPersona(beforeSurname, surname);
+                firstName = beforeSurname;
+                secondName = surname;
                 return true;
             }
         }
@@ -44,7 +117,8 @@ public sealed record ManagerPersona(string FirstName, string SecondName)
         if (!string.Equals(name, surname, StringComparison.Ordinal))
         {
             // A person known by another name than the surname.
-            persona = new ManagerPersona(name, surname);
+            firstName = name;
+            secondName = surname;
             return true;
         }
 
@@ -56,7 +130,8 @@ public sealed record ManagerPersona(string FirstName, string SecondName)
         }
 
         // The surname holds the whole name.
-        persona = new ManagerPersona(name[..lastSpace].TrimEnd(), name[(lastSpace + 1)..]);
+        firstName = name[..lastSpace].TrimEnd();
+        secondName = name[(lastSpace + 1)..];
         return true;
     }
 }

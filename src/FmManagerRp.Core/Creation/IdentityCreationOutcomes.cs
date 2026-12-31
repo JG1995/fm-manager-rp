@@ -13,8 +13,8 @@ public enum SelectionApplyStatus
 }
 
 /// <summary>
-/// What applying a selection did. <see cref="UnfilledFields"/> names the optional fields FM did not
-/// accept, which the user fills in themselves.
+/// What applying a selection did. <see cref="UnfilledFields"/> names, as the user reads them, the
+/// fields the user fills in themselves: those the persona leaves to them and those FM did not take.
 /// </summary>
 public sealed record SelectionApplyOutcome(
     SelectionApplyStatus Status,

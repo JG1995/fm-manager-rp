@@ -106,12 +106,11 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Equal(SelectionApplyStatus.Applied, outcome.Status);
         Assert.True(outcome.Succeeded);
         Assert.Null(outcome.Error);
-        Assert.Empty(outcome.UnfilledFields);
-        Assert.Equal(new ManagerPersona("Álex", "Sørensen"), outcome.Persona);
+        Assert.Equal(("Álex", "Sørensen"), (outcome.Persona!.FirstName, outcome.Persona.SecondName));
         Assert.Equal(OperationState.IdentityPending, journaledWhenFmWasWritten);
         var applied = Assert.Single(_fm.Applied);
         Assert.Same(Player, applied.Person);
-        Assert.Equal(outcome.Persona, applied.Names);
+        Assert.Same(outcome.Persona, applied.Plan);
         var expected = new OperationRecord(
             OperationJournal.CurrentVersion,
             GameBuild,
@@ -128,14 +127,53 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void Apply_ReportsTheOptionalFieldsFmDidNotAccept()
+    public void Apply_PlansThePersonaFromTheLivePerson_AndNamesWhatIsLeftToTheUser()
     {
-        _fm.ApplyResult = PersonaApplyResult.Applied(new[] { "CityOfBirth", "SecondNationality" });
+        var live = Player with
+        {
+            Details = new PersonDetails(
+                DateOfBirth: "12/3/1998",
+                Nationality: "Danmark",
+                SecondNationality: "España",
+                CityOfBirth: "Århus",
+                IsFemale: true),
+        };
+        _people.Put(live);
+
+        var outcome = _creation.Apply(Select(Player));
+
+        Assert.True(outcome.Succeeded);
+        var plan = _fm.Applied[0].Plan;
+        Assert.True(plan.IsFemale);
+        Assert.True(plan.FillsDateOfBirth);
+        Assert.Equal(
+            new[] { PersonaField.Nationality, PersonaField.SecondNationality, PersonaField.CityOfBirth },
+            plan.LeftToUser);
+        Assert.Equal(new[] { "Nationality", "Second nationality", "City of birth" }, outcome.UnfilledFields);
+    }
+
+    [Fact]
+    public void Apply_PersonWithoutPronounsOrDate_LeavesThemToTheUserToo()
+    {
+        var outcome = _creation.Apply(Select(OtherPerson));
+
+        Assert.True(outcome.Succeeded);
+        var plan = _fm.Applied[0].Plan;
+        Assert.Null(plan.IsFemale);
+        Assert.False(plan.FillsDateOfBirth);
+        Assert.Equal(new[] { "Pronouns", "Date of birth", "Nationality", "City of birth" }, outcome.UnfilledFields);
+    }
+
+    [Fact]
+    public void Apply_AddsThePlannedFieldsFmDidNotTake_ToWhatIsLeftToTheUser_InTheOrderOfFmsScreens()
+    {
+        _people.Put(Player with { Details = Player.Details! with { IsFemale = false } });
+        _fm.ApplyResult = PersonaApplyResult.Applied(new[] { PersonaField.DateOfBirth, PersonaField.Pronouns });
 
         var outcome = _creation.Apply(Select(Player));
 
         Assert.Equal(SelectionApplyStatus.Applied, outcome.Status);
-        Assert.Equal(new[] { "CityOfBirth", "SecondNationality" }, outcome.UnfilledFields);
+        Assert.Equal(new[] { "Pronouns", "Date of birth", "Nationality", "City of birth" }, outcome.UnfilledFields);
         Assert.Equal(OperationState.IdentityPending, _journal.Read().Record!.State);
     }
 
@@ -185,7 +223,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         var outcome = _creation.Apply(Select(person));
 
         Assert.True(outcome.Succeeded);
-        Assert.Equal(new ManagerPersona(expectedFirstName, expectedSecondName), _fm.Applied[0].Names);
+        Assert.Equal((expectedFirstName, expectedSecondName), (_fm.Applied[0].Plan.FirstName, _fm.Applied[0].Plan.SecondName));
         Assert.Equal(name, _fm.Applied[0].Person.Identity.Name);
     }
 

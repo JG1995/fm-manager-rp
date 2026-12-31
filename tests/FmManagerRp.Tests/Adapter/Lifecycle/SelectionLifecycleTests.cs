@@ -715,8 +715,8 @@ public sealed class SelectionLifecycleTests : IDisposable
             _failure = failure ?? new TimeoutException("The game's thread did not answer.");
         }
 
-        public PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona names) =>
-            _inner.ApplyIdentity(person, names);
+        public PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona plan) =>
+            _inner.ApplyIdentity(person, plan);
 
         public CurrentManagerRead ReadCurrentManager() =>
             _broken() ? throw _failure : _inner.ReadCurrentManager();

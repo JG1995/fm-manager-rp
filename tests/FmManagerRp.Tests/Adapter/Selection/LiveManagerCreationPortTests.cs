@@ -28,9 +28,15 @@ public sealed class LiveManagerCreationPortTests
         "O'Neil",
         details: new PersonDetails(Nationality: "Éire"));
 
-    private static readonly ManagerPersona AlexNames = new("Álex", "Sørensen");
-
     private static readonly object NativeDate = new();
+
+    private static readonly InteropValue KeptDate = new InteropOpaqueValue(GameDate, "12.3.1990");
+
+    /// <summary>A plan that fills Álex's names only.</summary>
+    private static readonly ManagerPersona AlexNames = TestPeople.Persona("Álex", "Sørensen");
+
+    /// <summary>A plan that fills Álex's pronouns and date of birth as well.</summary>
+    private static readonly ManagerPersona AlexPlan = TestPeople.Persona("Álex", "Sørensen", isFemale: true, fillsDateOfBirth: true);
 
     [Fact]
     public void ApplyIdentity_WritesBothNames_AndReadsThemBack()
@@ -51,38 +57,36 @@ public sealed class LiveManagerCreationPortTests
     }
 
     [Fact]
-    public void ApplyIdentity_FillsPronounsAndDateOfBirth_FromWhatThePersonsReadKept()
+    public void ApplyIdentity_FillsThePronounsThePlanNames_AndTheDateThePersonsReadKept()
     {
         var woman = new Fixture();
-        woman.Sources.Remember(new PersonaSource(1001, true, new InteropOpaqueValue(GameDate, "12.3.1990"), NativeDate));
+        woman.Sources.Remember(new PersonaSource(1001, KeptDate, NativeDate));
         var man = new Fixture();
-        man.Sources.Remember(new PersonaSource(1001, false, new InteropOpaqueValue(GameDate, "12.3.1990"), NativeDate));
+        man.Sources.Remember(new PersonaSource(1001, KeptDate, NativeDate));
 
-        var womanResult = woman.Port.ApplyIdentity(Alex, AlexNames);
-        var manResult = man.Port.ApplyIdentity(Alex, AlexNames);
+        var womanResult = woman.Port.ApplyIdentity(Alex, AlexPlan);
+        var manResult = man.Port.ApplyIdentity(Alex, AlexPlan with { IsFemale = false });
 
         Assert.True(woman.Screen.Female);
         Assert.Same(NativeDate, woman.Screen.DateOfBirth);
         Assert.False(man.Screen.Female);
-        Assert.Equal(new[] { "Nationality", "Second nationality", "City of birth" }, womanResult.UnfilledFields);
-        Assert.Equal(womanResult.UnfilledFields, manResult.UnfilledFields);
+        Assert.Same(NativeDate, man.Screen.DateOfBirth);
+        Assert.Empty(womanResult.Refused);
+        Assert.Empty(manResult.Refused);
     }
 
     [Fact]
-    public void ApplyIdentity_NeverWritesNationalitiesOrCity_AndNamesThemForTheUser()
+    public void ApplyIdentity_WritesNothingThePlanDoesNotFill()
     {
-        var withSecond = new Fixture();
-        var withoutSecond = new Fixture();
+        // The plan leaves these to the user, whatever the person's read kept.
+        var fixture = new Fixture();
+        fixture.Sources.Remember(new PersonaSource(1001, KeptDate, NativeDate));
 
-        var alex = withSecond.Port.ApplyIdentity(Alex, AlexNames);
-        var mia = withoutSecond.Port.ApplyIdentity(Mia, new ManagerPersona("Mia", "O'Neil"));
+        var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
 
-        Assert.Equal(
-            new[] { "Pronouns", "Date of birth", "Nationality", "Second nationality", "City of birth" },
-            alex.UnfilledFields);
-        Assert.Equal(new[] { "Pronouns", "Date of birth", "Nationality", "City of birth" }, mia.UnfilledFields);
-        Assert.DoesNotContain(withSecond.Screen.Calls, call => call.StartsWith("SetGender", StringComparison.Ordinal));
-        Assert.DoesNotContain(withSecond.Screen.Calls, call => call.StartsWith("SetDateOfBirth", StringComparison.Ordinal));
+        Assert.True(result.Succeeded);
+        Assert.Empty(result.Refused);
+        Assert.Equal(new[] { "IsNameStepOpen", "ReadNames", "SetNames(Álex, Sørensen)", "ReadNames" }, fixture.Screen.Calls);
     }
 
     [Fact]
@@ -90,13 +94,13 @@ public sealed class LiveManagerCreationPortTests
     {
         var fixture = new Fixture();
         fixture.Screen.NameStepOpen = false;
-        fixture.Sources.Remember(new PersonaSource(1001, true, new InteropOpaqueValue(GameDate, "12.3.1990"), NativeDate));
+        fixture.Sources.Remember(new PersonaSource(1001, KeptDate, NativeDate));
 
-        var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
+        var result = fixture.Port.ApplyIdentity(Alex, AlexPlan);
 
         Assert.False(result.Succeeded);
         Assert.Equal("Open the name step of manager creation before applying an existing person.", result.Error);
-        Assert.Empty(result.UnfilledFields);
+        Assert.Empty(result.Refused);
         Assert.Equal(new[] { "IsNameStepOpen" }, fixture.Screen.Calls);
     }
 
@@ -122,9 +126,9 @@ public sealed class LiveManagerCreationPortTests
         fixture.Screen.FirstName = "Typed";
         fixture.Screen.SecondName = "Before";
         fixture.Screen.RefuseSecondName = name => name == "Sørensen" ? "The second-name box was not found." : null;
-        fixture.Sources.Remember(new PersonaSource(1001, true, new InteropOpaqueValue(GameDate, "12.3.1990"), NativeDate));
+        fixture.Sources.Remember(new PersonaSource(1001, KeptDate, NativeDate));
 
-        var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
+        var result = fixture.Port.ApplyIdentity(Alex, AlexPlan);
 
         Assert.False(result.Succeeded);
         Assert.Equal(
@@ -132,7 +136,7 @@ public sealed class LiveManagerCreationPortTests
             result.Error);
         Assert.Equal("Typed", fixture.Screen.FirstName);
         Assert.Equal("Before", fixture.Screen.SecondName);
-        Assert.Empty(result.UnfilledFields);
+        Assert.Empty(result.Refused);
         Assert.DoesNotContain(fixture.Screen.Calls, call => call.StartsWith("SetGender", StringComparison.Ordinal));
         Assert.DoesNotContain(fixture.Screen.Calls, call => call.StartsWith("SetDateOfBirth", StringComparison.Ordinal));
     }
@@ -194,17 +198,17 @@ public sealed class LiveManagerCreationPortTests
     }
 
     [Fact]
-    public void ApplyIdentity_OptionalFieldsFmRefuses_AreLeftToTheUser_AndTheNamesStay()
+    public void ApplyIdentity_OptionalFieldsFmRefuses_AreReportedRefused_AndTheNamesStay()
     {
         var fixture = new Fixture();
         fixture.Screen.GenderFailure = "The pronouns control was not found.";
         fixture.Screen.DateFailure = "The date control has no binding.";
-        fixture.Sources.Remember(new PersonaSource(1002, true, new InteropOpaqueValue(GameDate, "1.1.1980"), NativeDate));
+        fixture.Sources.Remember(new PersonaSource(1002, new InteropOpaqueValue(GameDate, "1.1.1980"), NativeDate));
 
-        var result = fixture.Port.ApplyIdentity(Mia, new ManagerPersona("Mia", "O'Neil"));
+        var result = fixture.Port.ApplyIdentity(Mia, TestPeople.Persona("Mia", "O'Neil", isFemale: true, fillsDateOfBirth: true));
 
         Assert.True(result.Succeeded);
-        Assert.Equal(new[] { "Pronouns", "Date of birth", "Nationality", "City of birth" }, result.UnfilledFields);
+        Assert.Equal(new[] { PersonaField.Pronouns, PersonaField.DateOfBirth }, result.Refused);
         Assert.Equal("Mia", fixture.Screen.FirstName);
         Assert.Equal("O'Neil", fixture.Screen.SecondName);
     }
@@ -214,40 +218,40 @@ public sealed class LiveManagerCreationPortTests
     {
         var fixture = new Fixture();
         fixture.Screen.GenderFailure = "The pronouns control was not found.";
-        fixture.Sources.Remember(new PersonaSource(1002, false, new InteropOpaqueValue(GameDate, "1.1.1980"), NativeDate));
+        fixture.Sources.Remember(new PersonaSource(1002, new InteropOpaqueValue(GameDate, "1.1.1980"), NativeDate));
 
-        var result = fixture.Port.ApplyIdentity(Mia, new ManagerPersona("Mia", "O'Neil"));
+        var result = fixture.Port.ApplyIdentity(Mia, TestPeople.Persona("Mia", "O'Neil", isFemale: false, fillsDateOfBirth: true));
 
-        Assert.Equal(new[] { "Pronouns", "Nationality", "City of birth" }, result.UnfilledFields);
+        Assert.Equal(new[] { PersonaField.Pronouns }, result.Refused);
         Assert.Same(NativeDate, fixture.Screen.DateOfBirth);
     }
 
     [Fact]
-    public void ApplyIdentity_UnknownGender_LeavesThePronounsAlone()
+    public void ApplyIdentity_PlanWithoutPronouns_LeavesThePronounsAlone_AndRefusesNothing()
     {
         var fixture = new Fixture();
-        fixture.Sources.Remember(new PersonaSource(1001, null, new InteropOpaqueValue(GameDate, "12.3.1990"), NativeDate));
+        fixture.Sources.Remember(new PersonaSource(1001, KeptDate, NativeDate));
 
-        var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
+        var result = fixture.Port.ApplyIdentity(Alex, AlexPlan with { IsFemale = null });
 
-        Assert.Contains("Pronouns", result.UnfilledFields);
-        Assert.DoesNotContain("Date of birth", result.UnfilledFields);
+        Assert.Empty(result.Refused);
         Assert.Null(fixture.Screen.Female);
+        Assert.Same(NativeDate, fixture.Screen.DateOfBirth);
         Assert.DoesNotContain(fixture.Screen.Calls, call => call.StartsWith("SetGender", StringComparison.Ordinal));
     }
 
     [Theory]
     [MemberData(nameof(DatesFmsControlDoesNotTake))]
-    public void ApplyIdentity_ADateThatIsNotFmsOwnGameDate_IsNotWritten(InteropValue? date, bool hasNative)
+    public void ApplyIdentity_ADateThatIsNotFmsOwnGameDate_IsNotWritten_AndReportedRefused(InteropValue? date, bool hasNative)
     {
         var fixture = new Fixture();
-        fixture.Sources.Remember(new PersonaSource(1001, true, date, hasNative ? NativeDate : null));
+        fixture.Sources.Remember(new PersonaSource(1001, date, hasNative ? NativeDate : null));
 
-        var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
+        var result = fixture.Port.ApplyIdentity(Alex, AlexPlan);
 
         Assert.True(result.Succeeded);
-        Assert.Contains("Date of birth", result.UnfilledFields);
-        Assert.DoesNotContain("Pronouns", result.UnfilledFields);
+        Assert.Equal(new[] { PersonaField.DateOfBirth }, result.Refused);
+        Assert.True(fixture.Screen.Female);
         Assert.Null(fixture.Screen.DateOfBirth);
         Assert.DoesNotContain(fixture.Screen.Calls, call => call.StartsWith("SetDateOfBirth", StringComparison.Ordinal));
     }
@@ -263,16 +267,14 @@ public sealed class LiveManagerCreationPortTests
     }
 
     [Fact]
-    public void ApplyIdentity_UsesWhatWasKeptForThatPersonOnly()
+    public void ApplyIdentity_UsesTheDateThatWasKeptForThatPersonOnly()
     {
         var fixture = new Fixture();
-        fixture.Sources.Remember(new PersonaSource(1002, true, new InteropOpaqueValue(GameDate, "1.1.1980"), NativeDate));
+        fixture.Sources.Remember(new PersonaSource(1002, new InteropOpaqueValue(GameDate, "1.1.1980"), NativeDate));
 
-        var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
+        var result = fixture.Port.ApplyIdentity(Alex, AlexPlan);
 
-        Assert.Contains("Pronouns", result.UnfilledFields);
-        Assert.Contains("Date of birth", result.UnfilledFields);
-        Assert.Null(fixture.Screen.Female);
+        Assert.Equal(new[] { PersonaField.DateOfBirth }, result.Refused);
         Assert.Null(fixture.Screen.DateOfBirth);
     }
 
@@ -280,9 +282,9 @@ public sealed class LiveManagerCreationPortTests
     public void ApplyIdentity_MakesEveryScreenCallThroughTheDispatcher()
     {
         var fixture = new Fixture();
-        fixture.Sources.Remember(new PersonaSource(1001, true, new InteropOpaqueValue(GameDate, "12.3.1990"), NativeDate));
+        fixture.Sources.Remember(new PersonaSource(1001, KeptDate, NativeDate));
 
-        fixture.Port.ApplyIdentity(Alex, AlexNames);
+        fixture.Port.ApplyIdentity(Alex, AlexPlan);
 
         Assert.Equal(
             new[] { "IsNameStepOpen", "ReadNames", "SetNames(Álex, Sørensen)", "ReadNames", "SetGender(True)", "SetDateOfBirth" },
@@ -319,18 +321,16 @@ public sealed class LiveManagerCreationPortTests
     }
 
     [Fact]
-    public void ApplyIdentity_WhenTheGamesThreadStallsAfterTheNames_LeavesTheOptionalFieldsToTheUser()
+    public void ApplyIdentity_WhenTheGamesThreadStallsAfterTheNames_ReportsTheOptionalFieldsRefused()
     {
         var fixture = new Fixture();
-        fixture.Sources.Remember(new PersonaSource(1001, true, new InteropOpaqueValue(GameDate, "12.3.1990"), NativeDate));
+        fixture.Sources.Remember(new PersonaSource(1001, KeptDate, NativeDate));
         fixture.Dispatcher.FailAfter(4, new TimeoutException("The main-thread dispatch did not complete before the timeout."));
 
-        var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
+        var result = fixture.Port.ApplyIdentity(Alex, AlexPlan);
 
         Assert.True(result.Succeeded);
-        Assert.Equal(
-            new[] { "Pronouns", "Date of birth", "Nationality", "Second nationality", "City of birth" },
-            result.UnfilledFields);
+        Assert.Equal(new[] { PersonaField.Pronouns, PersonaField.DateOfBirth }, result.Refused);
         Assert.Equal("Álex", fixture.Screen.FirstName);
     }
 

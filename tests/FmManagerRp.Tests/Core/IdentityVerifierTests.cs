@@ -2,6 +2,7 @@ using System;
 using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
 using FmManagerRp.Core.People;
+using FmManagerRp.Tests.TestSupport;
 using Xunit;
 
 namespace FmManagerRp.Tests.Core;
@@ -11,7 +12,7 @@ public sealed class IdentityVerifierTests
     private const string NameMismatch = "The new manager's name does not match the selected person.";
 
     private static readonly PersonIdentity Original = new(100, "Alex Morgan", "Morgan");
-    private static readonly ManagerPersona Expected = new("Alex", "Morgan");
+    private static readonly ManagerPersona Expected = TestPeople.Persona("Alex", "Morgan");
 
     [Fact]
     public void VerifyManager_DistinctManagerWithTheExpectedNames_Succeeds()
@@ -27,7 +28,7 @@ public sealed class IdentityVerifierTests
     {
         var result = IdentityVerifier.VerifyManager(
             Original,
-            new ManagerPersona(" Alex", "Morgan "),
+            TestPeople.Persona(" Alex", "Morgan "),
             new PersonIdentity(200, " Alex Morgan ", "Morgan  "));
 
         Assert.True(result.Matches);
@@ -69,7 +70,7 @@ public sealed class IdentityVerifierTests
         string expectedFirstName,
         string expectedSecondName)
     {
-        var expected = new ManagerPersona(expectedFirstName, expectedSecondName);
+        var expected = TestPeople.Persona(expectedFirstName, expectedSecondName);
 
         var result = IdentityVerifier.VerifyManager(
             Original,
@@ -84,7 +85,7 @@ public sealed class IdentityVerifierTests
     public void VerifyManager_ManagerOfAPersonKnownByAnotherName_MatchesTheComposedDisplayName()
     {
         var original = new PersonIdentity(100, "Pelé", "Nascimento");
-        var expected = new ManagerPersona("Pelé", "Nascimento");
+        var expected = TestPeople.Persona("Pelé", "Nascimento");
 
         var composed = IdentityVerifier.VerifyManager(original, expected, new PersonIdentity(200, "Pelé Nascimento", "Nascimento"));
         var copiedFromOriginal = IdentityVerifier.VerifyManager(original, expected, new PersonIdentity(200, "Pelé", "Nascimento"));
@@ -97,7 +98,7 @@ public sealed class IdentityVerifierTests
     public void VerifyManager_UnicodeText_MustMatchExactly()
     {
         var original = new PersonIdentity(100, "José Müller", "Müller");
-        var expected = new ManagerPersona("José", "Müller");
+        var expected = TestPeople.Persona("José", "Müller");
 
         var matching = IdentityVerifier.VerifyManager(original, expected, new PersonIdentity(200, "José Müller", "Müller"));
         var decomposed = IdentityVerifier.VerifyManager(

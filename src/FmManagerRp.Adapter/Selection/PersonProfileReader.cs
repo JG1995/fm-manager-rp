@@ -166,7 +166,6 @@ internal sealed class PersonProfileReader : IPersonProfilePort
         _directory.Remember(uid, person);
         _personaSources.Remember(new PersonaSource(
             uid,
-            LiveValue.Boolean(pointers.IsFemale),
             LiveValue.ValueOf(pointers.DateOfBirth),
             pointers.DateOfBirth.Native));
         return CreationReadResult.Success(record);
@@ -210,12 +209,7 @@ internal sealed class PersonProfileReader : IPersonProfilePort
             Nationality: NameOf(names, pointers.Nation),
             SecondNationality: NameOf(names, pointers.SecondNation),
             CityOfBirth: NameOf(names, pointers.CityOfBirth),
-            Gender: LiveValue.Boolean(pointers.IsFemale) switch
-            {
-                true => "Female",
-                false => "Male",
-                null => null,
-            },
+            IsFemale: LiveValue.Boolean(pointers.IsFemale),
             Job: pointers.JobText ?? JobOf(names, pointers.Job),
             Club: NameOf(names, pointers.Club));
 

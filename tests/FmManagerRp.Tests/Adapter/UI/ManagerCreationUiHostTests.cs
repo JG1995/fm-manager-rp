@@ -5,6 +5,7 @@ using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Adapter.UI;
 using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.Journal;
+using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
 using FmManagerRp.Core.People;
 using FmManagerRp.Core.Selection;
@@ -338,7 +339,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     {
         var worker = new QueuedRunner();
         var content = OpenNameStep();
-        _fm.ApplyResult = PersonaApplyResult.Applied(new[] { "Nationality", "Second nationality", "City of birth" });
+        _profiles.Put(Alex with { Details = Alex.Details! with { DateOfBirth = "12.3.1990", SecondNationality = "España", IsFemale = false } });
         using var host = Host(worker);
         host.Tick();
 
@@ -357,29 +358,62 @@ public sealed class ManagerCreationUiHostTests : IDisposable
             StatusOf(content));
         var applied = Assert.Single(_fm.Applied);
         Assert.Equal(1001, applied.Person.Identity.Uid);
-        Assert.Equal("Álex", applied.Names.FirstName);
+        Assert.Equal("Álex", applied.Plan.FirstName);
         Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
         Assert.True(_searches[0].Disposed);
     }
 
     [Theory]
-    [InlineData(new string[0], "Filled from Álex Sørensen. Review the fields and continue as usual.")]
     [InlineData(
-        new[] { "Pronouns" },
-        "Filled from Álex Sørensen. Pick Pronouns yourself, review the rest, and continue as usual.")]
-    [InlineData(
-        new[] { "Nationality", "City of birth" },
+        new PersonaField[0],
         "Filled from Álex Sørensen. Pick Nationality and City of birth yourself, review the rest, and continue as usual.")]
-    public void ConfirmingAPerson_NamesEachUnfilledField(string[] unfilled, string expected)
+    [InlineData(
+        new[] { PersonaField.Pronouns },
+        "Filled from Álex Sørensen. Pick Pronouns, Nationality and City of birth yourself, review the rest, and continue as usual.")]
+    [InlineData(
+        new[] { PersonaField.DateOfBirth, PersonaField.Pronouns },
+        "Filled from Álex Sørensen. Pick Pronouns, Date of birth, Nationality and City of birth yourself, "
+        + "review the rest, and continue as usual.")]
+    public void ConfirmingAPerson_NamesWhatThePlanLeavesToTheUser_AndWhatFmRefused(PersonaField[] refused, string expected)
     {
         var content = OpenNameStep();
-        _fm.ApplyResult = PersonaApplyResult.Applied(unfilled);
+        _profiles.Put(Alex with { Details = Alex.Details! with { DateOfBirth = "12.3.1990", IsFemale = true } });
+        _fm.ApplyResult = PersonaApplyResult.Applied(refused);
         using var host = Host();
         host.Tick();
 
         SelectAlex(content);
 
         Assert.Equal(expected, StatusOf(content));
+    }
+
+    [Theory]
+    [InlineData(new string[0], "Filled from Mia O'Neil. Review the fields and continue as usual.")]
+    [InlineData(new[] { "Pronouns" }, "Filled from Mia O'Neil. Pick Pronouns yourself, review the rest, and continue as usual.")]
+    [InlineData(
+        new[] { "Nationality", "City of birth" },
+        "Filled from Mia O'Neil. Pick Nationality and City of birth yourself, review the rest, and continue as usual.")]
+    [InlineData(
+        new[] { "Pronouns", "Nationality", "City of birth" },
+        "Filled from Mia O'Neil. Pick Pronouns, Nationality and City of birth yourself, review the rest, and continue as usual.")]
+    public void Describe_AnAppliedSelection_ListsTheFieldsLeftToTheUser(string[] unfilled, string expected)
+    {
+        var applied = new SelectionApplyOutcome(SelectionApplyStatus.Applied, null, null, unfilled, null);
+
+        Assert.Equal(expected, ManagerCreationUiHost.Describe(applied, "Mia O'Neil"));
+    }
+
+    [Fact]
+    public void Describe_ASelectionThatWasNotApplied_SaysWhy()
+    {
+        Assert.Equal(
+            "The journal could not be written.",
+            ManagerCreationUiHost.Describe(SelectionApplyOutcome.Failed("The journal could not be written."), "Mia O'Neil"));
+        Assert.Equal(
+            "The selection could not be applied.",
+            ManagerCreationUiHost.Describe(
+                new SelectionApplyOutcome(SelectionApplyStatus.Rejected, null, null, Array.Empty<string>(), null),
+                "Mia O'Neil"));
     }
 
     [Fact]
@@ -481,7 +515,8 @@ public sealed class ManagerCreationUiHostTests : IDisposable
             new[]
             {
                 "Applying Álex Sørensen…",
-                "Filled from Álex Sørensen. Review the fields and continue as usual.",
+                "Filled from Álex Sørensen. Pick Pronouns, Date of birth, Nationality and City of birth yourself, "
+                + "review the rest, and continue as usual.",
                 "Manager identity verified. The operation is ready for history transfer.",
             },
             _shown);

@@ -33,7 +33,7 @@ public sealed class NativeExistingPersonSelectorViewTests
             Nationality: "Danmark",
             SecondNationality: "España",
             CityOfBirth: "Århus",
-            Gender: "Male",
+            IsFemale: false,
             Job: "Player/Coach",
             Club: "Synthetic Athletic"),
         recordHint: 11);

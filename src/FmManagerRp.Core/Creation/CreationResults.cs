@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.People;
 
 namespace FmManagerRp.Core.Creation;
@@ -21,14 +22,14 @@ public static class CreationReadResult
 }
 
 /// <summary>
-/// The result of filling the selected identity into FM's manager creation.
-/// <see cref="UnfilledFields"/> names the optional fields FM did not accept; the user fills those.
+/// The result of carrying out a persona plan in FM's manager creation. <see cref="Refused"/> names
+/// the optional fields the plan fills that FM did not take; the user fills those.
 /// </summary>
-public sealed record PersonaApplyResult(bool Succeeded, IReadOnlyList<string> UnfilledFields, string? Error)
+public sealed record PersonaApplyResult(bool Succeeded, IReadOnlyList<PersonaField> Refused, string? Error)
 {
-    public static PersonaApplyResult Applied(IReadOnlyList<string> unfilledFields) => new(true, unfilledFields, null);
+    public static PersonaApplyResult Applied(IReadOnlyList<PersonaField> refused) => new(true, refused, null);
 
-    public static PersonaApplyResult Failed(string error) => new(false, Array.Empty<string>(), error);
+    public static PersonaApplyResult Failed(string error) => new(false, Array.Empty<PersonaField>(), error);
 }
 
 public enum CurrentManagerStatus

@@ -1,3 +1,4 @@
+using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.People;
 using FmManagerRp.Core.Selection;
 
@@ -30,6 +31,15 @@ internal static class TestPeople
         PersonDetails? details = null,
         int? recordHint = null) =>
         new(new PersonIdentity(uid, name, surname), traits ?? PersonTraits.Real, details, recordHint);
+
+    /// <summary>A persona put together by hand: the names, what is filled besides them, and what is left to the user.</summary>
+    public static ManagerPersona Persona(
+        string firstName,
+        string secondName,
+        bool? isFemale = null,
+        bool fillsDateOfBirth = false,
+        params PersonaField[] leftToUser) =>
+        new(firstName, secondName, isFemale, fillsDateOfBirth, leftToUser);
 
     /// <summary>The search-result row FM would have supplied for <paramref name="person"/> before its history was read.</summary>
     public static PersonSummary SummaryOf(PersonRecord person) =>

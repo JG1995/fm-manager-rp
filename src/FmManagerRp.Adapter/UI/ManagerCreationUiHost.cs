@@ -247,7 +247,8 @@ internal sealed class ManagerCreationUiHost : IDisposable
         ShowStatus("Applying " + name + "…");
     }
 
-    private static string Describe(SelectionApplyOutcome outcome, string name)
+    /// <summary>The words for what applying the selection of <paramref name="name"/> did.</summary>
+    internal static string Describe(SelectionApplyOutcome outcome, string name)
     {
         if (!outcome.Succeeded)
         {

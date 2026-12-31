@@ -3,6 +3,7 @@ using FmManagerRp.Core.Journal;
 using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
 using FmManagerRp.Core.People;
+using FmManagerRp.Tests.TestSupport;
 using Xunit;
 
 namespace FmManagerRp.Tests.Core;
@@ -10,7 +11,7 @@ namespace FmManagerRp.Tests.Core;
 public sealed class OperationStateMachineTests
 {
     private static readonly PersonIdentity Original = new(100, "Alex Morgan", "Morgan");
-    private static readonly ManagerPersona ExpectedNames = new("Alex", "Morgan");
+    private static readonly ManagerPersona ExpectedNames = TestPeople.Persona("Alex", "Morgan");
     private static readonly PersonIdentity Manager = new(200, "Alex Morgan", "Morgan");
 
     private readonly DateTimeOffset _clock = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);

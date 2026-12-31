@@ -12,7 +12,7 @@ public sealed class PersonRecordComparerTests
         DateOfBirth: "12/3/1990",
         Nationality: "Österreich",
         CityOfBirth: "Kraków",
-        Gender: "Male",
+        IsFemale: false,
         Job: "Coach",
         Club: "Fútbol Ñandú");
 

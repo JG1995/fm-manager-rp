@@ -91,7 +91,7 @@ public sealed class PersonProfileReaderTests
                 Nationality: "Nigeria",
                 SecondNationality: "England",
                 CityOfBirth: "Lagos",
-                Gender: "Female",
+                IsFemale: true,
                 Job: "Assistant Manager",
                 Club: "Ashby Rovers"),
             record.Details);
@@ -519,16 +519,28 @@ public sealed class PersonProfileReaderTests
     }
 
     [Theory]
-    [InlineData(true, "Female")]
-    [InlineData(false, "Male")]
-    public void Gender_ComesFromFmsFemaleFlag(bool isFemale, string expected)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void IsFemale_IsFmsOwnFlag(bool isFemale)
     {
         var person = AddAda();
         _career.Set(person, "IsPersonFemale", InteropValue.FromBoolean(isFemale));
 
         var read = NewReader().ReadPerson(Uid, Index);
 
-        Assert.Equal(expected, read.Value!.Details!.Gender);
+        Assert.Equal(isFemale, read.Value!.Details!.IsFemale);
+    }
+
+    [Fact]
+    public void IsFemale_ThatFmAnswersWithAnotherKindOfValue_IsUnknown()
+    {
+        var person = AddAda();
+        _career.Set(person, "IsPersonFemale", InteropValue.FromInteger(1));
+
+        var read = NewReader().ReadPerson(Uid, Index);
+
+        Assert.True(read.Succeeded);
+        Assert.Null(read.Value!.Details!.IsFemale);
     }
 
     [Fact]
@@ -603,13 +615,12 @@ public sealed class PersonProfileReaderTests
         var source = _personaSources.TryGet(Uid);
         Assert.NotNull(source);
         Assert.Equal(Uid, source!.Uid);
-        Assert.True(source.IsFemale);
         Assert.Equal(date, source.DateOfBirth);
         Assert.Same(native, source.DateOfBirthNative);
     }
 
     [Fact]
-    public void PersonaSource_OfAPersonWithoutGenderOrDate_SaysSo()
+    public void PersonaSource_OfAPersonWithoutADate_SaysSo()
     {
         AddAda();
 
@@ -617,8 +628,7 @@ public sealed class PersonProfileReaderTests
 
         var source = _personaSources.TryGet(Uid);
         Assert.NotNull(source);
-        Assert.Null(source!.IsFemale);
-        Assert.Null(source.DateOfBirth);
+        Assert.Null(source!.DateOfBirth);
         Assert.Null(source.DateOfBirthNative);
     }
 
