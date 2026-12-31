@@ -23,7 +23,7 @@ public sealed class PersonSearchServiceTests
     [Fact]
     public void Search_WithoutAGame_FailsWithTheGamesError_AndOpensNothing()
     {
-        Interop.Game = GameRead.Failed("No game is open in FM.");
+        Interop.Game = GameRead.NoGame();
 
         var read = NewService().Search("ada");
 
@@ -48,6 +48,31 @@ public sealed class PersonSearchServiceTests
         Assert.False(read.Succeeded);
         Assert.StartsWith("FM's search is unavailable", read.Error, StringComparison.Ordinal);
         Assert.Empty(Interop.Watches);
+    }
+
+    [Fact]
+    public void FirstSearch_WaitsForWhatFmStillHeld_BeforeItWritesItsText()
+    {
+        // FM answers a freshly opened channel with the list of whatever was searched before. It
+        // arrives a few ticks after the open, so a text written at once would take it for its answer.
+        var stale = _career.AddSearchResult(0, _career.AddPerson(0, 4000, "Earlier Search", "Search"));
+        var wanted = _career.AddSearchResult(1, _career.AddPerson(1, 4001, "Ada Lovelace", "Lovelace"));
+        Interop.OnWatch = watch => After(TimeSpan.FromMilliseconds(40), () =>
+        {
+            watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(stale) }));
+            watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+        });
+        _career.SearchAnswers("ada", watch => After(TimeSpan.FromMilliseconds(300), () =>
+        {
+            watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(false));
+            watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(wanted) }));
+            watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+        }));
+
+        var read = NewService().Search("ada");
+
+        Assert.True(read.Succeeded);
+        Assert.Equal(new[] { 4001 }, read.Candidates.Select(candidate => candidate.Uid));
     }
 
     [Fact]
@@ -742,7 +767,20 @@ public sealed class PersonSearchServiceTests
                     return _clock.Read();
                 }
             },
-            _ => Thread.Yield());
+            step =>
+            {
+                // Before the text is written the worker waits for FM's answers to opening the
+                // channels; the test lets that time pass, and none after.
+                lock (time)
+                {
+                    if (Interop.Watches.Count == 0 || Interop.Watches[0].Writes.Count == 0)
+                    {
+                        _clock.Advance(step);
+                    }
+                }
+
+                Thread.Yield();
+            });
 
         var read = service.Search("per");
         gameThread!.Join();

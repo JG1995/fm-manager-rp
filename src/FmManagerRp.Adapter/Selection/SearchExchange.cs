@@ -44,8 +44,12 @@ internal sealed class SearchExchange
     /// <summary>How long a search may take at all.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromSeconds(8);
 
+    /// <summary>How long FM is given to answer the opening of the channels before the first text is written.</summary>
+    public static readonly TimeSpan OpeningPatience = TimeSpan.FromMilliseconds(600);
+
     private readonly Func<TimeSpan> _clock;
     private readonly object _gate = new();
+    private readonly TimeSpan _openedAt;
     private InteropValue? _list;
     private string? _channelFailure;
     private TimeSpan _writtenAt;
@@ -56,6 +60,28 @@ internal sealed class SearchExchange
     public SearchExchange(Func<TimeSpan> clock)
     {
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _openedAt = _clock();
+    }
+
+    /// <summary>
+    /// True once FM has answered the opening of the channels and gone quiet, or has had time to.
+    /// FM answers a freshly opened channel with what it still holds from an earlier search; a text
+    /// written before that has arrived would take it for its own answer.
+    /// </summary>
+    public bool HasSettledAfterOpening()
+    {
+        lock (_gate)
+        {
+            if (_channelFailure is not null)
+            {
+                return true;
+            }
+
+            var now = _clock();
+            return _changedAt is { } changedAt
+                ? now - changedAt >= FinishedQuiet
+                : now - _openedAt >= OpeningPatience;
+        }
     }
 
     /// <summary>Marks the write of a search text. Only what FM sends from here on answers it.</summary>

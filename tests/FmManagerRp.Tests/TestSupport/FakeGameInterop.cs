@@ -35,6 +35,9 @@ internal sealed class FakeGameInterop : IGameInterop
     /// <summary>Runs when a watched channel is written to, so a test can answer as FM would.</summary>
     public Action<FakeGameWatch, string, InteropValue>? OnWrite { get; set; }
 
+    /// <summary>Called when a watch is opened, so a test can let FM answer the opening itself.</summary>
+    public Action<FakeGameWatch>? OnWatch { get; set; }
+
     /// <summary>Every batch that was read, in order.</summary>
     public IReadOnlyList<IReadOnlyList<ChannelRequest>> Reads => Snapshot(_reads);
 
@@ -85,6 +88,7 @@ internal sealed class FakeGameInterop : IGameInterop
             _watches.Add(watch);
         }
 
+        OnWatch?.Invoke(watch);
         return watch;
     }
 

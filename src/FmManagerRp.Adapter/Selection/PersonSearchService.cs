@@ -167,6 +167,12 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
 
     private SearchAnswer Ask(OpenSearch open, string text)
     {
+        // The first text on newly opened channels waits for what FM says about opening them.
+        while (!open.IsClosed && !open.Exchange.HasSettledAfterOpening())
+        {
+            _pause(PollInterval);
+        }
+
         open.Exchange.Begin();
         open.Watch.Write((int)SearchChannel.Name, InteropValue.FromString(text));
         while (true)
