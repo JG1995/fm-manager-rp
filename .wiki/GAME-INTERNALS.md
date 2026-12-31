@@ -57,7 +57,8 @@ Every fact states how it was established. **Live** means observed in a running g
 - FM's own global search card binds its text box to `game.search.name`, its people table to `game.Search.PersonList`, its quick list to `game.Search.Results` and a spinner to `game.search.searchisfinished`. No event is sent when the user types; the text reaches the core through the bound property. `EventFmxSearchReset` (1634760547), sent to the search reference, clears it. (Static, UI bundles.)
 - Every result list holds `SearchResultReference`s (14 properties): `Name`, `Age`, `JobString`, `Nation`, `Description`, `DatabaseRecordType` (1 = person), `RowData` (the person's `PersonReference`) and `LinkedRecord`. The generated tables type `LinkedRecord` and `Nation` as search results themselves, so the plugin takes the person from whichever of `RowData`, `LinkedRecord` or the row addresses a people-table record, and asks a name of whatever reference arrives. (Static.)
 - The search hangs off the game, not off a human manager. A manager's `PersonSearchReference` (player search, shortlists) needs `Hhum` and `Ttea` pairs and answers null without a manager. (Static; the null answer Live on 2026-12-30.)
-- **Inferred, not yet Live:** that `game.Search` answers during manager creation, before a human manager exists. The database is loaded by then (`GameCreationLoadDataBaseDialogScreen` precedes manager creation; Live screen order).
+- **Live, 2026-12-31, with no database loaded:** `game.Search` answers a reference, `SearchReference[110 :98, Guid:0, fzsr:1, type:0]`, already at the main menu and in manager creation. Channels on its `Name`, `PersonList` and `SearchIsFinished` then stay completely silent: no opening value, and nothing after a text is written to `Name`. FM has nobody to search before a career's database is loaded.
+- **Still not Live:** that the search answers once the database is loaded and before a human manager exists.
 
 ## People (`PersonReference`, 1,320 properties)
 
@@ -86,6 +87,7 @@ The rows carry less than FM stores: a stored playing-history row also has on-loa
 ## Manager creation
 
 - Screen order of a new career (Live, 2026-12-30): `GameCreationStartJourneyScreen`, `GameCreationAdvancedSetupScreen`, `GameCreationLoadDataBaseDialogScreen`, `GameCreationAdvancedSetupChooseTeamScreen`, `GameCreationManagerSelectionScreen`, `ManagerCreationScreen` (appearance), the persona screens, `AddManagerStartGamePanel`.
+- **There is also a manager-first order (Live, 2026-12-31).** From the main menu, `GameCreationManagerSelectionScreen` was the first page of the flow and the persona screens followed, with no create-game event and no database loaded; in an earlier run of the same day the create-game event (5), the load and then an event to the add-manager session came only afterwards. In that order the profile is made before FM has any people, so nothing can be searched in the name step.
 - The persona is a UI-side record, `FM.UI.ManagerPersonaReference` (a `DynamicReferenceWithNotify`), created by `FM.UI.ManagerPersonaModule.OpenManagerPersonaEditPanel`, held in its `m_managerPersonaReference` and bound in the persona screens as `manager`. Nothing reaches the native core until the summary screen's Next. (Static.)
 - The persona wizard is three stepped screens. Details: 1 `ManagerPersonaNameStep`, 2 `ManagerPersonaNationStep`, 3 `ManagerPersonaFavouriteClubStep`. Background: football career, reputation, coaching badge. Management style: coaching, mental. Each step is instantiated by index; FM rebuilds it when the user navigates. (Static.)
 - Persona properties (43): `FirstName`, `SecondName`, `MiddleName`, `PreferredFirstName`, `PreferredSecondName`, `Gender`, `DateOfBirth`, `CityOfBirth`, `NationOfBirth`, `SecondNationality`, `ThirdNationality`, `Language1`–`Language6`, `FavouriteClub`, `OtherFavouriteClub1`–`3`, `PastFootballCareer`, `PastNonFootballCareerJobArea`/`Type`/`Renown`, `CoachingQualificationBadgeID`, `Reputation`, and the coaching and mental attributes. (Static.)
@@ -118,7 +120,7 @@ Established by a static study of the managed assemblies, the UI bundles, `game_p
 
 ## Not yet confirmed in a running game
 
-1. `game.Search` answering before a human manager exists, and whether it needs a minimum text length. No pre-career UI asset uses `game.search`; in a quick start the manager profile may be created before the database is loaded, and then there is nobody to search.
+1. `game.Search` answering once the database is loaded and before a human manager exists, and whether it needs a minimum text length. Before the database is loaded it is silent (Live), and FM's manager-first order creates the profile at exactly that point.
 2. The value types of `DateOfBirth`, `Gender` and the history lists, and which history list a pure player or pure staff member answers.
 3. How FM composes a manager's display `Name` from the persona's name fields, and what `Name`/`Surname` hold for a person with a common name.
 4. What FM's nationality and city dropdowns store in the persona (reference class and pairs), so the plugin can fill them too.
