@@ -413,7 +413,7 @@ public sealed class ExistingPersonIdentityCreation
     private bool? MatchesCapturedOriginal(PersonRecord liveOriginal) =>
         _capturedOriginal is null || _capturedOriginal.Identity.Uid != liveOriginal.Identity.Uid
             ? null
-            : PersonRecordComparer.AreEquivalent(_capturedOriginal, liveOriginal);
+            : PersonRecordComparer.AreSameIdentityAndHistory(_capturedOriginal, liveOriginal);
 
     /// <summary>True only when the original captured in this session is read back live and found equal.</summary>
     private bool ConfirmOriginalUnchanged(OperationRecord record)

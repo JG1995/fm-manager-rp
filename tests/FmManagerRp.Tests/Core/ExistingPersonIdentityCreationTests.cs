@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.Journal;
 using FmManagerRp.Core.ManagerCreation;
@@ -626,6 +627,20 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
+    public void CompleteCreation_OriginalsDisplayDetailsReadDifferently_IsStillTheSameOriginal()
+    {
+        // FM answers a person's job and club text in the context of the human manager, so the same
+        // untouched person can read differently once a manager exists.
+        ApplyAndLetFmCreateTheManager(Player);
+        _people.Put(Player with { Details = new PersonDetails(Job: "Player (as the new manager sees it)") });
+
+        var outcome = _creation.CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Verified, outcome.Status);
+        Assert.True(outcome.OriginalUnchanged);
+    }
+
+    [Fact]
     public void CompleteCreation_OriginalMovedToAnotherRecord_IsStillTheSameOriginal()
     {
         ApplyAndLetFmCreateTheManager(Player);
@@ -1101,7 +1116,8 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         ApplyAndLetFmCreateTheManager(Player);
         Assert.True(_creation.CompleteCreation().Succeeded);
         var journalBefore = File.ReadAllText(_journalPath);
-        _people.Put(Player with { Details = new PersonDetails(Job: "Player", Club: "Fictional United") });
+        var playedOn = Player.History!.Playing.Append(new PlayingHistoryEntry("2027/28", "Fictional United", "Fictional League", 3, 1)).ToArray();
+        _people.Put(Player with { History = Player.History with { Playing = playedOn } });
 
         var outcome = _creation.Resume();
 
