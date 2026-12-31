@@ -56,11 +56,26 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
         _types = types ?? throw new ArgumentNullException(nameof(types));
     }
 
+    /// <summary>The root of the UI document that shows the Name step, or null while the step is not on screen.</summary>
+    public static object? FindNameStepDocument(IFmUi ui)
+    {
+        ArgumentNullException.ThrowIfNull(ui);
+        foreach (var root in ui.FindDocumentRoots())
+        {
+            if (ui.Find(root, NameStepAnchor) is not null)
+            {
+                return root;
+            }
+        }
+
+        return null;
+    }
+
     public bool IsNameStepOpen()
     {
         try
         {
-            return _ui.FindRootVisualElement() is { } root && _ui.Find(root, NameStepAnchor) is not null;
+            return FindNameStepDocument(_ui) is not null;
         }
         catch (Exception)
         {
@@ -118,7 +133,7 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
         _types.BindingsSet.Invoke(bindings, new[] { key, nativeGameDate, _types.UpdateHandler });
     });
 
-    private object Root() => Required(_ui.FindRootVisualElement(), "FM shows no UI document.");
+    private object Root() => Required(FindNameStepDocument(_ui), "The name step of manager creation is not open.");
 
     private object Named(object within, string name, string what) =>
         Required(_ui.Find(within, name), $"The {what} of manager creation was not found.");

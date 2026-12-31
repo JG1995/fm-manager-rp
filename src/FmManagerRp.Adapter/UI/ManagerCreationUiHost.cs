@@ -110,7 +110,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
 
     private object? FindNameStepContent()
     {
-        var root = _ui.FindRootVisualElement();
+        var root = ManagerCreationScreen.FindNameStepDocument(_ui);
         var element = root is null ? null : _ui.Find(root, ManagerCreationScreen.NameStepAnchor);
         while (element is not null && _ui.Name(element) != StepContent)
         {
@@ -139,7 +139,8 @@ internal sealed class ManagerCreationUiHost : IDisposable
 
     private void OpenSelector()
     {
-        if (_disposed || _selector is not null || _ui.FindRootVisualElement() is not { } root)
+        // The dialog goes on the modal layer of the document the step is in.
+        if (_disposed || _selector is not null || ManagerCreationScreen.FindNameStepDocument(_ui) is not { } root)
         {
             return;
         }

@@ -37,7 +37,7 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
     private bool _inPreview;
     private bool _closed;
 
-    /// <param name="root">The root of FM's UI document; the dialog goes on FM's modal layer below it.</param>
+    /// <param name="root">The root of the UI document the dialog belongs to; it goes on FM's modal layer below it.</param>
     public NativeExistingPersonSelectorView(IFmUi ui, object root)
     {
         _ui = ui ?? throw new ArgumentNullException(nameof(ui));

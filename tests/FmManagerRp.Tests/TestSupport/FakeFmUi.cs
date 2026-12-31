@@ -8,8 +8,11 @@ namespace FmManagerRp.Tests.TestSupport;
 /// <summary>FM's UI tree, held in memory: it records what the plugin builds and lets a test act as the user.</summary>
 internal sealed class FakeFmUi : IFmUi
 {
-    /// <summary>The document root; null while the game shows no UI document.</summary>
+    /// <summary>The root of the document a test builds its screen in; null while the game shows no such document.</summary>
     public FakeElement? Root { get; set; } = new(FakeKind.Element) { IsDocumentRoot = true };
+
+    /// <summary>The roots of FM's other documents, which the game lists before <see cref="Root"/>.</summary>
+    public List<FakeElement> OtherDocuments { get; } = new();
 
     public FakeElement? Focused { get; private set; }
 
@@ -18,7 +21,8 @@ internal sealed class FakeFmUi : IFmUi
 
     public List<FakeElement> ScrolledTo { get; } = new();
 
-    public object? FindRootVisualElement() => Root;
+    public IReadOnlyList<object> FindDocumentRoots() =>
+        Root is null ? OtherDocuments : OtherDocuments.Append(Root).ToArray();
 
     public object CreateElement() => new FakeElement(FakeKind.Element);
 

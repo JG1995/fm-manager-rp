@@ -116,6 +116,24 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     }
 
     [Fact]
+    public void NameStepInAnotherDocumentThanTheFirst_GetsTheAction_AndTheSelectorOnThatDocumentsModalLayer()
+    {
+        var otherModalLayer = new FakeElement(FakeKind.Element) { Name = "ModalDialog" };
+        _ui.OtherDocuments.Add(new FakeElement(FakeKind.Element) { IsDocumentRoot = true }
+            .Add(new FakeElement(FakeKind.Element) { Name = "Content" }.Add(new FakeElement(FakeKind.Element) { Name = "Header" }))
+            .Add(otherModalLayer));
+        var content = OpenNameStep();
+        using var host = Host();
+
+        host.Tick();
+        content.Button("Use Existing Person").Press();
+
+        Assert.Null(_ui.OtherDocuments[0].Find(ActionRow));
+        Assert.Empty(otherModalLayer.Children);
+        Assert.Single(_modalLayer.Children);
+    }
+
+    [Fact]
     public void Tick_WhileTheActionIsThere_AddsNoSecondOne()
     {
         var content = OpenNameStep();

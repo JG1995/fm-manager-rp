@@ -11,8 +11,8 @@ namespace FmManagerRp.Adapter.UI;
 /// </summary>
 internal interface IFmUi
 {
-    /// <summary>The root of the UI document FM's screens hang under, or null while there is none.</summary>
-    object? FindRootVisualElement();
+    /// <summary>The roots of the UI documents FM has open. FM keeps its screens in more than one.</summary>
+    IReadOnlyList<object> FindDocumentRoots();
 
     object CreateElement();
 
@@ -87,31 +87,21 @@ internal sealed class FmUi : IFmUi
         _types = types ?? throw new ArgumentNullException(nameof(types));
     }
 
-    public object? FindRootVisualElement()
+    public IReadOnlyList<object> FindDocumentRoots()
     {
-        // FM draws through one document; where there are more, its screens are in the largest.
-        object? root = null;
-        var mostChildren = -1;
+        var roots = new List<object>();
         var documentType = _types.Il2CppTypeOf.Invoke(null, new object[] { _types.Document });
         var documents = _types.FindObjectsOfType.Invoke(null, new[] { documentType });
         foreach (var found in Il2CppSequence.Enumerate(documents))
         {
             var document = _types.AsDocument.Invoke(found, null);
-            var candidate = document is null ? null : _types.DocumentRoot.Invoke(document, null);
-            if (candidate is null)
+            if (document is not null && _types.DocumentRoot.Invoke(document, null) is { } root)
             {
-                continue;
-            }
-
-            var children = (int)_types.ChildCount.Invoke(candidate, null)!;
-            if (children > mostChildren)
-            {
-                root = candidate;
-                mostChildren = children;
+                roots.Add(root);
             }
         }
 
-        return root;
+        return roots;
     }
 
     public object CreateElement() => _types.NewElement.Invoke(null);
