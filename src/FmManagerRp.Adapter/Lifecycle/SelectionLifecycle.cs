@@ -3,8 +3,6 @@ using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;
-using FmManagerRp.Core.Journal;
-using FmManagerRp.Core.Operations;
 
 namespace FmManagerRp.Adapter.Lifecycle;
 
@@ -25,7 +23,6 @@ internal sealed class SelectionLifecycle
     private static readonly TimeSpan ResumeQuiet = TimeSpan.FromSeconds(2);
 
     private readonly ExistingPersonIdentityCreation _creation;
-    private readonly OperationJournal _journal;
     private readonly IBackgroundRunner _worker;
     private readonly IMainThreadDispatcher _dispatcher;
     private readonly Func<TimeSpan> _clock;
@@ -46,7 +43,6 @@ internal sealed class SelectionLifecycle
     /// </param>
     public SelectionLifecycle(
         ExistingPersonIdentityCreation creation,
-        OperationJournal journal,
         IBackgroundRunner worker,
         IMainThreadDispatcher dispatcher,
         Func<TimeSpan> clock,
@@ -54,7 +50,6 @@ internal sealed class SelectionLifecycle
         Action gameReplaced)
     {
         _creation = creation ?? throw new ArgumentNullException(nameof(creation));
-        _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _worker = worker ?? throw new ArgumentNullException(nameof(worker));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
@@ -131,7 +126,7 @@ internal sealed class SelectionLifecycle
         else if (_addManagerSeen && _completion is null)
         {
             _addManagerSeen = false;
-            Run(CompleteIfPending, outcome => OnCompletionAttempt(outcome, since: now));
+            Run(_creation.CompleteCreation, outcome => OnCompletionAttempt(outcome, since: now));
         }
         else if (_completion is { } completion)
         {
@@ -148,12 +143,6 @@ internal sealed class SelectionLifecycle
             Run(_creation.Resume, TellNews);
         }
     }
-
-    /// <summary>The journal says whether an added manager concerns this plugin; the core does the rest.</summary>
-    private IdentityCreationOutcome CompleteIfPending() =>
-        _journal.Read().Record is { State: OperationState.IdentityPending }
-            ? _creation.CompleteCreation()
-            : IdentityCreationOutcome.None();
 
     private void OnCompletionAttempt(IdentityCreationOutcome outcome, TimeSpan since)
     {

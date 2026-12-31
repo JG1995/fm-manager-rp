@@ -744,6 +744,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
 
         Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
         Assert.Equal("FM build 27.3.0 is not supported.", outcome.Error);
+        Assert.Equal(OperationState.IdentityPending, outcome.Record!.State);
         Assert.Equal(0, _fm.CurrentManagerReads);
         Assert.Empty(_people.Reads);
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
@@ -776,11 +777,41 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         File.WriteAllText(_journalPath, "not json");
 
         var outcome = _creation.CompleteCreation();
+        _compatibility.Error = "FM build 27.3.0 is not supported.";
+        var onAnUnsupportedBuild = _creation.CompleteCreation();
 
         Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
         Assert.StartsWith("Safe continuation is unavailable. ", outcome.Error, StringComparison.Ordinal);
+        Assert.Equal(outcome.Error, onAnUnsupportedBuild.Error);
         Assert.Equal("not json", File.ReadAllText(_journalPath));
         Assert.Equal(0, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void CompleteAndCancel_OnAnUnsupportedBuild_WithoutAPendingOperation_AreNotOurs()
+    {
+        // FM adds and aborts managers this feature has no part in, on every build.
+        _compatibility.Error = "FM build 27.3.0 is not supported.";
+
+        var completedWithoutJournal = _creation.CompleteCreation();
+        var cancelledWithoutJournal = _creation.CancelCreation();
+        SeedJournal(OperationState.IdentityVerified, originalUid: 1003, newManagerUid: 2000000001);
+        var journalBefore = File.ReadAllText(_journalPath);
+        var completedWithVerifiedJournal = _creation.CompleteCreation();
+        var cancelledWithVerifiedJournal = _creation.CancelCreation();
+
+        foreach (var outcome in new[]
+        {
+            completedWithoutJournal, cancelledWithoutJournal, completedWithVerifiedJournal, cancelledWithVerifiedJournal,
+        })
+        {
+            Assert.Equal(IdentityCreationStatus.None, outcome.Status);
+            Assert.Null(outcome.Error);
+        }
+
+        Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
+        Assert.Equal(0, _fm.CurrentManagerReads);
+        Assert.Empty(_people.Reads);
     }
 
     // ---- CancelCreation ----

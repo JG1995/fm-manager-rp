@@ -125,7 +125,6 @@ internal sealed class PluginRuntime : IDisposable
         };
         var lifecycle = new SelectionLifecycle(
             creation,
-            journal,
             worker,
             dispatcher,
             () => clock.Elapsed,

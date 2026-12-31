@@ -240,6 +240,38 @@ public sealed class SelectionLifecycleTests : IDisposable
         Assert.Equal(0, _fm.CurrentManagerReads);
     }
 
+    [Theory]
+    [InlineData(AddManager)]
+    [InlineData(AbortAddManager)]
+    public void ManagerFmAddsOrAbortsOnAnUnsupportedBuild_WithoutAPendingIdentity_ReportsNothing(uint eventId)
+    {
+        _compatibility.Error = "Unsupported game build '27.3.0'.";
+        var lifecycle = Lifecycle(Creation());
+
+        lifecycle.OnEvent(eventId);
+        Run(lifecycle);
+
+        Assert.Empty(_reports);
+        Assert.Equal(0, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void AddManager_OnAnUnsupportedBuild_WhileAnIdentityIsPending_ReportsWhy_AndStopsAsking()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        _compatibility.Error = "Unsupported game build '27.3.0'.";
+        var readsBefore = _fm.CurrentManagerReads;
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Run(lifecycle);
+
+        Assert.Equal(new[] { "Identity creation failed: Unsupported game build '27.3.0'." }, _reports);
+        Assert.Equal(readsBefore, _fm.CurrentManagerReads);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+    }
+
     [Fact]
     public void AbortAddManager_WhileCompleting_EndsTheCompletion()
     {
@@ -687,7 +719,6 @@ public sealed class SelectionLifecycleTests : IDisposable
     private SelectionLifecycle Lifecycle(ExistingPersonIdentityCreation creation, IBackgroundRunner? worker = null) =>
         new(
             creation,
-            _journal.Journal,
             worker ?? new InlineRunner(),
             _dispatcher,
             _clock.Read,

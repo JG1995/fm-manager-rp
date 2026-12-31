@@ -245,29 +245,30 @@ public sealed class ExistingPersonIdentityCreation
     /// <summary>Returns the pending identity operation, or null with the outcome that says why none can continue.</summary>
     private OperationRecord? PendingOperation(out IdentityCreationOutcome? nothingPending)
     {
-        nothingPending = null;
-        var compatibilityError = _compatibility.Check();
-        if (compatibilityError is not null)
+        // The journal is asked first: FM also creates and aborts managers this feature has no part
+        // in, and those are nothing to report, whatever build is running.
+        var journalRead = _journal.Read();
+        if (journalRead.Status is not (JournalReadStatus.Valid or JournalReadStatus.Missing))
         {
-            nothingPending = Failed(compatibilityError, null, null);
+            nothingPending = Failed(Combine("Safe continuation is unavailable.", journalRead.Error), null, null);
             return null;
         }
 
-        var journalRead = _journal.Read();
-        if (journalRead.Status is JournalReadStatus.Valid or JournalReadStatus.Missing)
+        if (journalRead.Record is not { State: OperationState.IdentityPending } pending)
         {
-            if (journalRead.Record is { State: OperationState.IdentityPending })
-            {
-                return journalRead.Record;
-            }
-
-            // FM also creates and aborts managers this feature has no part in.
             nothingPending = IdentityCreationOutcome.None();
             return null;
         }
 
-        nothingPending = Failed(Combine("Safe continuation is unavailable.", journalRead.Error), null, null);
-        return null;
+        var compatibilityError = _compatibility.Check();
+        if (compatibilityError is not null)
+        {
+            nothingPending = Failed(compatibilityError, pending, null);
+            return null;
+        }
+
+        nothingPending = null;
+        return pending;
     }
 
     private IdentityCreationOutcome ResumePending(OperationRecord pending)
