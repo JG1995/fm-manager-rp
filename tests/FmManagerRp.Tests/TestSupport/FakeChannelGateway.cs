@@ -19,7 +19,7 @@ internal sealed class FakeChannelGateway : IChannelGateway
 
     public bool FailCloses { get; set; }
 
-    public bool TryResolveProperty(string referenceTypeName, string propertyName, out uint propertyId)
+    public bool TryResolveProperty(FmReference target, string propertyName, out uint propertyId)
     {
         if (UnknownProperties.Contains(propertyName))
         {

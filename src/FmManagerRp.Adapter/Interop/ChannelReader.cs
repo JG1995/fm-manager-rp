@@ -178,7 +178,7 @@ internal sealed class ChannelReader
             }
 
             var request = channel.Request;
-            if (!_gateway.TryResolveProperty(request.Target.TypeName, request.Property, out var propertyId))
+            if (!_gateway.TryResolveProperty(request.Target, request.Property, out var propertyId))
             {
                 channel.Answer(ChannelAnswer.UnknownProperty(request.Property, request.Target.TypeName));
                 continue;

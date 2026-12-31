@@ -1,0 +1,194 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using FmManagerRp.Adapter.Interop;
+
+namespace FmManagerRp.Adapter.Fm;
+
+/// <summary>
+/// The calls the adapter makes into FM's interop subsystem, each as FM's own UI makes it. Every
+/// method runs on the game's main thread; the interop host calls them from the subsystem's tick.
+/// </summary>
+internal sealed class FmGateway : IChannelGateway
+{
+    // Data slots are numbered. FM's UI used about 9,600 in a long session and ValueScout's bridge
+    // takes 50,000 to 59,999, so the plugin's own start above both, with version 1.
+    private const int FirstDataSlot = 60_000;
+    private const int DataSlotCount = 30_000;
+    private const ulong DataSlotVersion = 1UL << 32;
+
+    private readonly FmInteropTypes _types;
+    private readonly FmValueConverter _converter;
+    private readonly Dictionary<string, Dictionary<string, uint>> _propertiesByType = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ConstructorInfo> _referenceConstructors = new(StringComparer.Ordinal);
+    private readonly Dictionary<ulong, int> _slotByKey = new();
+    private readonly HashSet<int> _slotsInUse = new();
+    private int _nextSlot;
+
+    public FmGateway(FmInteropTypes types, FmValueConverter converter)
+    {
+        _types = types ?? throw new ArgumentNullException(nameof(types));
+        _converter = converter ?? throw new ArgumentNullException(nameof(converter));
+    }
+
+    /// <summary>FM's interop subsystem, taken from the hook on its tick. Null until the game ticks.</summary>
+    public object? Subsystem { get; set; }
+
+    /// <summary>The running game's own reference, or null when no game is open.</summary>
+    public FmReference? TryDescribeGame()
+    {
+        var game = _types.GameReferenceInstance.Invoke(null, null);
+        return game is null ? null : _converter.DescribeReference(game);
+    }
+
+    public bool TryResolveProperty(FmReference target, string propertyName, out uint propertyId)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (!_propertiesByType.TryGetValue(target.TypeName, out var properties))
+        {
+            properties = ListProperties(target);
+
+            // An object that lists nothing was probably asked too early; the next read asks again.
+            if (properties.Count > 0)
+            {
+                _propertiesByType[target.TypeName] = properties;
+            }
+        }
+
+        return properties.TryGetValue(propertyName, out propertyId);
+    }
+
+    public void OpenChannel(ulong key, FmReference target, uint propertyId)
+    {
+        var subsystem = RequireSubsystem();
+        var reference = CreateReference(target);
+        var property = _types.PropertyIdConstructor.Invoke(new object[] { propertyId });
+        var nodeKey = Key(key);
+        var slot = TakeSlot(key);
+
+        // FM sends no data on a channel whose key it has no node for, and FM's UI gives every node
+        // a data slot. This is the order FM's own handler uses.
+        _types.AddNode.Invoke(subsystem, new[] { nodeKey, _types.RootKey.Invoke(null, null)!, property });
+        _types.AddData.Invoke(subsystem, new[] { slot });
+        _types.SetTarget.Invoke(subsystem, new[] { nodeKey, slot });
+        _types.OpenChannel.Invoke(subsystem, new[] { reference, property, nodeKey });
+    }
+
+    public void CloseChannel(ulong key)
+    {
+        var subsystem = RequireSubsystem();
+        var nodeKey = Key(key);
+        Exception? failure = null;
+        Attempt(() => _types.CloseChannel.Invoke(subsystem, new[] { nodeKey }), ref failure);
+        if (_slotByKey.Remove(key, out var slotIndex))
+        {
+            _slotsInUse.Remove(slotIndex);
+            Attempt(() => _types.ReleaseData.Invoke(subsystem, new[] { DataSlot(slotIndex) }), ref failure);
+        }
+
+        Attempt(() => _types.RemoveNode.Invoke(subsystem, new[] { nodeKey }), ref failure);
+        if (failure is not null)
+        {
+            throw failure;
+        }
+    }
+
+    /// <summary>Writes a value through an open channel, as a bound control of FM's UI does.</summary>
+    public void WriteChannel(ulong key, object typedValue)
+    {
+        if (!_slotByKey.TryGetValue(key, out var slotIndex))
+        {
+            throw new InvalidOperationException("The channel is not open.");
+        }
+
+        var subsystem = RequireSubsystem();
+        _types.SetData.Invoke(subsystem, new[] { DataSlot(slotIndex), typedValue });
+        _types.UpdateChannelData.Invoke(subsystem, new[] { Key(key), typedValue });
+    }
+
+    public object CreateReference(FmReference reference)
+    {
+        if (!_referenceConstructors.TryGetValue(reference.TypeName, out var constructor))
+        {
+            var type = FmAssemblies.TryFindByName(reference.TypeName)
+                ?? throw new InvalidOperationException($"FM has no reference class '{reference.TypeName}' in this game build.");
+            constructor = type.GetConstructor(new[] { _types.PairList })
+                ?? throw new InvalidOperationException($"'{reference.TypeName}' cannot be built from pairs in this game build.");
+            _referenceConstructors[reference.TypeName] = constructor;
+        }
+
+        var pairs = Activator.CreateInstance(_types.PairList)!;
+        foreach (var item in reference.Pairs)
+        {
+            var pair = Activator.CreateInstance(_types.Pair)!;
+            _types.PairId.SetValue(pair, item.Key);
+            _types.PairValue.SetValue(pair, item.Value);
+            _types.PairListAdd.Invoke(pairs, new[] { pair });
+        }
+
+        return constructor.Invoke(new[] { pairs });
+    }
+
+    public object CreateText(string text) => _types.CreateString.Invoke(null, new object[] { text })!;
+
+    private Dictionary<string, uint> ListProperties(FmReference target)
+    {
+        // An object lists its own properties, each printed as Name:number. The numbers cannot be
+        // derived from the names, and the instance lists some the class's static table lacks.
+        var listed = Activator.CreateInstance(_types.PropertyIdList)!;
+        _types.ReferenceGetProperties.Invoke(CreateReference(target), new[] { listed });
+        var count = (int)_types.PropertyIdListCount.Invoke(listed, null)!;
+        var properties = new Dictionary<string, uint>(count, StringComparer.Ordinal);
+        for (var index = 0; index < count; index++)
+        {
+            var property = _types.PropertyIdListItem.Invoke(listed, new object[] { index })!;
+            var name = FmValueConverter.PropertyName(_types.PropertyIdToString.Invoke(property, null) as string);
+            if (!string.IsNullOrEmpty(name))
+            {
+                properties[name] = (uint)_types.PropertyIdValue.GetValue(property)!;
+            }
+        }
+
+        return properties;
+    }
+
+    private object RequireSubsystem() =>
+        Subsystem ?? throw new InvalidOperationException("FM's interop subsystem has not ticked yet.");
+
+    private object Key(ulong key) => _types.KeyConstructor.Invoke(new object[] { key });
+
+    private object TakeSlot(ulong key)
+    {
+        for (var tried = 0; tried < DataSlotCount; tried++)
+        {
+            var index = FirstDataSlot + _nextSlot;
+            _nextSlot = (_nextSlot + 1) % DataSlotCount;
+            if (_slotsInUse.Add(index))
+            {
+                _slotByKey[key] = index;
+                return DataSlot(index);
+            }
+        }
+
+        throw new InvalidOperationException("Too many channels are open at once.");
+    }
+
+    private object DataSlot(int index)
+    {
+        var slot = Activator.CreateInstance(_types.DataKey)!;
+        _types.DataKeyValue.SetValue(slot, DataSlotVersion | (uint)index);
+        return slot;
+    }
+
+    private static void Attempt(Action release, ref Exception? failure)
+    {
+        try
+        {
+            release();
+        }
+        catch (Exception exception)
+        {
+            failure ??= exception.InnerException ?? exception;
+        }
+    }
+}

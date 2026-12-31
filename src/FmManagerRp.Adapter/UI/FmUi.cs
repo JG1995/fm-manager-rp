@@ -83,7 +83,7 @@ internal sealed class FmUi : IFmUi
         _eventCallbackOpenType = Find("UnityEngine.UIElements.EventCallback`1");
         _keyDownEventType = Find("UnityEngine.UIElements.KeyDownEvent");
         _changeEventOpenType = Find("UnityEngine.UIElements.ChangeEvent`1");
-        _objectType = FmReflection.TryFind("UnityEngine.CoreModule", "UnityEngine.Object")
+        _objectType = FmAssemblies.TryFind("UnityEngine.CoreModule", "UnityEngine.Object")
             ?? throw new InvalidOperationException("UnityEngine.Object is unavailable.");
     }
 
@@ -103,7 +103,7 @@ internal sealed class FmUi : IFmUi
     {
         try
         {
-            var documentType = FmReflection.TryFind("UnityEngine.UIElementsModule", "UnityEngine.UIElements.UIDocument");
+            var documentType = FmAssemblies.TryFind("UnityEngine.UIElementsModule", "UnityEngine.UIElements.UIDocument");
             if (documentType is null)
             {
                 return null;
@@ -134,7 +134,7 @@ internal sealed class FmUi : IFmUi
                             : null;
                     }
 
-                    documents.AddRange(FmReflection.Enumerate(method.Invoke(null, arguments)));
+                    documents.AddRange(Il2CppSequence.Enumerate(method.Invoke(null, arguments)));
                 }
                 catch (Exception)
                 {
@@ -144,7 +144,7 @@ internal sealed class FmUi : IFmUi
 
             if (documents.Count == 0)
             {
-                var resources = FmReflection.TryFind("UnityEngine.CoreModule", "UnityEngine.Resources");
+                var resources = FmAssemblies.TryFind("UnityEngine.CoreModule", "UnityEngine.Resources");
                 var findAll = resources?.GetMethods(Static)
                     .FirstOrDefault(method => method.Name == "FindObjectsOfTypeAll"
                         && method.GetParameters().Length == 1
@@ -156,7 +156,7 @@ internal sealed class FmUi : IFmUi
                     {
                         var parameters = findAll.GetParameters();
                         var argument = parameters[0].ParameterType == typeof(Type) ? (object)documentType : il2cppType;
-                        documents.AddRange(FmReflection.Enumerate(findAll.Invoke(null, new object[] { argument })));
+                        documents.AddRange(Il2CppSequence.Enumerate(findAll.Invoke(null, new object[] { argument })));
                     }
                     catch (Exception)
                     {
@@ -239,7 +239,7 @@ internal sealed class FmUi : IFmUi
 
     private static object? ToIl2CppType(Type managedType)
     {
-        var il2CppType = FmReflection.TryFind("Il2CppInterop.Runtime", "Il2CppInterop.Runtime.Il2CppType");
+        var il2CppType = FmAssemblies.TryFind("Il2CppInterop.Runtime", "Il2CppInterop.Runtime.Il2CppType");
         var from = il2CppType?.GetMethod("From", Static, null, new[] { typeof(Type) }, null);
         if (from is null)
         {
@@ -433,7 +433,7 @@ internal sealed class FmUi : IFmUi
     public void StyleEnum(object element, string property, string enumTypeName, string enumValue)
     {
         var style = GetProperty(element, "style");
-        var enumType = FmReflection.TryFind("UnityEngine.UIElementsModule", "UnityEngine.UIElements." + enumTypeName);
+        var enumType = FmAssemblies.TryFind("UnityEngine.UIElementsModule", "UnityEngine.UIElements." + enumTypeName);
         if (style is null || enumType is null)
         {
             return;
@@ -549,7 +549,7 @@ internal sealed class FmUi : IFmUi
     }
 
     private static Type Find(string typeName) =>
-        FmReflection.TryFind("UnityEngine.UIElementsModule", typeName)
+        FmAssemblies.TryFind("UnityEngine.UIElementsModule", typeName)
         ?? throw new InvalidOperationException($"{typeName} is unavailable in this game build.");
 
     private sealed class EventThunk<TEvent>

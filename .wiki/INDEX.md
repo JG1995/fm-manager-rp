@@ -8,6 +8,7 @@ This directory holds durable project knowledge. Keep one document as the owner o
 - [Product concept](CONCEPT.md) owns accepted product purpose, intended users, principles, and boundaries.
 - [Product requirements](PRD.md) owns product-level goals, success metrics, user journeys, functional and non-functional requirements, and release criteria.
 - [Architecture](ARCHITECTURE.md) owns the intended shape of the system, the rules code must follow, the reasons behind decisions, and the known gaps between that intent and the code.
+- [Game internals](GAME-INTERNALS.md) owns the facts about Football Manager 27 that the interop depends on, each with how it was established and whether a running game has confirmed it.
 - [Design system](DESIGN.md) owns visual language, tokens, and UI conventions.
 - [Planned work](TODO.md) owns committed or imminent work, and lists architecture changes proposed during a build until they are decided.
 - [Backlog](BACKLOG.md) owns accepted but unscheduled work.

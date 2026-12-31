@@ -70,8 +70,8 @@ public sealed record ChannelTiming(
 /// </summary>
 internal interface IChannelGateway
 {
-    /// <summary>Finds a property of a reference class by the name FM gives it at run time.</summary>
-    bool TryResolveProperty(string referenceTypeName, string propertyName, out uint propertyId);
+    /// <summary>Finds a property of a game object by the name FM gives it at run time.</summary>
+    bool TryResolveProperty(FmReference target, string propertyName, out uint propertyId);
 
     /// <summary>Registers a node under <paramref name="key"/> and opens a channel on it.</summary>
     void OpenChannel(ulong key, FmReference target, uint propertyId);

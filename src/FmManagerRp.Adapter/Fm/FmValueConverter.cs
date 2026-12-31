@@ -1,44 +1,96 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using FmManagerRp.Adapter.Interop;
-using FmManagerRp.Adapter.Selection;
 
 namespace FmManagerRp.Adapter.Fm;
 
 /// <summary>
-/// Converts FM's typed interop values into the adapter's neutral interop values. History records
-/// are normalized to the contract's member names so the core readers never depend on how FM's
-/// serialized record keys are localized or abbreviated.
+/// Copies FM's typed values into the adapter's neutral values. FM pools the values it delivers and
+/// reuses them once its handler returns, so a value is copied whole inside the hook that sees it.
+/// A value that cannot be read becomes an invalid value, never a null: unknown is not empty.
 /// </summary>
 internal sealed class FmValueConverter
 {
-    private const int MaxDepth = 4;
-    private const int DefaultMaxItems = 4096;
+    private const int MaxDepth = 5;
+    private const int MaxListItems = 20_000;
+    private const int MaxRecordMembers = 512;
 
-    private readonly FmTypes _types;
-    private readonly int _maxItems;
+    private readonly FmInteropTypes _types;
+    private readonly Dictionary<uint, string> _memberNames = new();
 
-    public FmValueConverter(FmTypes types, int maxItems = DefaultMaxItems)
+    public FmValueConverter(FmInteropTypes types)
     {
         _types = types ?? throw new ArgumentNullException(nameof(types));
-        _maxItems = maxItems;
     }
 
-    public InteropValue ToInteropValue(object? typedValue, string? memberContext = null) =>
-        ConvertValue(typedValue, 0, memberContext);
+    public InteropValue Convert(object? typedValue) => Convert(typedValue, 0);
 
-    private InteropValue ConvertValue(object? typedValue, int depth, string? memberContext)
+    /// <summary>The class and pairs of one of FM's own reference objects.</summary>
+    public FmReference DescribeReference(object reference)
+    {
+        var type = _types.ObjectGetIl2CppType.Invoke(reference, null)
+            ?? throw new InvalidOperationException("The reference has no type.");
+        var typeName = _types.TypeFullName.Invoke(type, null) as string
+            ?? throw new InvalidOperationException("The reference type has no name.");
+        var list = _types.ReferencePairs.GetValue(reference);
+        var pairs = new List<FmReferencePair>();
+        if (list is not null)
+        {
+            var count = (int)_types.PairListCount.Invoke(list, null)!;
+            for (var index = 0; index < count; index++)
+            {
+                var pair = _types.PairListItem.Invoke(list, new object[] { index })!;
+                pairs.Add(new FmReferencePair((uint)_types.PairId.GetValue(pair)!, (int)_types.PairValue.GetValue(pair)!));
+            }
+        }
+
+        return new FmReference(typeName, pairs);
+    }
+
+    /// <summary>The name FM gives a property or record member, or its four-character code.</summary>
+    public string DescribeMember(uint id)
+    {
+        if (_memberNames.TryGetValue(id, out var cached))
+        {
+            return cached;
+        }
+
+        var name = FourCharacterCode.Describe(id);
+        try
+        {
+            var property = _types.PropertyIdConstructor.Invoke(new object[] { id });
+            if (PropertyName(_types.PropertyIdToString.Invoke(property, null) as string) is { Length: > 0 } described)
+            {
+                name = described;
+            }
+        }
+        catch (Exception)
+        {
+            // An id FM has no name for keeps its code.
+        }
+
+        _memberNames[id] = name;
+        return name;
+    }
+
+    /// <summary>FM prints a property as <c>Name:number</c>; the name is the part before the colon.</summary>
+    public static string? PropertyName(string? printed)
+    {
+        if (string.IsNullOrEmpty(printed))
+        {
+            return null;
+        }
+
+        var separator = printed.IndexOf(':');
+        return separator < 0 ? printed : printed.Substring(0, separator);
+    }
+
+    private InteropValue Convert(object? typedValue, int depth)
     {
         if (typedValue is null)
         {
             return InteropValue.Null;
-        }
-
-        if (depth > MaxDepth)
-        {
-            return Invalid($"FM value for '{memberContext ?? "value"}' exceeds the nesting limit.");
         }
 
         try
@@ -48,266 +100,153 @@ internal sealed class FmValueConverter
                 return InteropValue.Null;
             }
 
-            var typeName = _types.TypedDataType.Invoke(typedValue, null) is { } dataType
-                ? _types.TypeFullName.Invoke(dataType, null) as string
-                : null;
-            if (string.Equals(typeName, "System.String", StringComparison.Ordinal))
+            if (depth > MaxDepth)
             {
-                return InteropValue.FromString(
-                    _types.TypedAsString.Invoke(typedValue, null) as string ?? string.Empty);
+                return new InteropInvalidValue("The value is nested deeper than the adapter reads.");
             }
 
-            if (string.Equals(typeName, "SI.Core.DynamicNumber", StringComparison.Ordinal))
+            var dataType = _types.TypedDataType.Invoke(typedValue, null);
+            var typeName = dataType is null ? null : _types.TypeFullName.Invoke(dataType, null) as string;
+            switch (typeName)
             {
-                return ReadNumber(typedValue, memberContext);
+                case "System.String":
+                    return InteropValue.FromString(Text(typedValue));
+                case "SI.Core.DynamicNumber":
+                    return ReadNumber(typedValue);
+                case "System.Boolean":
+                    return ReadBoolean(typedValue);
+                case "System.SByte" or "System.Int16" or "System.Int32" or "System.Int64"
+                    or "System.Byte" or "System.UInt16" or "System.UInt32" or "System.UInt64":
+                    return long.TryParse(Text(typedValue), NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole)
+                        ? InteropValue.FromInteger(whole)
+                        : new InteropInvalidValue($"FM's {typeName} value is not a whole number.");
+                case "System.Single" or "System.Double":
+                    return double.TryParse(Text(typedValue), NumberStyles.Float, CultureInfo.InvariantCulture, out var real)
+                        ? new InteropFloatValue(real)
+                        : new InteropInvalidValue($"FM's {typeName} value is not a number.");
+                default:
+                    break;
             }
 
             var boxed = _types.TypedGet.Invoke(typedValue, null);
             if (boxed is null)
             {
-                return Invalid($"FM value for '{memberContext ?? "value"}' could not be converted.");
+                return new InteropInvalidValue($"FM's {typeName ?? "unknown"} value could not be read.");
             }
 
-            if (IsBoolean(typeName))
+            if (dataType is not null && (bool)_types.TypeIsEnum.Invoke(dataType, null)!)
             {
-                return ReadBoolean(typedValue, boxed, memberContext);
+                return InteropValue.FromInteger((long)_types.ConvertToInt64.Invoke(null, new[] { boxed })!);
             }
 
-            if (IsInteger(typeName))
-            {
-                return ReadInteger(typedValue, boxed, memberContext);
-            }
-
+            // A dynamic reference is a record, so records are tried before references.
             if (_types.TryCastRecord.Invoke(boxed, null) is { } record)
             {
-                return CopyRecord(record, depth, memberContext);
+                return CopyRecord(record, depth);
             }
 
             if (_types.TryCastTypedValueList.Invoke(boxed, null) is { } list)
             {
-                return CopyList(list, depth, memberContext);
+                return CopyList(list, depth);
             }
 
             if (_types.TryCastReference.Invoke(boxed, null) is { } reference)
             {
-                return CopyReference(reference, memberContext);
+                return InteropValue.FromReference(DescribeReference(reference));
             }
 
-            return TryUnwrapPrimitive(boxed) is { } primitive
-                ? ToPrimitiveValue(primitive, memberContext)
-                : Invalid($"FM value for '{memberContext ?? "value"}' has unsupported type '{typeName ?? "unknown"}'.");
+            return new InteropOpaqueValue(typeName ?? "unknown", Text(typedValue));
         }
         catch (Exception exception)
         {
-            return Invalid($"FM value for '{memberContext ?? "value"}' could not be converted: {exception.Message}");
+            return new InteropInvalidValue($"FM's value could not be read: {(exception.InnerException ?? exception).Message}");
         }
     }
 
-    private static InteropValue Invalid(string error) => new InteropInvalidValue(error);
+    private string Text(object typedValue) => _types.TypedAsString.Invoke(typedValue, null) as string ?? string.Empty;
 
-    private InteropValue CopyList(object list, int depth, string? memberContext)
+    private InteropValue ReadBoolean(object typedValue)
     {
-        var count = Math.Min((int)_types.ListCount.Invoke(list, null)!, _maxItems);
+        // The boxed value unboxes to a bool; FM's own text for it is the fallback.
+        try
+        {
+            if (_types.TypedGet.Invoke(typedValue, null) is { } boxed)
+            {
+                return InteropValue.FromBoolean((bool)_types.UnboxBoolean.Invoke(boxed, null)!);
+            }
+        }
+        catch (Exception)
+        {
+            // Fall through to the text.
+        }
+
+        return bool.TryParse(Text(typedValue), out var value)
+            ? InteropValue.FromBoolean(value)
+            : new InteropInvalidValue("FM's boolean value could not be read.");
+    }
+
+    private InteropValue ReadNumber(object typedValue)
+    {
+        var boxed = _types.TypedGet.Invoke(typedValue, null);
+        if (boxed is null)
+        {
+            return new InteropInvalidValue("FM's number could not be read.");
+        }
+
+        var number = _types.UnboxNumber.Invoke(boxed, null)!;
+        var union = _types.NumberValue.GetValue(number)!;
+        switch (System.Convert.ToInt32(_types.NumberKind.GetValue(number), CultureInfo.InvariantCulture))
+        {
+            case 0:
+                return InteropValue.FromInteger((long)_types.NumberSigned.GetValue(union)!);
+            case 1:
+                var unsigned = (ulong)_types.NumberUnsigned.GetValue(union)!;
+                return unsigned <= long.MaxValue
+                    ? InteropValue.FromInteger((long)unsigned)
+                    : new InteropInvalidValue("FM's number is outside the range the adapter reads.");
+            case 2:
+                var floating = (double)_types.NumberFloating.GetValue(union)!;
+                return double.IsFinite(floating)
+                    ? new InteropFloatValue(floating)
+                    : new InteropInvalidValue("FM's number is not finite.");
+            default:
+                return new InteropInvalidValue("FM's number has a kind the adapter does not know.");
+        }
+    }
+
+    private InteropValue CopyList(object list, int depth)
+    {
+        var count = (int)_types.TypedValueListCount.Invoke(list, null)!;
+        if (count > MaxListItems)
+        {
+            return new InteropInvalidValue($"FM's list has {count} items, more than the adapter reads.");
+        }
+
         var items = new List<InteropValue>(count);
         for (var index = 0; index < count; index++)
         {
-            var item = _types.ListItem.Invoke(list, new object[] { index });
-            items.Add(ConvertValue(item, depth + 1, memberContext));
+            items.Add(Convert(_types.TypedValueListItem.Invoke(list, new object[] { index }), depth + 1));
         }
 
         return new InteropListValue(items);
     }
 
-    private InteropValue CopyRecord(object record, int depth, string? memberContext)
+    private InteropValue CopyRecord(object record, int depth)
     {
         var members = new Dictionary<string, InteropValue>(StringComparer.Ordinal);
-        var enumerator = _types.RecordEnumeratorMethod.Invoke(record, null)!;
-        for (var seen = 0; seen < _maxItems && (bool)_types.EnumeratorMoveNext.Invoke(enumerator, null)!; seen++)
+        var enumerator = _types.RecordGetEnumerator.Invoke(record, null)!;
+        while ((bool)_types.RecordMoveNext.Invoke(enumerator, null)!)
         {
-            var entry = _types.EnumeratorCurrent.Invoke(enumerator, null)!;
-            var rawKey = (uint)_types.EntryKey.Invoke(entry, null)!;
-            var name = _types.DescribeProperty(rawKey);
-            var canonical = CanonicalHistoryMember(memberContext, name);
-            var value = ConvertValue(_types.EntryValue.Invoke(entry, null), depth + 1, memberContext);
-            members[canonical] = value;
+            if (members.Count >= MaxRecordMembers)
+            {
+                return new InteropInvalidValue("FM's record has more members than the adapter reads.");
+            }
+
+            var entry = _types.RecordCurrent.Invoke(enumerator, null)!;
+            var name = DescribeMember((uint)_types.RecordEntryKey.Invoke(entry, null)!);
+            members[name] = Convert(_types.RecordEntryValue.Invoke(entry, null), depth + 1);
         }
 
         return new InteropRecordValue(members);
-    }
-
-    private static InteropValue CopyReference(object reference, string? memberContext)
-    {
-        // A database reference stores its table in the top byte and the record index below.
-        var referenceType = reference.GetType();
-        var tryGetValue = referenceType.GetMethod("TryGetValue", new[] { typeof(uint), typeof(int).MakeByRefType() });
-        if (tryGetValue is null)
-        {
-            return Invalid($"FM reference for '{memberContext ?? "value"}' is unreadable.");
-        }
-
-        var arguments = new object[] { 1685218662u, 0 };
-        if (!(bool)tryGetValue.Invoke(reference, arguments)!)
-        {
-            return Invalid($"FM reference for '{memberContext ?? "value"}' has no record identifier.");
-        }
-
-        var combined = unchecked((uint)(int)arguments[1]);
-        var kind = (int)(combined >> 24);
-        var index = (int)(combined & 0x00FF_FFFF);
-        return new InteropReferenceValue(kind, index);
-    }
-
-    private InteropValue ReadNumber(object typedValue, string? memberContext)
-    {
-        var boxed = _types.TypedGet.Invoke(typedValue, null);
-        if (boxed is null)
-        {
-            return Invalid($"FM number for '{memberContext ?? "value"}' could not be converted.");
-        }
-
-        var number = _types.UnboxNumber.Invoke(boxed, null)!;
-        var union = _types.NumberValue.GetValue(number)!;
-        switch (Convert.ToInt32(_types.NumberKind.GetValue(number), CultureInfo.InvariantCulture))
-        {
-            case 0:
-                return InteropValue.FromInteger((long)_types.UnionSigned.GetValue(union)!);
-            case 1:
-                var whole = (ulong)_types.UnionUnsigned.GetValue(union)!;
-                return whole <= long.MaxValue
-                    ? InteropValue.FromInteger((long)whole)
-                    : Invalid($"FM number for '{memberContext ?? "value"}' is outside the supported range.");
-            case 2:
-                var floating = (double)_types.UnionFloating.GetValue(union)!;
-                return double.IsFinite(floating) && Math.Abs(floating) < 1e15
-                    ? InteropValue.FromInteger((long)Math.Round(floating))
-                    : Invalid($"FM number for '{memberContext ?? "value"}' is outside the supported range.");
-            default:
-                return Invalid($"FM number for '{memberContext ?? "value"}' has an unknown number kind.");
-        }
-    }
-
-    private InteropValue ReadBoolean(object typedValue, object boxed, string? memberContext)
-    {
-        try
-        {
-            var result = _types.TypedAs.MakeGenericMethod(typeof(bool)).Invoke(typedValue, null);
-            if (result is bool value)
-            {
-                return InteropValue.FromBoolean(value);
-            }
-        }
-        catch (Exception)
-        {
-            // Fall through to unwrapping the boxed value.
-        }
-
-        return TryUnwrapPrimitive(boxed) is bool fallback
-            ? InteropValue.FromBoolean(fallback)
-            : Invalid($"FM value for '{memberContext ?? "value"}' is not a boolean.");
-    }
-
-    private InteropValue ReadInteger(object typedValue, object boxed, string? memberContext)
-    {
-        try
-        {
-            var result = _types.TypedAs.MakeGenericMethod(typeof(long)).Invoke(typedValue, null);
-            if (result is long longValue)
-            {
-                return InteropValue.FromInteger(longValue);
-            }
-        }
-        catch (Exception)
-        {
-            // Fall through to unwrapping the boxed value.
-        }
-
-        return TryUnwrapPrimitive(boxed) is { } primitive
-            ? ToPrimitiveValue(primitive, memberContext)
-            : Invalid($"FM value for '{memberContext ?? "value"}' is not an integer.");
-    }
-
-    private static object? TryUnwrapPrimitive(object boxed)
-    {
-        if (boxed is sbyte or short or int or long or byte or ushort or uint or ulong or float or double or bool or string)
-        {
-            return boxed;
-        }
-
-        var type = boxed.GetType();
-        var field = type.GetField("m_value", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        if (field is not null)
-        {
-            return field.GetValue(boxed);
-        }
-
-        var property = type.GetProperty("Value", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-        return property?.GetValue(boxed);
-    }
-
-    private static InteropValue ToPrimitiveValue(object? primitive, string? memberContext)
-    {
-        switch (primitive)
-        {
-            case string text:
-                return InteropValue.FromString(text);
-            case bool boolean:
-                return InteropValue.FromBoolean(boolean);
-            case sbyte or byte or short or ushort or int or uint or long:
-                return InteropValue.FromInteger(System.Convert.ToInt64(primitive, CultureInfo.InvariantCulture));
-            case ulong unsigned:
-                return unsigned <= long.MaxValue
-                    ? InteropValue.FromInteger((long)unsigned)
-                    : Invalid($"FM number for '{memberContext ?? "value"}' is outside the supported range.");
-            case float single when float.IsFinite(single):
-                return InteropValue.FromInteger((long)Math.Round(single));
-            case double floating when double.IsFinite(floating) && Math.Abs(floating) < 1e15:
-                return InteropValue.FromInteger((long)Math.Round(floating));
-            default:
-                return Invalid($"FM value for '{memberContext ?? "value"}' has an unsupported type.");
-        }
-    }
-
-    private static bool IsBoolean(string? typeName) =>
-        string.Equals(typeName, "System.Boolean", StringComparison.Ordinal)
-        || string.Equals(typeName, "System.Boolean[]", StringComparison.Ordinal);
-
-    private static bool IsInteger(string? typeName) =>
-        typeName is "System.SByte" or "System.Int16" or "System.Int32" or "System.Int64"
-            or "System.Byte" or "System.UInt16" or "System.UInt32" or "System.UInt64"
-            or "System.Single" or "System.Double";
-
-    private static string CanonicalHistoryMember(string? context, string name)
-    {
-        if (string.IsNullOrEmpty(context))
-        {
-            return name;
-        }
-
-        var normalized = new string(name.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-        if (string.Equals(context, "CareerStatsPerSeason", StringComparison.Ordinal))
-        {
-            return normalized switch
-            {
-                "year" or "season" => "year",
-                "team" or "club" or "clubname" or "teamname" => "team",
-                "division" or "league" or "competition" or "divisionname" => "division",
-                "totalapps" or "appearances" or "apps" or "played" => "total-apps",
-                "goals" or "goalscored" => "goals",
-                _ => name,
-            };
-        }
-
-        if (string.Equals(context, "JobHistory", StringComparison.Ordinal))
-        {
-            return normalized switch
-            {
-                "year" or "season" or "startyear" => "year",
-                "team" or "club" or "clubname" or "teamname" => "team",
-                "role" or "job" or "jobstring" or "jobtitle" or "position" or "description" => "position",
-                _ => name,
-            };
-        }
-
-        return name;
     }
 }
