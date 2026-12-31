@@ -93,18 +93,32 @@ internal sealed class FmGateway : IChannelGateway
         }
     }
 
-    /// <summary>Writes a value through an open channel, as a bound control of FM's UI does.</summary>
-    public void WriteChannel(ulong key, object typedValue)
+    public void WriteChannel(ulong key, InteropValue value)
     {
         if (!_slotByKey.TryGetValue(key, out var slotIndex))
         {
             throw new InvalidOperationException("The channel is not open.");
         }
 
+        // FM's bound controls set the node's data and then tell the channel it changed.
         var subsystem = RequireSubsystem();
+        var typedValue = CreateValue(value);
         _types.SetData.Invoke(subsystem, new[] { DataSlot(slotIndex), typedValue });
         _types.UpdateChannelData.Invoke(subsystem, new[] { Key(key), typedValue });
     }
+
+    /// <summary>One of FM's typed values holding a plain value.</summary>
+    public object CreateValue(InteropValue value) =>
+        value switch
+        {
+            InteropStringValue text => _types.CreateString.Invoke(null, new object[] { text.Value })!,
+            InteropBooleanValue boolean => _types.CreateBoolean.Invoke(null, new object[] { boolean.Value })!,
+            InteropIntegerValue { Value: >= int.MinValue and <= int.MaxValue } integer =>
+                _types.CreateInt.Invoke(null, new object[] { (int)integer.Value })!,
+            InteropIntegerValue integer => _types.CreateLong.Invoke(null, new object[] { integer.Value })!,
+            InteropNullValue => _types.TypedNull.Invoke(null, null)!,
+            _ => throw new InvalidOperationException($"FM cannot be sent a {value.GetType().Name}."),
+        };
 
     public object CreateReference(FmReference reference)
     {
@@ -128,8 +142,6 @@ internal sealed class FmGateway : IChannelGateway
 
         return constructor.Invoke(new[] { pairs });
     }
-
-    public object CreateText(string text) => _types.CreateString.Invoke(null, new object[] { text })!;
 
     private Dictionary<string, uint> ListProperties(FmReference target)
     {

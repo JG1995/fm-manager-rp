@@ -13,6 +13,8 @@ internal sealed class FakeChannelGateway : IChannelGateway
 
     public List<ulong> Closed { get; } = new();
 
+    public List<(ulong Key, InteropValue Value)> Written { get; } = new();
+
     public HashSet<string> UnknownProperties { get; } = new(StringComparer.Ordinal);
 
     public HashSet<string> FailingProperties { get; } = new(StringComparer.Ordinal);
@@ -55,6 +57,8 @@ internal sealed class FakeChannelGateway : IChannelGateway
             throw new InvalidOperationException("The game refused to close the channel.");
         }
     }
+
+    public void WriteChannel(ulong key, InteropValue value) => Written.Add((key, value));
 
     private string NameOf(uint propertyId)
     {

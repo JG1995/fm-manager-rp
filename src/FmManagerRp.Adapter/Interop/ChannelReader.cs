@@ -6,14 +6,16 @@ namespace FmManagerRp.Adapter.Interop;
 
 /// <summary>
 /// Reads properties from the game the way its own UI does: register a node under a key of the
-/// plugin's own, open a channel on it for one property of one object, watch the values FM sends
-/// for that key until the channel goes quiet, then close the channel and remove the node.
+/// plugin's own, open a channel on it for one property of one object, and take what FM sends for
+/// that key. A read watches its channels until they go quiet and then closes them; a watch keeps
+/// its channels open, reports every value, and can write through them, as a bound control does.
 /// </summary>
 /// <remarks>
-/// A read spans game ticks. <see cref="Begin"/> may be called from any thread and only queues;
-/// <see cref="Tick"/> and <see cref="Deliver"/> run on the game's main thread, from the hooks on
-/// FM's interop subsystem. The plugin never pumps FM's requests or replies itself. The pattern and
-/// its timing are ported from the reads ValueScout and Sensible Shortlists proved against FM27.
+/// A read spans game ticks. <see cref="Begin"/> and <see cref="Watch"/> may be called from any
+/// thread and only queue; <see cref="Tick"/> and <see cref="Deliver"/> run on the game's main
+/// thread, from the hooks on FM's interop subsystem. The plugin never pumps FM's requests or
+/// replies itself. The pattern and its timing are ported from the reads ValueScout and Sensible
+/// Shortlists proved against FM27.
 /// </remarks>
 internal sealed class ChannelReader
 {
@@ -25,6 +27,7 @@ internal sealed class ChannelReader
     private readonly ChannelTiming _timing;
     private readonly object _gate = new();
     private readonly Queue<Channel> _queued = new();
+    private readonly Queue<(Channel Channel, InteropValue Value)> _writes = new();
     private readonly Dictionary<ulong, Channel> _byKey = new();
     private List<Channel> _open = new();
     private ulong _lastKey;
@@ -41,15 +44,22 @@ internal sealed class ChannelReader
     {
         ArgumentNullException.ThrowIfNull(requests);
         var read = new PendingChannelRead(requests.Count);
-        lock (_gate)
-        {
-            for (var index = 0; index < requests.Count; index++)
-            {
-                _queued.Enqueue(new Channel(read, index, requests[index]));
-            }
-        }
-
+        Queue(requests, read);
         return read;
+    }
+
+    /// <summary>
+    /// Opens a channel for every request and keeps it open. <paramref name="onUpdate"/> is called
+    /// on the game's main thread for every value FM sends and once for a channel that cannot be
+    /// opened.
+    /// </summary>
+    public ChannelWatch Watch(IReadOnlyList<ChannelRequest> requests, Action<ChannelUpdate> onUpdate)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        ArgumentNullException.ThrowIfNull(onUpdate);
+        var watch = new ChannelWatch(this, onUpdate);
+        watch.Channels = Queue(requests, watch);
+        return watch;
     }
 
     /// <summary>True while a channel of the plugin's own is open under this key.</summary>
@@ -65,9 +75,10 @@ internal sealed class ChannelReader
     public void Deliver(ulong key, InteropValue value)
     {
         ArgumentNullException.ThrowIfNull(value);
+        Channel? channel;
         lock (_gate)
         {
-            if (!_byKey.TryGetValue(key, out var channel))
+            if (!_byKey.TryGetValue(key, out channel) || channel.Owner.IsCancelled)
             {
                 return;
             }
@@ -81,9 +92,11 @@ internal sealed class ChannelReader
                 channel.Value = value;
             }
         }
+
+        channel.Owner.Updated(channel.Index, value);
     }
 
-    /// <summary>Settles the channels that have gone quiet and opens the next queued ones.</summary>
+    /// <summary>Settles the channels that have gone quiet, opens the next queued ones, and makes the queued writes.</summary>
     public void Tick()
     {
         lock (_gate)
@@ -91,27 +104,53 @@ internal sealed class ChannelReader
             var now = _clock();
             SettleOpenChannels(now);
             OpenQueuedChannels(now);
+            MakeQueuedWrites();
         }
     }
 
     /// <summary>Closes everything and fails every pending read. Used when the plugin unloads.</summary>
     public void Abandon()
     {
+        const string Reason = "The read was abandoned because the plugin is unloading.";
         lock (_gate)
         {
             foreach (var channel in _open)
             {
                 Close(channel);
-                channel.Answer(ChannelAnswer.Failed("The read was abandoned because the plugin is unloading."));
+                channel.Owner.Completed(channel.Index, ChannelAnswer.Failed(Reason));
             }
 
             _open = new List<Channel>();
             _byKey.Clear();
+            _writes.Clear();
             while (_queued.TryDequeue(out var queued))
             {
-                queued.Answer(ChannelAnswer.Failed("The read was abandoned because the plugin is unloading."));
+                queued.Owner.Completed(queued.Index, ChannelAnswer.Failed(Reason));
             }
         }
+    }
+
+    internal void QueueWrite(Channel channel, InteropValue value)
+    {
+        lock (_gate)
+        {
+            _writes.Enqueue((channel, value));
+        }
+    }
+
+    private Channel[] Queue(IReadOnlyList<ChannelRequest> requests, IChannelOwner owner)
+    {
+        var channels = new Channel[requests.Count];
+        lock (_gate)
+        {
+            for (var index = 0; index < requests.Count; index++)
+            {
+                channels[index] = new Channel(owner, index, requests[index]);
+                _queued.Enqueue(channels[index]);
+            }
+        }
+
+        return channels;
     }
 
     private void SettleOpenChannels(TimeSpan now)
@@ -132,8 +171,9 @@ internal sealed class ChannelReader
             }
 
             _byKey.Remove(channel.Key);
+            channel.State = ChannelState.Closed;
             Close(channel);
-            channel.Answer(answer);
+            channel.Owner.Completed(channel.Index, answer);
         }
 
         _open = stillOpen;
@@ -141,9 +181,14 @@ internal sealed class ChannelReader
 
     private ChannelAnswer? Settle(Channel channel, TimeSpan now)
     {
-        if (channel.Read.IsCancelled)
+        if (channel.Owner.IsCancelled)
         {
             return ChannelAnswer.Failed("The read was cancelled.");
+        }
+
+        if (!channel.Owner.Settles)
+        {
+            return null;
         }
 
         var sinceOpened = now - channel.OpenedAt;
@@ -171,16 +216,19 @@ internal sealed class ChannelReader
     {
         for (var taken = 0; taken < _timing.OpensPerTick && _queued.TryDequeue(out var channel); taken++)
         {
-            if (channel.Read.IsCancelled)
+            channel.State = ChannelState.Closed;
+            if (channel.Owner.IsCancelled)
             {
-                channel.Answer(ChannelAnswer.Failed("The read was cancelled."));
+                channel.Owner.Completed(channel.Index, ChannelAnswer.Failed("The read was cancelled."));
                 continue;
             }
 
             var request = channel.Request;
             if (!_gateway.TryResolveProperty(request.Target, request.Property, out var propertyId))
             {
-                channel.Answer(ChannelAnswer.UnknownProperty(request.Property, request.Target.TypeName));
+                channel.Owner.Completed(
+                    channel.Index,
+                    ChannelAnswer.UnknownProperty(request.Property, request.Target.TypeName));
                 continue;
             }
 
@@ -195,12 +243,45 @@ internal sealed class ChannelReader
             {
                 // The node may have been registered before the open failed.
                 Close(channel);
-                channel.Answer(ChannelAnswer.Failed($"FM could not open '{request.Property}': {exception.Message}"));
+                channel.Owner.Completed(
+                    channel.Index,
+                    ChannelAnswer.Failed($"FM could not open '{request.Property}': {Reason(exception)}"));
                 continue;
             }
 
+            channel.State = ChannelState.Open;
             _open.Add(channel);
             _byKey[channel.Key] = channel;
+        }
+    }
+
+    private void MakeQueuedWrites()
+    {
+        // A write waits for its channel to open; a write to a channel that will never open is dropped.
+        for (var remaining = _writes.Count; remaining > 0; remaining--)
+        {
+            var (channel, value) = _writes.Dequeue();
+            if (channel.Owner.IsCancelled || channel.State == ChannelState.Closed)
+            {
+                continue;
+            }
+
+            if (channel.State == ChannelState.Queued)
+            {
+                _writes.Enqueue((channel, value));
+                continue;
+            }
+
+            try
+            {
+                _gateway.WriteChannel(channel.Key, value);
+            }
+            catch (Exception exception)
+            {
+                channel.Owner.Completed(
+                    channel.Index,
+                    ChannelAnswer.Failed($"FM did not take the value for '{channel.Request.Property}': {Reason(exception)}"));
+            }
         }
     }
 
@@ -217,20 +298,43 @@ internal sealed class ChannelReader
         }
     }
 
-    private sealed class Channel
-    {
-        private readonly int _index;
+    private static string Reason(Exception exception) => (exception.InnerException ?? exception).Message;
 
-        public Channel(PendingChannelRead read, int index, ChannelRequest request)
+    internal enum ChannelState
+    {
+        Queued = 0,
+        Open = 1,
+        Closed = 2,
+    }
+
+    /// <summary>What owns a channel: a read that settles, or a watch that stays open.</summary>
+    internal interface IChannelOwner
+    {
+        bool IsCancelled { get; }
+
+        bool Settles { get; }
+
+        void Updated(int index, InteropValue value);
+
+        void Completed(int index, ChannelAnswer answer);
+    }
+
+    internal sealed class Channel
+    {
+        public Channel(IChannelOwner owner, int index, ChannelRequest request)
         {
-            Read = read;
-            _index = index;
+            Owner = owner;
+            Index = index;
             Request = request ?? throw new ArgumentNullException(nameof(request));
         }
 
-        public PendingChannelRead Read { get; }
+        public IChannelOwner Owner { get; }
+
+        public int Index { get; }
 
         public ChannelRequest Request { get; }
+
+        public ChannelState State { get; set; }
 
         public ulong Key { get; set; }
 
@@ -241,13 +345,11 @@ internal sealed class ChannelReader
         public bool Answered { get; set; }
 
         public InteropValue? Value { get; set; }
-
-        public void Answer(ChannelAnswer answer) => Read.SetAnswer(_index, answer);
     }
 }
 
 /// <summary>A read in flight. The caller waits on it away from the game's main thread.</summary>
-internal sealed class PendingChannelRead : IDisposable
+internal sealed class PendingChannelRead : ChannelReader.IChannelOwner, IDisposable
 {
     private readonly ChannelAnswer[] _answers;
     private readonly ManualResetEventSlim _done = new();
@@ -268,6 +370,8 @@ internal sealed class PendingChannelRead : IDisposable
 
     public bool IsCancelled => Volatile.Read(ref _cancelled) != 0;
 
+    bool ChannelReader.IChannelOwner.Settles => true;
+
     /// <summary>The answers, in request order. Complete once <see cref="IsCompleted"/> is true.</summary>
     public IReadOnlyList<ChannelAnswer> Answers => _answers;
 
@@ -278,12 +382,79 @@ internal sealed class PendingChannelRead : IDisposable
 
     public void Dispose() => _done.Dispose();
 
-    internal void SetAnswer(int index, ChannelAnswer answer)
+    void ChannelReader.IChannelOwner.Updated(int index, InteropValue value)
+    {
+    }
+
+    void ChannelReader.IChannelOwner.Completed(int index, ChannelAnswer answer)
     {
         _answers[index] = answer;
         if (Interlocked.Decrement(ref _remaining) == 0)
         {
             _done.Set();
+        }
+    }
+}
+
+/// <summary>
+/// Channels kept open until closed: every value FM sends is reported, and a value can be written
+/// through a channel, which is how FM's own text boxes reach the simulation.
+/// </summary>
+internal sealed class ChannelWatch : ChannelReader.IChannelOwner
+{
+    private readonly ChannelReader _reader;
+    private readonly Action<ChannelUpdate> _onUpdate;
+    private int _closed;
+
+    internal ChannelWatch(ChannelReader reader, Action<ChannelUpdate> onUpdate)
+    {
+        _reader = reader;
+        _onUpdate = onUpdate;
+    }
+
+    internal IReadOnlyList<ChannelReader.Channel> Channels { get; set; } = Array.Empty<ChannelReader.Channel>();
+
+    public bool IsClosed => Volatile.Read(ref _closed) != 0;
+
+    bool ChannelReader.IChannelOwner.IsCancelled => IsClosed;
+
+    bool ChannelReader.IChannelOwner.Settles => false;
+
+    /// <summary>Queues a value to be written through the channel of the request at <paramref name="index"/>.</summary>
+    public void Write(int index, InteropValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (!IsClosed)
+        {
+            _reader.QueueWrite(Channels[index], value);
+        }
+    }
+
+    /// <summary>Releases the channels on the next tick. Values that arrive later are dropped.</summary>
+    public void Close() => Volatile.Write(ref _closed, 1);
+
+    void ChannelReader.IChannelOwner.Updated(int index, InteropValue value) =>
+        Report(new ChannelUpdate(index, value is InteropNullValue ? ChannelAnswer.Null : ChannelAnswer.Of(value)));
+
+    void ChannelReader.IChannelOwner.Completed(int index, ChannelAnswer answer)
+    {
+        // A channel that closes because the watch closed is not news.
+        if (!IsClosed)
+        {
+            Report(new ChannelUpdate(index, answer));
+        }
+    }
+
+    // A listener that throws must not stop the reader or reach the game.
+    private void Report(ChannelUpdate update)
+    {
+        try
+        {
+            _onUpdate(update);
+        }
+        catch (Exception)
+        {
+            // The listener's failure is its own.
         }
     }
 }

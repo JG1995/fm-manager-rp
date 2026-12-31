@@ -64,8 +64,11 @@ public sealed record ChannelTiming(
         OpensPerTick: 256);
 }
 
+/// <summary>One thing FM said on a watched channel: a value, or why the channel could not be opened.</summary>
+public sealed record ChannelUpdate(int Index, ChannelAnswer Answer);
+
 /// <summary>
-/// The three things a channel read asks of the running game. The live implementation binds them to
+/// The things a channel read asks of the running game. The live implementation binds them to
 /// FM's interop subsystem; every call is made on the game's main thread.
 /// </summary>
 internal interface IChannelGateway
@@ -78,4 +81,7 @@ internal interface IChannelGateway
 
     /// <summary>Closes the channel and removes its node.</summary>
     void CloseChannel(ulong key);
+
+    /// <summary>Writes a value through an open channel, as a bound control of FM's UI does.</summary>
+    void WriteChannel(ulong key, InteropValue value);
 }
