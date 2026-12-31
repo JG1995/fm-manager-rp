@@ -47,7 +47,7 @@ Every fact states how it was established. **Live** means observed in a running g
 
 ## Game-level properties (`GameReference`, 134 properties)
 
-`Search` → `SearchReference`. `GameCurrentManager` → the human manager's `PersonReference`. `GameAddManager` → `AddUserEditSessionReference` (the native add-manager session). Also `GameManagers`, `HumanInitialised`, `SettingUpManager`, `PossibleNationalities`, `PossibleOtherNationalities`, `CityList`, `CurrentGameDate`. (Static.)
+`Search` → `SearchReference`. `GameCurrentManager` → the human manager's `PersonReference`. `IsOnlineGame` and `IsFantasyDraftGame` (bool) say what kind of game it is; the wrapper class declares no members for properties, so these two names are checked against the property table at run time and not by the installed-game tests. `GameAddManager` → `AddUserEditSessionReference` (the native add-manager session). Also `GameManagers`, `HumanInitialised`, `SettingUpManager`, `PossibleNationalities`, `PossibleOtherNationalities`, `CityList`, `CurrentGameDate`. (Static.)
 
 ## Searching people
 
@@ -67,16 +67,19 @@ Every fact states how it was established. **Live** means observed in a running g
 | Gender | `Gender` (same property as the persona's), `IsPersonFemale` (bool) | |
 | Kind | `IsPlayer`, `IsNonPlayer`, `IsAgent`, `IsVirtual`, `Regenerated`, `IsRetired` (bool); `IsHuman`, `IsCurrentHuman`, `IsJournalist` | |
 | Role | `JobString`, `Club` → `ClubReference`, `Team` → `TeamReference` | |
-| Playing history | `CareerStatsPerSeason` | Player facet. |
-| Non-playing history | `StaffHistory`, `JobHistory`, `ManagerHistory` | Non-player facet. |
+| Playing history | `CareerStatsPerSeason` (per season), `HistorySummaryByTeam` (per team) | The first is declared on the player facet, the second on the non-player facet: a staff member who used to play may answer only the second. |
+| Non-playing history | `StaffHistory` (the job list), `JobHistory` (a manager's per-season record: position, trophies), `ManagerHistory` (timeline) | Non-player facet. |
 
 `FM.UI.JobReference`, the history row classes and the career-stats classes derive from `Il2CppSystem.Object`, not from `InteropReference`: they describe records, so a job or a history row reaches the plugin as a record with named members, not as a reference to ask. The generated table declares `CareerStatsPerSeason` as a string although FM's career table binds it as a list of rows; the plugin expects the list and reports the history as unreadable otherwise. (Static.)
 
-Row shapes (Static; which list carries which row type is **Inferred**):
+Row shapes, and which list carries which row class (Static, from each list's table factory and UXML binding):
 
-- `careerstatsfull`: `SeasonYear`, `Team`, `Division`, `Nation`, `Name`, `Appearances`, `Goals`, `Assists`, `CleanSheets`, `Conceded`, `PlayerOfTheMatchAwards`, `Fee`.
-- `staffHistory`: `Team`, `StartDate`, `EndDate`, `ContextJob`, `DateYearsRange`.
-- `jobHistory`: `ManagerHistoryYear`, `ManagerHistoryTeam`, `ManagerHistoryLeague`, `ManagerHistoryPosition`, `ManagerHistoryTrophies`.
+- `CareerStatsPerSeason` → `CareerStatsFullReference`: `SeasonYear`, `SeasonYearLong`, `Team`, `Division`, `Nation`, `Name`, `Appearances`, `Goals`, `Assists`, `CleanSheets`, `Conceded`, `PlayerOfTheMatchAwards`, `Fee`, `GuaranteedFee`, `PotentialFee`, `SeasonTransferInfo`, `SeasonStats`, `SeasonStatLeagueOnly`.
+- `HistorySummaryByTeam` → `HistorySummaryReference`: `SeasonYear`, `SeasonYearLong`, `Team`, `Name`, `Appearances`, `Goals`, `Assists`, `CleanSheets`, `Conceded`, `PlayerOfTheMatchAwards`.
+- `StaffHistory` → `StaffHistoryReference`: `Team`, `StartDate`, `EndDate`, `DateYearsRange`, `DateYearsRangeShort`, `ContextJob` (a `JobReference`: `JobString`, `JobType`, `SortValue`, `Team`).
+- `JobHistory` → `JobHistoryReference`: `ManagerHistoryYear`, `ManagerHistoryTeam`, `ManagerHistoryLeague`, `ManagerHistoryPosition`, `ManagerHistoryAwards`, `ManagerHistoryTrophies`, `SortValue`.
+
+The rows carry less than FM stores: a stored playing-history row also has on-loan, youth-team, joined and left dates, which no row class exposes. Which of the lists a given kind of person answers is not established (see the open points).
 
 ## Manager creation
 
@@ -87,15 +90,27 @@ Row shapes (Static; which list carries which row type is **Inferred**):
 - `DateOfBirth`, `Gender`, `CityOfBirth` and `NationOfBirth` are the same global properties on a person and on the persona. The persona screens bind the nationalities as `DbSummaryNation` references and read a `unid` pair from them when the manager is added; the city accepts a `CityReference`. (Static.)
 - **The wizard tracks filled fields apart from the record.** Each step's Next button is enabled by panel counters (`NameMandatoryFieldsSelected` needs 3: first name, last name, pronouns; `NationMandatoryFieldsSelected` needs 3: nationality, city, first language), and only the controls' own events update them (`ManagerPersonaModule.OnCheckMandatoryField`, `OnCheckMandatoryRadioGroup`, `OnCheckMandatoryDropdown` through `UpdateMandatoryFields`). Writing the record with `InsertOrAssignWithNotify` shows a value but leaves Next disabled. (Static, disassembly.)
 - So a field is filled by driving FM's own control (Static, disassembly):
-  - Name boxes: `SI.Bindable.BindableTextEditBox.SetValue(string)` writes the bound field, shows the text and queues the box's text-changed events. The boxes are the elements named `Box` under `first-name-template` and `last-name-template`; `first-name-template` exists only in the Name step, so it also tells that the step is on screen.
+  - Name boxes: `SI.Bindable.BindableTextEditBox.SetValue(string)` writes the bound field, shows the text and queues the box's text-changed events. The boxes are the elements named `Box` under `first-name-template` and `last-name-template`. `first-name-template` exists in `ManagerPersonaNameStep` and in `ManagerPersonaNameStep_EditMode` (the same step opened from the summary's edit tile) and nowhere else, so it tells that a Name step is on screen; `NavButtonsRemapper` exists only in the first of the two. A box keeps its text in `m_textField`, filters input (`InputFilter` 3) and caps the length (24 for the first name, 37 for the last).
   - Pronouns: `SI.Bindable.SIRadioGroup.SelectValue(index, notify: true, isInitialSelection: false, forceBinding: false)` under the element named `pronouns`. Index 0 is He/Him, 1 is She/Her; `manager.Gender` holds that int.
   - Date of birth: the `FM.UI.Widgets.DateSelectorWidget` named `DateSelectorWidget` holds its binding key (`m_bindingKey`) and binding subsystem (`m_bindings`); the value is an `FM.GamePlugin.GameDate` (`uint`: `year << 17 | dayOfYear << 8 | slot`). It is not a mandatory field.
 - Nationalities are rows of `PossibleNationalities` (`DbSummaryNationReference`, kind 35, carrying a `unid` pair), languages `DbSummaryLanguageReference` (kind 34). City of birth is a `DbSummaryCityReference` (kind 30) before the game has started and a `CityReference` after. Which of the two branches a new career's manager creation runs in, and the full pair list of those references, are not established, so the plugin does not write them. (Static; open.)
 - The summary screen's Next sends `EventStoreManagerProfile` (1903322219) with the persona record as data, to `SetupGame` before the game has started and to `game.GameAddManager` after. (Static.)
 - Events (`FM.GamePlugin.InteropEventIDs`): `EventFmxAddManagerEditSession` 66 opens the native session; `EventFmxAddManager` 65 adds the manager, sent with the session as target and no data by `FM.UI.SessionHandlerModule` when the loading screen's continue button raises `NewGameCreatedEvent`, and by `AddManagerStartGamePanel`'s buttons; `EventFmxAbortAddManager` 67 aborts; `EventFmxCreateGame` 5; `EventFmxLoadGame` 8; `EventFmxLoadedSaveGame` 10; `EventFmxContinueGame` 13. These are the only managed senders of 65, 66 and 67 apart from a lobby handler. (Static, disassembly.)
-- UI layers: `PanelManager` creates one element per layer under the document root, named after the layer; modal dialogs are children of the element named `ModalDialog`. (Static.)
+- UI layers: `PanelManager` keeps several UI documents, each with one element per layer under its root, named after the layer; modal dialogs are children of the element named `ModalDialog` of their document. A screen is therefore looked for in every document, and a dialog for it goes on that document's modal layer. (Static.)
 - FM's classes for a modal: backdrop `sipopup-container`; card `notifications-modal-dialog-default-default`; title `heading-md`; body `body-md global-text-primary`; list rows `list-popup__item`; button row `notifications-modal-dialog-actions-default-type-confirm row-direction-normal`; buttons `buttons-button-secondary-default` / `buttons-button-primary-default` with a label `label-md global-text-primary`. All style by class, so they work on plain elements; only the primary button's gradient needs FM's `SIGradient` child. (Static, USS.)
-- `ActionID.PersonRetire` is 1299075670. (Static.)
+- A highlighted list row: `list-popup__item` styles only the `:hover`, `:selected` and `:active` pseudo-states and has no selected class; `virtualised-list__item--selected` is FM's class for a selected row. A text field: FM does not restyle a bare Unity text field beyond caret and border, so it would show Unity's light grey box; FM's edit-box look comes from `inputs-text-field-default-default-validation-default` on the field and `bindableeditbox` on its `#unity-text-input`. Spacing comes from utility classes such as `padding-global-padding-huge` and `margin-bottom-global-gap-regular`. (Static, USS.)
+
+## Actions, retirement and history writes
+
+Established by a static study of the managed assemblies, the UI bundles, `game_plugin.dll` (it keeps MSVC RTTI, so native classes have names) and the editor format FM ships in `shared/data/editor.fmf`.
+
+- **How FM performs an action.** A button or menu entry raises `GenericActionEvent`; `FM.Game.PluginContextActionsModule.HandleActionEvent` shows a confirm dialog when the action's data carries a `WvSj` record, and otherwise ends in `GameInteropSubsystem.SendEvent(44 /* EventFmxDoAction */, ActionReference{'110 ' = 1, 'acid' = <ActionID>}, record)`. The record names the acting human under `Hhum` and the target under `dref`. Which actions are offered comes from the core: an `ActionReference` answers `Items` and `HasItems`, each item with `ID`, `Event`, `ActionData`, `Disabled` and `Hint`. (Static; the send shape is live-proven in ValueScout.) How a plugin asks for an action's availability is not established: the property takes contexts, and how contexts travel on a channel is unknown.
+- **`ActionID.PersonRetire` (1299075670) is the human manager's own "Retire".** FM offers it in the "Human Options" group next to the resign actions, and its only button is on the manager's own contract card (`MyContractBlock`). The native class is `RETIRE_ACTION : COMMON_RESIGN_RETIRE_ACTION`; its availability check passes only when the target is the acting human's own record, and its server handler never reads the target: it retires the human named by `Hhum`, falling back to the session's own human. **The plugin must never send it**: with the player's manager as the acting human it would retire the player's manager, and with another person as the acting human it does nothing. (Static.)
+- **Nothing retires another person on demand.** No action or event does; `EventFmxGlobalDebugTestRetirements` has no handler in this build. The nearest mechanisms need the in-game editor: the editor field `Pslr` ("Retiring After Spell At Current Club", effect and timing unknown) and `PersonTerminateContract` (the person becomes unemployed, not retired). (Static.)
+- **Nothing writes history in a running career.** History lives in the native tables `db::PLAYING_HISTORY` and `db::NON_PLAYING_HISTORY`. No action, event or edit session touches them; the server-side property write of a person accepts thirteen properties, none of them history; every history property is bound one-way in the UI. FM's editor format defines the history lists (`Plhs`, `Pnph`) but marks them pre-game-editor only, and the in-game editor's native code drops such fields, also when a field is asked for by id. The persona's football-career fields are single levels, not rows. (Static.)
+- **FM has no "become an existing person".** The manager-selection screen of game creation lists the user's saved manager profiles (`SetupGame.ManagerList`, persona records) and "create new"; `GameCreationPersonLookupData` is the key of the notable people shown on team selection. The human is always a new `db::HUMAN_NON_PLAYER`. (Static.)
+- **The in-game editor** is data-driven: `PersonReference.Editor` → `EditorReference` with sections and fields (`EditorFieldReference`), a value written through the two-way binding of a field's `PropertyValue`, list rows through `EventFmxAddRow` and its siblings. It is available only when the add-on is unlocked (`GameReference.InGameEditorAvailable`), and every editor write and every action of the editor group tests that flag natively. For a person it offers details (names, date of birth, `Pslr`), attributes, nationality, relationships, languages and contracts. (Static.)
+- `PersonKeepRetiredPersonData` (1683049067) toggles "keep history after retirement" on any person (`dref` and `tick` in its data); `KeepHistoryAfterRetirement` is also a writable property. FM replaces a retired person's record by a reduced one over time unless it is set (Inferred). (Static.)
 
 ## Not yet confirmed in a running game
 
@@ -104,8 +119,12 @@ Row shapes (Static; which list carries which row type is **Inferred**):
 3. How FM composes a manager's display `Name` from the persona's name fields, and what `Name`/`Surname` hold for a person with a common name.
 4. What FM's nationality and city dropdowns store in the persona (reference class and pairs), so the plugin can fill them too.
 5. The event order from the last persona screen to `GameCurrentManager` answering.
+6. How a dialog the plugin builds behaves: whether a standalone `SIButton` or `SIText` keeps its text once attached, whether the `ModalDialog` layer is shown and sized while FM has no panel of its own on it, whether focus lands in the search field on the first frame, and whether Enter and Escape still reach FM's own buttons behind the dialog (FM binds those to input actions, which stopping a key event does not touch).
+7. Whether `ManagerPersonaNameStep_EditMode` can also be opened in a running career. The plugin refuses a selection once the career has a manager, so the action would answer with that refusal there.
+8. Whether `IsOnlineGame` and `IsFantasyDraftGame` answer during manager creation. An unanswered one counts as "no"; one that cannot be read refuses the selection.
+9. Which history lists each kind of person answers (an active player, a staff member who used to play, a staff member who never played, a retired person, the new manager), and whether a career's start adds a current-season row to a player's `CareerStatsPerSeason`.
 
-The plugin's interop trace (`TraceInterop` in the plugin's BepInEx configuration) records the events, the persona record and the values read, so one traced manager creation settles all five.
+The plugin's interop trace (`TraceInterop` in the plugin's BepInEx configuration) records the events, the persona record and the values read, so one traced manager creation settles all of them except the sixth and seventh, which are seen on screen. The ninth needs a preview of each kind of person with the trace on, which also asks the trace probes (`HistorySummaryByTeam`, `JobHistory`, `ManagerHistory`, `CareerStatsPerSeasonLeagueOnly`, `NationOfBirth`).
 
 ## How these facts were derived
 
