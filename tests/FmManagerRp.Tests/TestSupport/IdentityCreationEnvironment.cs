@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using FmManagerRp.Adapter.Creation;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;

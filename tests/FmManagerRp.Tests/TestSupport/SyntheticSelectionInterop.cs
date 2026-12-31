@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 
 namespace FmManagerRp.Tests.TestSupport;

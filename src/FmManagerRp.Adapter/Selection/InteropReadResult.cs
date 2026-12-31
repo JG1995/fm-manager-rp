@@ -1,3 +1,5 @@
+using FmManagerRp.Adapter.Interop;
+
 namespace FmManagerRp.Adapter.Selection;
 
 public sealed record InteropReadResult(bool Succeeded, InteropValue? Value, string? Error)

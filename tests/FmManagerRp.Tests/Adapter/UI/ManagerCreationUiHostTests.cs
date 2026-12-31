@@ -1,5 +1,6 @@
 using System;
 using BepInEx.Logging;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.UI;
 using FmManagerRp.Core.Creation;

@@ -1,6 +1,7 @@
 using System;
 using BepInEx.Logging;
 using FmManagerRp.Adapter.Fm;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Threading;
 
 namespace FmManagerRp.Adapter.Selection;

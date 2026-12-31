@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 
 namespace FmManagerRp.Adapter.Fm;

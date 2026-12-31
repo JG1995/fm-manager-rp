@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using BepInEx.Logging;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using HarmonyLib;
 

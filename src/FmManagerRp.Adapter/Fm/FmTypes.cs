@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 
 namespace FmManagerRp.Adapter.Fm;

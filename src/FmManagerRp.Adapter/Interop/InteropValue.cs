@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace FmManagerRp.Adapter.Selection;
+namespace FmManagerRp.Adapter.Interop;
 
 public abstract record InteropValue
 {

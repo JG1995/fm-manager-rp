@@ -1,3 +1,5 @@
+using FmManagerRp.Adapter.Interop;
+
 namespace FmManagerRp.Adapter.Selection;
 
 public interface ISelectionLifecycleSignals

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 
 namespace FmManagerRp.Adapter.Fm;

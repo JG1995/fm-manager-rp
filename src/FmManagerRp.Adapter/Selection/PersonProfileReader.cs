@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Core.People;
 
 namespace FmManagerRp.Adapter.Selection;

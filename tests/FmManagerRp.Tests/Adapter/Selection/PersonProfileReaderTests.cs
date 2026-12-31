@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Core.People;
 using FmManagerRp.Tests.TestSupport;

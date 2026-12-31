@@ -1,4 +1,5 @@
 using System;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Core.Creation;
 
 namespace FmManagerRp.Adapter.Selection;

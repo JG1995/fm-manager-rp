@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using BepInEx.Logging;
 using FmManagerRp.Adapter;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Tests.TestSupport;

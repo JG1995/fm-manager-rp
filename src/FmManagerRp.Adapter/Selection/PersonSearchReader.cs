@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FmManagerRp.Adapter.Interop;
 
 namespace FmManagerRp.Adapter.Selection;
 

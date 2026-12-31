@@ -1,4 +1,5 @@
 using System;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Core.Creation;
 using FmManagerRp.Tests.TestSupport;

@@ -1,4 +1,5 @@
 using FmManagerRp.Adapter.Fm;
+using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using Xunit;
 
