@@ -19,11 +19,24 @@ public sealed class CurrentManagerReaderTests
     [Fact]
     public void Read_WithoutAGame_IsNoGame_AndAsksNothing()
     {
-        Interop.Game = GameRead.Failed("No game is open in FM.");
+        Interop.Game = GameRead.NoGame();
 
         var read = NewReader().Read();
 
         Assert.Equal(CurrentManagerRead.NoGame(), read);
+        Assert.Empty(Interop.Reads);
+    }
+
+    [Fact]
+    public void Read_WhenTheGameCouldNotBeRead_IsUnreadable_NotNoGame()
+    {
+        // "No game" abandons a pending operation; a read that merely failed must not.
+        Interop.Game = GameRead.Failed("FM's running game could not be read: timed out");
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerStatus.Unreadable, read.Status);
+        Assert.Equal("FM's running game could not be read: timed out", read.Error);
         Assert.Empty(Interop.Reads);
     }
 

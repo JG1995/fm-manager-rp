@@ -22,9 +22,14 @@ internal sealed class CurrentManagerReader
 
     public CurrentManagerRead Read()
     {
-        if (_interop.ReadGame().Game is not { } game)
+        var read = _interop.ReadGame();
+        if (read.Game is not { } game)
         {
-            return CurrentManagerRead.NoGame();
+            // Only FM saying so makes it "no game": a read that failed leaves the answer unknown,
+            // and an unknown answer must never abandon a pending operation.
+            return read.IsOpen
+                ? CurrentManagerRead.Unreadable(read.Error ?? "FM's running game could not be read.")
+                : CurrentManagerRead.NoGame();
         }
 
         var managerStage = new ReadStage();

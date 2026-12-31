@@ -31,9 +31,7 @@ internal sealed class LiveGameInterop : IGameInterop
         try
         {
             var game = _dispatcher.Invoke(_host.Gateway.TryDescribeGame);
-            return game is null
-                ? GameRead.Failed("No game is open in FM.")
-                : GameRead.Of(game);
+            return game is null ? GameRead.NoGame() : GameRead.Of(game);
         }
         catch (Exception exception)
         {

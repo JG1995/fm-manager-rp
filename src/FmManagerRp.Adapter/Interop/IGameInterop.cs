@@ -10,7 +10,7 @@ namespace FmManagerRp.Adapter.Interop;
 /// </summary>
 internal interface IGameInterop
 {
-    /// <summary>The running game's own reference. Fails when no game is open.</summary>
+    /// <summary>The running game's own reference, or that no game is open, or that it could not be read.</summary>
     GameRead ReadGame();
 
     /// <summary>Reads each property once. The answers keep the order of the requests.</summary>
@@ -33,12 +33,17 @@ internal interface IGameWatch : IDisposable
     void Write(int index, InteropValue value);
 }
 
-internal sealed record GameRead(FmReference? Game, string? Error)
+/// <param name="IsOpen">False when FM answered that no game is open; true when a game is open or the answer is unknown.</param>
+internal sealed record GameRead(FmReference? Game, string? Error, bool IsOpen = true)
 {
     public bool Succeeded => Game is not null;
 
     public static GameRead Of(FmReference game) => new(game, null);
 
+    /// <summary>FM has no game open. This is a fact about FM, not a failed read.</summary>
+    public static GameRead NoGame() => new(null, "No game is open in FM.", IsOpen: false);
+
+    /// <summary>The running game could not be read; whether one is open is unknown.</summary>
     public static GameRead Failed(string error) => new(null, error);
 }
 

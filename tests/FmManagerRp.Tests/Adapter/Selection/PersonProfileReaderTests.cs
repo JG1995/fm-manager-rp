@@ -25,7 +25,7 @@ public sealed class PersonProfileReaderTests
     public void ReadPerson_WithoutAGame_IsAFailedRead()
     {
         AddAda();
-        Interop.Game = GameRead.Failed("No game is open in FM.");
+        Interop.Game = GameRead.NoGame();
 
         var read = NewReader().ReadPerson(Uid, Index);
 
