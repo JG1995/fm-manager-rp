@@ -13,6 +13,15 @@ public sealed class ForbiddenApiTests
         @"\b(?:Marshal|MemoryMarshal|Unsafe)\s*\.\s*Write|\bWriteProcessMemory\b|\bVirtualProtect\b",
         RegexOptions.CultureInvariant);
 
+    // A pointer write is a memory write the pattern above cannot see, and C# allows a pointer only in unsafe code.
+    private static readonly Regex UnsafeCodePattern = new(@"\bunsafe\b", RegexOptions.CultureInvariant);
+
+    // The hook host, which reads the keys of the span FM hands its channel handler.
+    private static readonly string[] AllowlistedUnsafeCode =
+    {
+        "src/FmManagerRp.Adapter/Fm/FmInteropHost.cs",
+    };
+
     // Every way to write a file: File's writing members, and the stream types a file is written through.
     private static readonly Regex FileWritePattern = new(
         @"\bFile\s*\.\s*(?:(?:Write|Append|Create|Move|Delete|Replace|Copy|OpenWrite)\w*|Open\b)|\bStreamWriter\b|\bFileStream\b",
@@ -34,6 +43,54 @@ public sealed class ForbiddenApiTests
             var match = MemoryWritePattern.Match(text);
             Assert.False(match.Success, $"{RepositoryLayout.RelativePath(file)} uses forbidden process-memory API: {match.Value}");
         }
+    }
+
+    [Fact]
+    public void Source_UsesUnsafeCodeOnlyInTheHookHost()
+    {
+        foreach (var file in RepositoryLayout.SourceFiles)
+        {
+            var relativePath = RepositoryLayout.RelativePath(file);
+            if (AllowlistedUnsafeCode.Contains(relativePath, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            Assert.False(
+                UnsafeCodePattern.IsMatch(File.ReadAllText(file)),
+                $"{relativePath} uses unsafe code, which only the hook host may, to read the values FM hands it.");
+        }
+    }
+
+    [Fact]
+    public void AllowlistedUnsafeCode_Exists_AndIsUnsafe()
+    {
+        // An entry for a file that is gone, or that no longer needs a pointer, would exempt nothing but a future mistake.
+        foreach (var relativePath in AllowlistedUnsafeCode)
+        {
+            var file = Path.Combine(RepositoryLayout.Root, relativePath);
+            Assert.True(File.Exists(file), $"{relativePath} is allow-listed but does not exist.");
+            Assert.Matches(UnsafeCodePattern, File.ReadAllText(file));
+        }
+    }
+
+    [Theory]
+    [InlineData("private unsafe IntPtr SpanData(object span, int expectedLength)")]
+    [InlineData("private static unsafe ulong ReadKey(IntPtr data, int index) => *((ulong*)data + index);")]
+    [InlineData("unsafe { *(int*)address = 1; }")]
+    [InlineData("internal unsafe struct Header")]
+    public void UnsafeCodePattern_SeesEveryUnsafeContext(string code)
+    {
+        Assert.Matches(UnsafeCodePattern, code);
+    }
+
+    [Theory]
+    [InlineData("var value = Unsafe.As<object, string>(ref boxed);")]
+    [InlineData("<AllowUnsafeBlocks>true</AllowUnsafeBlocks>")]
+    [InlineData("var unsafeToContinue = false;")]
+    public void UnsafeCodePattern_LeavesOtherNamesAlone(string code)
+    {
+        Assert.DoesNotMatch(UnsafeCodePattern, code);
     }
 
     [Fact]
