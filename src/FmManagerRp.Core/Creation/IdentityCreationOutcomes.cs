@@ -51,6 +51,12 @@ public enum IdentityCreationStatus
 
     /// <summary>FM has not created the manager yet; asking again later is expected, not a failure.</summary>
     AwaitingManager = 5,
+
+    /// <summary>
+    /// FM could not be read. Nothing was decided and the journal is as it was, so asking again can
+    /// still decide the operation; this is no failure of the operation.
+    /// </summary>
+    Unreadable = 6,
 }
 
 /// <summary>

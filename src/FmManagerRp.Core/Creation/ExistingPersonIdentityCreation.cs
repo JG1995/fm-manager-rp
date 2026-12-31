@@ -146,7 +146,7 @@ public sealed class ExistingPersonIdentityCreation
                 VerifyCreatedManager(pending, current, abandonWhenUnmatched: !WasAppliedInThisRun(pending)),
             CurrentManagerStatus.NoManager or CurrentManagerStatus.NoGame =>
                 new IdentityCreationOutcome(IdentityCreationStatus.AwaitingManager, pending, null, false, NotCreatedYet),
-            _ => Failed(UnreadableManager(current), pending, null),
+            _ => Unreadable(UnreadableManager(current), pending, null),
         };
     }
 
@@ -169,7 +169,7 @@ public sealed class ExistingPersonIdentityCreation
                 VerifyCreatedManager(pending, current, abandonWhenUnmatched: !WasAppliedInThisRun(pending)),
             CurrentManagerStatus.NoManager or CurrentManagerStatus.NoGame =>
                 Abandon(pending, IdentityCreationStatus.Cancelled),
-            _ => Failed(UnreadableManager(current), pending, null),
+            _ => Unreadable(UnreadableManager(current), pending, null),
         };
     }
 
@@ -305,7 +305,7 @@ public sealed class ExistingPersonIdentityCreation
             CurrentManagerStatus.NoGame => IdentityCreationOutcome.None(),
             CurrentManagerStatus.NoManager => Abandon(pending, IdentityCreationStatus.Abandoned),
             CurrentManagerStatus.Read => VerifyCreatedManager(pending, current, abandonWhenUnmatched: true),
-            _ => Failed(UnreadableManager(current), pending, null),
+            _ => Unreadable(UnreadableManager(current), pending, null),
         };
     }
 
@@ -320,7 +320,7 @@ public sealed class ExistingPersonIdentityCreation
 
         if (current.Status != CurrentManagerStatus.Read || current.Manager is not { Uid: > 0 } manager)
         {
-            return Failed(UnreadableManager(current), verified, managerUid);
+            return Unreadable(UnreadableManager(current), verified, managerUid);
         }
 
         if (manager.Uid != managerUid)
@@ -330,10 +330,12 @@ public sealed class ExistingPersonIdentityCreation
             return IdentityCreationOutcome.None();
         }
 
-        var original = ReadOriginal(verified, out var originalError, out _);
+        var original = ReadOriginal(verified, out var originalError, out var originalIsAbsent);
         if (original is null)
         {
-            return Failed(originalError, verified, managerUid);
+            return originalIsAbsent
+                ? Failed(originalError, verified, managerUid)
+                : Unreadable(originalError, verified, managerUid);
         }
 
         var unchanged = MatchesCapturedOriginal(original);
@@ -371,7 +373,7 @@ public sealed class ExistingPersonIdentityCreation
     {
         if (current.Manager is not { Uid: > 0 } manager)
         {
-            return Failed(UnreadableManager(current), pending, null);
+            return Unreadable(UnreadableManager(current), pending, null);
         }
 
         if (manager.Uid == pending.OriginalUid)
@@ -386,7 +388,13 @@ public sealed class ExistingPersonIdentityCreation
         var original = ReadOriginal(pending, out var originalError, out var originalIsAbsent);
         if (original is null)
         {
-            return abandonWhenUnmatched && originalIsAbsent
+            if (!originalIsAbsent)
+            {
+                // The read failed, which says nothing about the career.
+                return Unreadable(originalError, pending, manager.Uid);
+            }
+
+            return abandonWhenUnmatched
                 ? Abandon(pending, IdentityCreationStatus.Abandoned)
                 : Failed(originalError, pending, manager.Uid);
         }
@@ -545,6 +553,10 @@ public sealed class ExistingPersonIdentityCreation
         int? managerUid,
         bool originalUnchanged = false) =>
         new(IdentityCreationStatus.Failed, record, managerUid, originalUnchanged, error);
+
+    /// <summary>A live read failed: nothing was decided, and <paramref name="record"/> is still what the journal holds.</summary>
+    private static IdentityCreationOutcome Unreadable(string error, OperationRecord record, int? managerUid) =>
+        new(IdentityCreationStatus.Unreadable, record, managerUid, false, error);
 
     private static string Combine(string first, string? second) =>
         string.IsNullOrWhiteSpace(second) ? first : $"{first} {second}";

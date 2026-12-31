@@ -36,6 +36,10 @@ public sealed class SelectionLifecycleTests : IDisposable
 
     private const string Abandoned = "An earlier existing-person selection was not used for a manager and is no longer pending.";
 
+    private const string NotCheckedYet =
+        "The new manager could not be checked yet: FM did not answer the read of 'GameCurrentManager'. "
+        + "It is checked again when the career is loaded or continued.";
+
     private const string GaveUp =
         "FM did not report the new manager within 10 minutes. The existing-person operation stays pending "
         + "and is checked again when the career is loaded or continued.";
@@ -200,7 +204,7 @@ public sealed class SelectionLifecycleTests : IDisposable
     public void AddManager_ThatEndsInAFailure_StopsAsking_AndReportsIt()
     {
         var lifecycle = Lifecycle(CreationWithPendingAlex());
-        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+        _compatibility.Error = "Unsupported game build '27.3.0'.";
 
         lifecycle.OnEvent(AddManager);
         Run(lifecycle);
@@ -208,8 +212,138 @@ public sealed class SelectionLifecycleTests : IDisposable
         _clock.Advance(TimeSpan.FromSeconds(5));
         Run(lifecycle);
 
-        Assert.Equal(new[] { "Identity creation failed: FM did not answer the read of 'GameCurrentManager'." }, _reports);
+        Assert.Equal(new[] { "Identity creation failed: Unsupported game build '27.3.0'." }, _reports);
         Assert.Equal(reads, _fm.CurrentManagerReads);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void AddManager_WhenAReadDoesNotAnswer_AsksAgain_AndVerifiesOnceFmAnswers()
+    {
+        // The first attempts run while FM is busiest; one read it does not answer decides nothing.
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        var readsBefore = _fm.CurrentManagerReads;
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        for (var second = 0; second < 5; second++)
+        {
+            _clock.Advance(Second);
+            Run(lifecycle);
+        }
+
+        Assert.Empty(_reports);
+        Assert.Equal(readsBefore + 6, _fm.CurrentManagerReads);
+
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        _clock.Advance(Second);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { Verified }, _reports);
+        Assert.Equal(OperationState.IdentityVerified, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void AddManager_WhenEveryReadForThirtySecondsDoesNotAnswer_SaysSoOnce_AndLeavesTheJournalPending()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        for (var second = 0; second < 29; second++)
+        {
+            _clock.Advance(Second);
+            Run(lifecycle);
+        }
+
+        Assert.Empty(_reports);
+
+        _clock.Advance(Second);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { NotCheckedYet }, _reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+        var reads = _fm.CurrentManagerReads;
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Run(lifecycle);
+
+        Assert.Equal(reads, _fm.CurrentManagerReads);
+        Assert.Single(_reports);
+
+        // The next load or continue checks it again.
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        lifecycle.OnEvent(ContinueGame);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Run(lifecycle);
+
+        Assert.Equal(new[] { NotCheckedYet, Verified }, _reports);
+    }
+
+    [Fact]
+    public void AddManager_UnansweredReadsBetweenAnswers_DoNotAddUpToTheThirtySeconds()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        var unreadable = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+
+        lifecycle.OnEvent(AddManager);
+        for (var round = 0; round < 4; round++)
+        {
+            // Twenty seconds without an answer, then FM says that there is no manager yet.
+            _fm.CurrentManager = unreadable;
+            for (var second = 0; second < 20; second++)
+            {
+                Run(lifecycle);
+                _clock.Advance(Second);
+            }
+
+            _fm.CurrentManager = CurrentManagerRead.NoManager();
+            Run(lifecycle);
+            _clock.Advance(Second);
+        }
+
+        Assert.Empty(_reports);
+
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { Verified }, _reports);
+    }
+
+    [Fact]
+    public void AbortAddManager_WhenTheManagerCannotBeRead_SaysSo_AndChangesNothing()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+        var reads = _fm.CurrentManagerReads;
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Run(lifecycle);
+
+        Assert.Equal(new[] { NotCheckedYet }, _reports);
+        Assert.Equal(reads, _fm.CurrentManagerReads);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void ResumeThatCannotReadFm_SaysSoOnce_HoweverOftenItFindsTheSame()
+    {
+        CreationWithPendingAlex();
+        var lifecycle = Lifecycle(Creation());
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+
+        for (var press = 0; press < 3; press++)
+        {
+            lifecycle.OnEvent(ContinueGame);
+            _clock.Advance(TimeSpan.FromSeconds(2));
+            Run(lifecycle);
+        }
+
+        Assert.Equal(new[] { NotCheckedYet }, _reports);
         Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
     }
 
@@ -507,16 +641,16 @@ public sealed class SelectionLifecycleTests : IDisposable
         _clock.Advance(Second);
         Run(lifecycle);
 
-        // One read FM does not answer ends the completion while the career is still being made.
-        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+        // A failure ends the completion while the career is still being made.
+        _compatibility.Error = "Unsupported game build '27.3.0'.";
         _clock.Advance(Second);
         Run(lifecycle);
-        _fm.CurrentManager = CurrentManagerRead.NoManager();
+        _compatibility.Error = null;
         _clock.Advance(TimeSpan.FromSeconds(10));
         Run(lifecycle);
         Run(lifecycle);
 
-        Assert.Equal(new[] { "Identity creation failed: FM did not answer the read of 'GameCurrentManager'." }, _reports);
+        Assert.Equal(new[] { "Identity creation failed: Unsupported game build '27.3.0'." }, _reports);
         Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
 
         // The next load or continue decides it.
@@ -770,6 +904,16 @@ public sealed class SelectionLifecycleTests : IDisposable
     [InlineData(IdentityCreationStatus.Cancelled, false, null, CancelledNothingPending)]
     [InlineData(IdentityCreationStatus.Abandoned, true, null, AbandonedUnchanged)]
     [InlineData(IdentityCreationStatus.Abandoned, false, null, Abandoned)]
+    [InlineData(
+        IdentityCreationStatus.Unreadable,
+        false,
+        "FM did not answer the read of 'GameCurrentManager'.",
+        NotCheckedYet)]
+    [InlineData(
+        IdentityCreationStatus.Unreadable,
+        false,
+        null,
+        "The new manager could not be checked yet: FM could not be read. It is checked again when the career is loaded or continued.")]
     [InlineData(IdentityCreationStatus.None, true, null, null)]
     [InlineData(IdentityCreationStatus.AwaitingManager, false, "FM has not created the manager yet.", null)]
     public void EveryOutcome_HasItsOwnWords(
@@ -781,6 +925,19 @@ public sealed class SelectionLifecycleTests : IDisposable
         var outcome = new IdentityCreationOutcome(status, null, null, originalUnchanged, error);
 
         Assert.Equal(expected, SelectionLifecycle.Describe(outcome));
+    }
+
+    [Fact]
+    public void WhatCouldNotBeRead_IsNeverCalledAFailure()
+    {
+        var words = SelectionLifecycle.Describe(new IdentityCreationOutcome(
+            IdentityCreationStatus.Unreadable,
+            null,
+            null,
+            false,
+            "FM did not answer the read of 'GameCurrentManager'."));
+
+        Assert.DoesNotContain("failed", words, StringComparison.OrdinalIgnoreCase);
     }
 
     private ExistingPersonIdentityCreation Creation() =>

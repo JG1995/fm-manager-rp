@@ -654,7 +654,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void CompleteCreation_ManagerUnreadable_FailsAndKeepsThePendingJournal()
+    public void CompleteCreation_ManagerUnreadable_DecidesNothingAndKeepsThePendingJournal()
     {
         ApplyAndLetFmCreateTheManager(Player);
         var created = _fm.CurrentManager;
@@ -663,7 +663,8 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
 
         var outcome = _creation.CompleteCreation();
 
-        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.Equal(IdentityCreationStatus.Unreadable, outcome.Status);
+        Assert.False(outcome.Succeeded);
         Assert.Equal("FM did not answer 'GameCurrentManager'.", outcome.Error);
         Assert.Equal(OperationState.IdentityPending, outcome.Record!.State);
         Assert.False(outcome.OriginalUnchanged);
@@ -676,7 +677,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public void CompleteCreation_ManagerReadWithoutUsableUid_FailsAndKeepsThePendingJournal(int managerUid)
+    public void CompleteCreation_ManagerReadWithoutUsableUid_DecidesNothingAndKeepsThePendingJournal(int managerUid)
     {
         ApplyAndLetFmCreateTheManager(Player);
         _fm.CreateManagerFromAppliedNames(managerUid);
@@ -686,9 +687,9 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         _fm.CurrentManager = new CurrentManagerRead(CurrentManagerStatus.Read, null, null, null);
         var withoutManager = _creation.CompleteCreation();
 
-        Assert.Equal(IdentityCreationStatus.Failed, invalidUid.Status);
+        Assert.Equal(IdentityCreationStatus.Unreadable, invalidUid.Status);
         Assert.Equal("The career's manager could not be read.", invalidUid.Error);
-        Assert.Equal(IdentityCreationStatus.Failed, withoutManager.Status);
+        Assert.Equal(IdentityCreationStatus.Unreadable, withoutManager.Status);
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
     }
 
@@ -828,7 +829,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void CompleteCreation_PendingFromAnEarlierRun_WithUnreadableOriginal_FailsAndKeepsTheJournal()
+    public void CompleteCreation_PendingFromAnEarlierRun_WithUnreadableOriginal_DecidesNothingAndKeepsTheJournal()
     {
         ApplyAndLetFmCreateTheManager(Player);
         var journalBefore = File.ReadAllText(_journalPath);
@@ -836,7 +837,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
 
         var outcome = RestartedService().CompleteCreation();
 
-        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.Equal(IdentityCreationStatus.Unreadable, outcome.Status);
         Assert.Equal("FM did not answer 'UniqueId'.", outcome.Error);
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
     }
@@ -885,7 +886,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void CompleteCreation_OriginalUnreadable_FailsAndKeepsThePendingJournal()
+    public void CompleteCreation_OriginalUnreadable_DecidesNothing_AndAnAbsentOriginalFails_BothKeepingThePendingJournal()
     {
         ApplyAndLetFmCreateTheManager(Player);
         var journalBefore = File.ReadAllText(_journalPath);
@@ -896,7 +897,8 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         _people.Remove(1001);
         var absent = _creation.CompleteCreation();
 
-        Assert.Equal(IdentityCreationStatus.Failed, unreadable.Status);
+        // A read that failed says nothing; a read that worked and found nobody is an answer.
+        Assert.Equal(IdentityCreationStatus.Unreadable, unreadable.Status);
         Assert.Equal("FM did not answer 'UniqueId'.", unreadable.Error);
         Assert.False(unreadable.OriginalUnchanged);
         Assert.Equal(ManagerUid, unreadable.ManagerUid);
@@ -1073,7 +1075,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void CancelCreation_ManagerUnreadable_FailsAndKeepsThePendingJournal()
+    public void CancelCreation_ManagerUnreadable_DecidesNothingAndKeepsThePendingJournal()
     {
         Assert.True(_creation.Apply(Select(Player)).Succeeded);
         _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer 'GameCurrentManager'.");
@@ -1081,7 +1083,8 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
 
         var outcome = _creation.CancelCreation();
 
-        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.Equal(IdentityCreationStatus.Unreadable, outcome.Status);
+        Assert.Equal(OperationState.IdentityPending, outcome.Record!.State);
         Assert.Equal("FM did not answer 'GameCurrentManager'.", outcome.Error);
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
     }
@@ -1248,7 +1251,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void Resume_PendingWithUnreadableOriginalOrManager_FailsAndKeepsTheJournal()
+    public void Resume_PendingWithUnreadableOriginalOrManager_DecidesNothingAndKeepsTheJournal()
     {
         ApplyAndLetFmCreateTheManager(Player);
         var created = _fm.CurrentManager;
@@ -1260,9 +1263,9 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer 'GameCurrentManager'.");
         var unreadableManager = RestartedService().Resume();
 
-        Assert.Equal(IdentityCreationStatus.Failed, unreadableOriginal.Status);
+        Assert.Equal(IdentityCreationStatus.Unreadable, unreadableOriginal.Status);
         Assert.Equal("FM did not answer 'UniqueId'.", unreadableOriginal.Error);
-        Assert.Equal(IdentityCreationStatus.Failed, unreadableManager.Status);
+        Assert.Equal(IdentityCreationStatus.Unreadable, unreadableManager.Status);
         Assert.Equal("FM did not answer 'GameCurrentManager'.", unreadableManager.Error);
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
 
@@ -1391,7 +1394,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void Resume_VerifiedWithUnreadableOriginalOrManager_FailsAndKeepsTheJournal()
+    public void Resume_VerifiedWithUnreadableOriginalOrManager_DecidesNothingAndKeepsTheJournal()
     {
         ApplyAndLetFmCreateTheManager(Player);
         Assert.True(_creation.CompleteCreation().Succeeded);
@@ -1409,12 +1412,14 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         _fm.CurrentManager = new CurrentManagerRead(CurrentManagerStatus.Read, new PersonIdentity(0, string.Empty, string.Empty), null, null);
         var invalidManager = RestartedService().Resume();
 
-        foreach (var outcome in new[] { unreadableOriginal, absentOriginal, unreadableManager, invalidManager })
+        foreach (var outcome in new[] { unreadableOriginal, unreadableManager, invalidManager })
         {
-            Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+            Assert.Equal(IdentityCreationStatus.Unreadable, outcome.Status);
             Assert.Equal(OperationState.IdentityVerified, outcome.Record!.State);
             Assert.False(outcome.OriginalUnchanged);
         }
+
+        Assert.Equal(IdentityCreationStatus.Failed, absentOriginal.Status);
 
         Assert.Equal("FM did not answer 'UniqueId'.", unreadableOriginal.Error);
         Assert.Equal("FM did not answer 'GameCurrentManager'.", unreadableManager.Error);

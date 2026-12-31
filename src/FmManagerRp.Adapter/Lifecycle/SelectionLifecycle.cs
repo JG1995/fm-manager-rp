@@ -20,6 +20,7 @@ internal sealed class SelectionLifecycle
 
     private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan CompletionPatience = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan UnreadablePatience = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ResumeQuiet = TimeSpan.FromSeconds(2);
 
     private readonly ExistingPersonIdentityCreation _creation;
@@ -77,6 +78,12 @@ internal sealed class SelectionLifecycle
             IdentityCreationStatus.Abandoned => outcome.OriginalUnchanged
                 ? "The existing-person selection was not used for a manager and is no longer pending; the original person is unchanged."
                 : "An earlier existing-person selection was not used for a manager and is no longer pending.",
+
+            // Nothing was decided, so this is no failure of the operation and is not worded as one.
+            IdentityCreationStatus.Unreadable =>
+                "The new manager could not be checked yet: "
+                + (string.IsNullOrWhiteSpace(outcome.Error) ? "FM could not be read" : outcome.Error.TrimEnd('.', ' '))
+                + ". It is checked again when the career is loaded or continued.",
 
             // FM also adds and aborts managers this plugin has no part in.
             _ => null,
@@ -136,14 +143,16 @@ internal sealed class SelectionLifecycle
         else if (_addManagerSeen && _completion is null)
         {
             _addManagerSeen = false;
-            Run(_creation.CompleteCreation, outcome => OnCompletionAttempt(outcome, since: now));
+            Run(_creation.CompleteCreation, outcome => OnCompletionAttempt(outcome, since: now, unreadableSince: null));
         }
         else if (_completion is { } completion)
         {
             _addManagerSeen = false;
             if (now >= completion.NextAttempt)
             {
-                Run(_creation.CompleteCreation, outcome => OnCompletionAttempt(outcome, completion.Since));
+                Run(
+                    _creation.CompleteCreation,
+                    outcome => OnCompletionAttempt(outcome, completion.Since, completion.UnreadableSince));
             }
         }
         else if (_resumeDue <= now)
@@ -154,7 +163,9 @@ internal sealed class SelectionLifecycle
         }
     }
 
-    private void OnCompletionAttempt(IdentityCreationOutcome outcome, TimeSpan since)
+    /// <param name="since">When the completion began.</param>
+    /// <param name="unreadableSince">Since when every attempt found FM unreadable; null when the last one was answered.</param>
+    private void OnCompletionAttempt(IdentityCreationOutcome outcome, TimeSpan since, TimeSpan? unreadableSince)
     {
         if (outcome.Status != IdentityCreationStatus.None)
         {
@@ -164,28 +175,40 @@ internal sealed class SelectionLifecycle
             _resumeDue = null;
         }
 
-        if (outcome.Status != IdentityCreationStatus.AwaitingManager)
-        {
-            _completion = null;
-            Tell(outcome);
-            return;
-        }
-
         var now = _clock();
-        if (now - since >= CompletionPatience)
+        switch (outcome.Status)
         {
-            // The journal is untouched, so a later load or continue still decides the operation.
-            _completion = null;
-            Report(GaveUp);
-            return;
+            case IdentityCreationStatus.AwaitingManager when now - since >= CompletionPatience:
+                // The journal is untouched, so a later load or continue still decides the operation.
+                _completion = null;
+                Report(GaveUp);
+                break;
+            case IdentityCreationStatus.AwaitingManager:
+                _completion = new Completion(since, now + RetryInterval, UnreadableSince: null);
+                break;
+            case IdentityCreationStatus.Unreadable when now - (unreadableSince ?? now) < UnreadablePatience:
+                // The first attempts run while FM is busiest: a read it did not answer decides
+                // nothing, so it is asked again like a manager that is not there yet.
+                _completion = new Completion(since, now + RetryInterval, unreadableSince ?? now);
+                break;
+            default:
+                _completion = null;
+                Tell(outcome);
+                break;
         }
-
-        _completion = new Completion(since, now + RetryInterval);
     }
 
+    /// <summary>
+    /// Tells an outcome. That FM could not be read is told once, not at every attempt that finds
+    /// the same: nothing changed in between.
+    /// </summary>
     private void Tell(IdentityCreationOutcome outcome)
     {
-        if (Describe(outcome) is { } words)
+        if (outcome.Status == IdentityCreationStatus.Unreadable)
+        {
+            TellNews(outcome);
+        }
+        else if (Describe(outcome) is { } words)
         {
             Report(words);
         }
@@ -234,5 +257,6 @@ internal sealed class SelectionLifecycle
     }
 
     /// <summary>A completion that waits for FM to say who the manager is.</summary>
-    private readonly record struct Completion(TimeSpan Since, TimeSpan NextAttempt);
+    /// <param name="UnreadableSince">Since when every attempt found FM unreadable; null when the last one was answered.</param>
+    private readonly record struct Completion(TimeSpan Since, TimeSpan NextAttempt, TimeSpan? UnreadableSince);
 }
