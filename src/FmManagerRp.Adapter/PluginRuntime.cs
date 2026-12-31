@@ -99,12 +99,13 @@ internal sealed class PluginRuntime : IDisposable
         var personaSources = new PersonaSourceCache();
         var compatibility = new SelectionCompatibility(new LiveSelectionRuntimeProbe(host.Gateway, dispatcher));
         var search = new PersonSearchService(game, directory, () => clock.Elapsed);
-        // A normal run asks FM for nothing it does not use; the probes are for the trace alone.
-        var profiles = new PersonProfileReader(
-            game,
-            directory,
-            personaSources,
-            trace.Enabled ? SelectionContract.Person.TraceProbes : Array.Empty<string>());
+        IPersonProfilePort profiles = new PersonProfileReader(game, directory, personaSources);
+        if (trace.Enabled)
+        {
+            // A normal run asks FM for nothing it does not use; the probes are for the trace alone.
+            profiles = new TraceProbingProfilePort(profiles, game, directory);
+        }
+
         var currentManager = new CurrentManagerReader(game, directory);
         var creationPort = new LiveManagerCreationPort(
             game,

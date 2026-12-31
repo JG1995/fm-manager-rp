@@ -25,22 +25,12 @@ internal sealed class PersonProfileReader : IPersonProfilePort
     private readonly IGameInterop _interop;
     private readonly PersonDirectory _directory;
     private readonly PersonaSourceCache _personaSources;
-    private readonly IReadOnlyList<string> _traceProbes;
 
-    /// <param name="traceProbes">
-    /// Properties of the person to ask besides the ones the record is built from. Their answers are
-    /// never looked at: asking is what puts them into the interop trace.
-    /// </param>
-    public PersonProfileReader(
-        IGameInterop interop,
-        PersonDirectory directory,
-        PersonaSourceCache personaSources,
-        IReadOnlyList<string>? traceProbes = null)
+    public PersonProfileReader(IGameInterop interop, PersonDirectory directory, PersonaSourceCache personaSources)
     {
         _interop = interop ?? throw new ArgumentNullException(nameof(interop));
         _directory = directory ?? throw new ArgumentNullException(nameof(directory));
         _personaSources = personaSources ?? throw new ArgumentNullException(nameof(personaSources));
-        _traceProbes = traceProbes ?? Array.Empty<string>();
     }
 
     public CreationReadResult<PersonRecord> ReadPerson(int uid, int? recordHint)
@@ -107,7 +97,7 @@ internal sealed class PersonProfileReader : IPersonProfilePort
         }
     }
 
-    private ReadStage AskProfile(FmReference person)
+    private static ReadStage AskProfile(FmReference person)
     {
         var stage = new ReadStage();
         LivePerson.AskIdentity(stage, person);
@@ -124,11 +114,6 @@ internal sealed class PersonProfileReader : IPersonProfilePort
         stage.Add(person, SelectionContract.Person.ContextJob);
         stage.Add(person, SelectionContract.Person.CareerStatsPerSeason);
         stage.Add(person, SelectionContract.Person.StaffHistory);
-        foreach (var probe in _traceProbes)
-        {
-            stage.Add(person, probe);
-        }
-
         return stage;
     }
 

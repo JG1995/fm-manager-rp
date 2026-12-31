@@ -151,7 +151,7 @@ public sealed class PersonProfileReaderTests
     }
 
     [Fact]
-    public void ReadPerson_WithoutTraceProbes_AsksOnlyWhatItUses()
+    public void ReadPerson_AsksOnlyWhatItUses_AndNeverATraceProbe()
     {
         AddAda();
 
@@ -160,54 +160,6 @@ public sealed class PersonProfileReaderTests
         Assert.DoesNotContain(
             Interop.Reads.SelectMany(batch => batch),
             request => SelectionContract.Person.TraceProbes.Contains(request.Property));
-    }
-
-    [Fact]
-    public void ReadPerson_WithTraceProbes_AsksThemOfThePerson_SoTheirAnswersReachTheTrace()
-    {
-        var person = AddAda();
-
-        new PersonProfileReader(Interop, _directory, _personaSources, SelectionContract.Person.TraceProbes)
-            .ReadPerson(Uid, Index);
-
-        var asked = Interop.Reads[0].Where(request => SelectionContract.Person.TraceProbes.Contains(request.Property)).ToArray();
-        Assert.Equal(
-            SelectionContract.Person.TraceProbes.OrderBy(name => name, StringComparer.Ordinal),
-            asked.Select(request => request.Property).OrderBy(name => name, StringComparer.Ordinal));
-        Assert.All(asked, request => Assert.Equal(person, request.Target));
-        Assert.All(asked, request => Assert.False(request.KeepNative));
-    }
-
-    [Fact]
-    public void TraceProbe_WhateverFmAnswersToIt_ChangesNothingAboutTheRecord()
-    {
-        var person = AddAda();
-        _career.Set(person, "Nation", InteropValue.FromReference(_career.Nation(1, "Nigeria")));
-        _career.Set(person, "CareerStatsPerSeason", new InteropListValue(new InteropValue[]
-        {
-            FakeCareer.Row(
-                ("SeasonYearLong", InteropValue.FromString("2013/14")),
-                ("Appearances", InteropValue.FromInteger(9)),
-                ("Goals", InteropValue.FromInteger(2))),
-        }));
-        var withoutProbes = NewReader().ReadPerson(Uid, Index);
-
-        // One probe each: unanswered (never scripted), failed, unknown in this build, empty, and answered.
-        _career.Set(person, "JobHistory", ChannelAnswer.Failed("FM did not answer in time."));
-        _career.Set(person, "ManagerHistory", ChannelAnswer.UnknownProperty("ManagerHistory", "FM.UI.PersonReference"));
-        _career.Set(person, "CareerStatsPerSeasonLeagueOnly", InteropValue.Null);
-        _career.Set(person, "NationOfBirth", InteropValue.FromReference(_career.Nation(2, "England")));
-        var withProbes = new PersonProfileReader(Interop, _directory, _personaSources, SelectionContract.Person.TraceProbes)
-            .ReadPerson(Uid, Index);
-
-        Assert.True(withProbes.Succeeded);
-        Assert.Null(withProbes.Error);
-        Assert.Equal(withoutProbes.Value!.Identity, withProbes.Value!.Identity);
-        Assert.Equal(withoutProbes.Value.Traits, withProbes.Value.Traits);
-        Assert.Equal(withoutProbes.Value.Details, withProbes.Value.Details);
-        Assert.Equal(withoutProbes.Value.History!.Playing, withProbes.Value.History!.Playing);
-        Assert.Equal(withoutProbes.Value.History.NonPlaying, withProbes.Value.History.NonPlaying);
-        Assert.Equal(withoutProbes.Value.RecordHint, withProbes.Value.RecordHint);
     }
 
     [Fact]
