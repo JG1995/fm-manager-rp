@@ -200,6 +200,9 @@ internal static class SelectionContract
         /// <summary>The index shares its pair with the table, which takes the top byte.</summary>
         public const int MaxIndex = 0x00FF_FFFF;
 
+        /// <summary>How far the table is shifted above the index in that pair.</summary>
+        public const int TableShift = 24;
+
         /// <summary>The kind of reference (<c>UiRecordID</c>).</summary>
         public static uint KindKey { get; } = FourCharacterCode.Of("110 ");
 

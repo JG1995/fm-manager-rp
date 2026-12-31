@@ -49,9 +49,8 @@ public sealed class PersonDirectoryTests
 
         Assert.True(PersonDirectory.TryGetRecordHint(person, out var read));
         Assert.Equal(hint, read);
-        Assert.True(new InteropReferenceValue(person).TryGetDatabaseRecord(out var table, out var index));
-        Assert.Equal(1, table);
-        Assert.Equal(hint, index);
+        Assert.True(person.TryGetValue(DatabaseRecord, out var packed));
+        Assert.Equal((1 << 24) | hint, packed);
     }
 
     [Theory]

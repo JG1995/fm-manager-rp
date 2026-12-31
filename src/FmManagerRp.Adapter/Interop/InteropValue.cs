@@ -31,29 +31,7 @@ public sealed record InteropRecordValue(IReadOnlyDictionary<string, InteropValue
 public sealed record InteropFloatValue(double Value) : InteropValue;
 
 /// <summary>A game object, such as a person on a list or a team in a history row.</summary>
-public sealed record InteropReferenceValue(FmReference Reference) : InteropValue
-{
-    private static readonly uint DatabaseRecordKey = FourCharacterCode.Of("dref");
-
-    /// <summary>
-    /// The database record the reference names: its table in the top byte and its index in the
-    /// career below. False for a reference that is not a database record.
-    /// </summary>
-    public bool TryGetDatabaseRecord(out int table, out int index)
-    {
-        if (Reference.TryGetValue(DatabaseRecordKey, out var packed))
-        {
-            var value = unchecked((uint)packed);
-            table = (int)(value >> 24);
-            index = (int)(value & 0x00FF_FFFF);
-            return true;
-        }
-
-        table = 0;
-        index = 0;
-        return false;
-    }
-}
+public sealed record InteropReferenceValue(FmReference Reference) : InteropValue;
 
 /// <summary>
 /// A value of a type the adapter does not take apart, such as a date. Its text is what FM itself

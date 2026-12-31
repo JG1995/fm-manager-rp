@@ -40,7 +40,7 @@ internal sealed class PersonDirectory
 
         pairs.Add(new FmReferencePair(
             SelectionContract.Record.DatabaseRecordKey,
-            (SelectionContract.Record.PersonTable << 24) | hint));
+            (SelectionContract.Record.PersonTable << SelectionContract.Record.TableShift) | hint));
         return new FmReference(SelectionContract.Person.Type, pairs);
     }
 
@@ -51,11 +51,14 @@ internal sealed class PersonDirectory
     public static bool TryGetRecordHint(FmReference reference, out int hint)
     {
         ArgumentNullException.ThrowIfNull(reference);
-        if (new InteropReferenceValue(reference).TryGetDatabaseRecord(out var table, out var index)
-            && table == SelectionContract.Record.PersonTable)
+        if (reference.TryGetValue(SelectionContract.Record.DatabaseRecordKey, out var packed))
         {
-            hint = index;
-            return true;
+            var record = unchecked((uint)packed);
+            if (record >> SelectionContract.Record.TableShift == SelectionContract.Record.PersonTable)
+            {
+                hint = (int)(record & SelectionContract.Record.MaxIndex);
+                return true;
+            }
         }
 
         hint = 0;

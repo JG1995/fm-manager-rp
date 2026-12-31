@@ -147,6 +147,8 @@ public sealed class SelectionContractTests
         Assert.Equal(FourCharacterCode.Of("dref"), SelectionContract.Record.DatabaseRecordKey);
         Assert.Equal(28, SelectionContract.Record.DatabaseRecordKind);
         Assert.Equal(1, SelectionContract.Record.PersonTable);
+        Assert.Equal(24, SelectionContract.Record.TableShift);
+        Assert.Equal(0x00FF_FFFF, SelectionContract.Record.MaxIndex);
     }
 
     /// <summary>A search, a profile read and a manager read over a person who has every kind of detail and history.</summary>
