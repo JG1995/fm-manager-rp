@@ -48,8 +48,7 @@ public static class IdentityVerifier
         if (string.IsNullOrWhiteSpace(expected.FirstName)
             || string.IsNullOrWhiteSpace(expected.SecondName)
             || !SameText(manager.Surname, expected.SecondName)
-            || !(SameText(manager.Name, expected.FirstName.Trim() + " " + expected.SecondName.Trim())
-                || SameText(manager.Name, expected.SecondName.Trim() + " " + expected.FirstName.Trim())))
+            || !(SameText(manager.Name, expected.DisplayName) || SameText(manager.Name, expected.SurnameFirstDisplayName)))
         {
             return IdentityVerificationResult.Failure(NameMismatch);
         }

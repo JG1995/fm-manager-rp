@@ -161,6 +161,12 @@ public sealed class ManagerPersonaTests
     }
 
     [Fact]
+    public void SurnameFirstDisplayName_JoinsSecondAndFirstNameWithOneSpace()
+    {
+        Assert.Equal("Son Heung-Min", TestPeople.Persona("Heung-Min", "Son").SurnameFirstDisplayName);
+    }
+
+    [Fact]
     public void TryFromIdentity_NullIdentity_Throws()
     {
         Assert.Throws<ArgumentNullException>(() => ManagerPersona.TryFromIdentity(null!, out _, out _));

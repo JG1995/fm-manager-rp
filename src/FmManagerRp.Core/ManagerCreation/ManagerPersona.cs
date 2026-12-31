@@ -31,6 +31,9 @@ public sealed record ManagerPersona(
 
     public string DisplayName => FirstName + " " + SecondName;
 
+    /// <summary>The two names in the order FM uses for the people it shows surname first.</summary>
+    public string SurnameFirstDisplayName => SecondName + " " + FirstName;
+
     /// <summary>The persona of a person of whom only the identity is known: the names, and every other field left to the user.</summary>
     public static bool TryFromIdentity(PersonIdentity identity, out ManagerPersona? persona, out string? reason) =>
         TryPlan(identity, null, out persona, out reason);
