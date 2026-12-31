@@ -423,7 +423,8 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     {
         var content = OpenNameStep();
         _fm.ApplyResult = PersonaApplyResult.Failed(
-            "FM did not take the selected names: The second-name box was not found. The name fields hold what they held before.");
+            "FM did not take the selected names: The second-name box was not found. The name fields hold what they held before.",
+            formUnchanged: true);
         using var host = Host();
         host.Tick();
 

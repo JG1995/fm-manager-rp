@@ -50,6 +50,7 @@ public sealed class LiveManagerCreationPortTests
 
         Assert.True(result.Succeeded);
         Assert.Null(result.Error);
+        Assert.False(result.FormUnchanged);
         Assert.Equal("Álex", fixture.Screen.FirstName);
         Assert.Equal("Sørensen", fixture.Screen.SecondName);
         Assert.Equal(
@@ -102,6 +103,7 @@ public sealed class LiveManagerCreationPortTests
         Assert.False(result.Succeeded);
         Assert.Equal("Open the name step of manager creation before applying an existing person.", result.Error);
         Assert.Empty(result.Refused);
+        Assert.True(result.FormUnchanged);
         Assert.Equal(new[] { "IsNameStepOpen" }, fixture.Screen.Calls);
     }
 
@@ -117,6 +119,7 @@ public sealed class LiveManagerCreationPortTests
         Assert.Equal(
             "The name fields of manager creation could not be read, so nothing was filled in: The first-name box holds no text field.",
             result.Error);
+        Assert.True(result.FormUnchanged);
         Assert.Equal(new[] { "IsNameStepOpen", "ReadNames" }, fixture.Screen.Calls);
     }
 
@@ -138,6 +141,7 @@ public sealed class LiveManagerCreationPortTests
         Assert.Equal("Typed", fixture.Screen.FirstName);
         Assert.Equal("Before", fixture.Screen.SecondName);
         Assert.Empty(result.Refused);
+        Assert.True(result.FormUnchanged);
         Assert.DoesNotContain(fixture.Screen.Calls, call => call.StartsWith("SetGender", StringComparison.Ordinal));
         Assert.DoesNotContain(fixture.Screen.Calls, call => call.StartsWith("SetDateOfBirth", StringComparison.Ordinal));
     }
@@ -157,6 +161,7 @@ public sealed class LiveManagerCreationPortTests
             "FM did not take the selected names: The name fields hold “Álex” and “Sorensen” instead of “Álex” and “Sørensen”. "
             + "The name fields hold what they held before.",
             result.Error);
+        Assert.True(result.FormUnchanged);
         Assert.Equal("Typed", fixture.Screen.FirstName);
         Assert.Equal("Before", fixture.Screen.SecondName);
     }
@@ -195,6 +200,7 @@ public sealed class LiveManagerCreationPortTests
             "FM did not take the selected names: The second-name box was not found. "
             + "The name fields could not be put back either (The second-name box was not found.); check both before continuing.",
             result.Error);
+        Assert.False(result.FormUnchanged);
         Assert.Equal("Typed", fixture.Screen.FirstName);
     }
 
@@ -307,6 +313,7 @@ public sealed class LiveManagerCreationPortTests
             "FM's manager creation could not be reached: The main-thread dispatch did not complete before the timeout.",
             result.Error);
         Assert.Empty(fixture.Screen.Calls);
+        Assert.True(result.FormUnchanged);
     }
 
     [Fact]
@@ -319,6 +326,23 @@ public sealed class LiveManagerCreationPortTests
         var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
 
         Assert.Equal("FM's manager creation could not be reached: The panel is gone.", result.Error);
+    }
+
+    [Fact]
+    public void ApplyIdentity_WhenTheGamesThreadStallsAfterTheNamesWereWritten_DoesNotClaimTheFormIsUnchanged()
+    {
+        var fixture = new Fixture();
+        fixture.Screen.FirstName = "Typed";
+        fixture.Screen.SecondName = "Before";
+
+        // The step is open, the names are read and written; then the game's thread stops answering.
+        fixture.Dispatcher.FailAfter(3, new TimeoutException("The main-thread dispatch did not complete before the timeout."));
+
+        var result = fixture.Port.ApplyIdentity(Alex, AlexNames);
+
+        Assert.False(result.Succeeded);
+        Assert.False(result.FormUnchanged);
+        Assert.Equal("Álex", fixture.Screen.FirstName);
     }
 
     [Fact]

@@ -25,11 +25,20 @@ public static class CreationReadResult
 /// The result of carrying out a persona plan in FM's manager creation. <see cref="Refused"/> names
 /// the optional fields the plan fills that FM did not take; the user fills those.
 /// </summary>
-public sealed record PersonaApplyResult(bool Succeeded, IReadOnlyList<PersonaField> Refused, string? Error)
+/// <param name="FormUnchanged">
+/// Whether manager creation still holds what it held before the attempt: nothing was written, or the
+/// names were put back. False once something was written and could not be undone.
+/// </param>
+public sealed record PersonaApplyResult(
+    bool Succeeded,
+    IReadOnlyList<PersonaField> Refused,
+    string? Error,
+    bool FormUnchanged)
 {
-    public static PersonaApplyResult Applied(IReadOnlyList<PersonaField> refused) => new(true, refused, null);
+    public static PersonaApplyResult Applied(IReadOnlyList<PersonaField> refused) => new(true, refused, null, false);
 
-    public static PersonaApplyResult Failed(string error) => new(false, Array.Empty<PersonaField>(), error);
+    public static PersonaApplyResult Failed(string error, bool formUnchanged) =>
+        new(false, Array.Empty<PersonaField>(), error, formUnchanged);
 }
 
 public enum CurrentManagerStatus

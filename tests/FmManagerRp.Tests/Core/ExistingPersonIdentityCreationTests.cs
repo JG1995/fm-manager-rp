@@ -469,7 +469,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     [Fact]
     public void Apply_FmDoesNotAcceptTheIdentity_AbandonsAndClearsTheJournal()
     {
-        _fm.ApplyResult = PersonaApplyResult.Failed("FM's manager creation is not open.");
+        _fm.ApplyResult = PersonaApplyResult.Failed("FM's manager creation is not open.", formUnchanged: true);
 
         var outcome = _creation.Apply(Select(Player));
 
@@ -480,6 +480,86 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Equal(1001, outcome.Operation.OriginalUid);
         Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
         Assert.Single(_fm.Applied);
+    }
+
+    [Fact]
+    public void Apply_SecondSelectionThatFmRefuses_KeepsTheFirst_WhenTheFormHoldsWhatItHeld()
+    {
+        // The form still shows the first selection's names, so the user finishes creation with them.
+        var first = _creation.Apply(Select(Staff)).Operation;
+        var journalAfterTheFirst = File.ReadAllText(_journalPath);
+        _fm.ApplyResult = PersonaApplyResult.Failed(
+            "FM did not take the selected names: The second-name box was not found. The name fields hold what they held before.",
+            formUnchanged: true);
+
+        var outcome = _creation.Apply(Select(Player));
+
+        Assert.Equal(SelectionApplyStatus.Failed, outcome.Status);
+        Assert.Equal(
+            "FM did not take the selected names: The second-name box was not found. The name fields hold what they held before. "
+            + "The earlier selection of 若林 蓮 is still in place.",
+            outcome.Error);
+        Assert.Equal(first, outcome.Operation);
+        Assert.Equal(journalAfterTheFirst, File.ReadAllText(_journalPath));
+
+        // The first selection is verified as if the second had never been tried, its original still captured.
+        _fm.ApplyResult = PersonaApplyResult.Applied(Array.Empty<PersonaField>());
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "若林 蓮", "蓮"), ManagerRecordHint);
+        var completed = _creation.CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Verified, completed.Status);
+        Assert.Equal(1003, completed.Record!.OriginalUid);
+        Assert.True(completed.OriginalUnchanged);
+    }
+
+    [Fact]
+    public void Apply_SecondSelectionThatFmRefuses_AbandonsBoth_WhenTheFormCouldNotBePutBack()
+    {
+        Assert.True(_creation.Apply(Select(Staff)).Succeeded);
+        _fm.ApplyResult = PersonaApplyResult.Failed(
+            "FM did not take the selected names: boom The name fields could not be put back either (boom); check both before continuing.",
+            formUnchanged: false);
+
+        var outcome = _creation.Apply(Select(Player));
+
+        Assert.Equal(SelectionApplyStatus.Failed, outcome.Status);
+        Assert.DoesNotContain("still in place", outcome.Error, StringComparison.Ordinal);
+        Assert.Equal(OperationState.Abandoned, outcome.Operation!.State);
+        Assert.Equal(1001, outcome.Operation.OriginalUid);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
+    }
+
+    [Fact]
+    public void Apply_SelectionThatFmRefuses_DoesNotBringBackAPendingOperationOfAnEarlierRun()
+    {
+        Assert.True(_creation.Apply(Select(Staff)).Succeeded);
+        var restarted = RestartedService();
+        _fm.ApplyResult = PersonaApplyResult.Failed("FM's manager creation is not open.", formUnchanged: true);
+
+        var outcome = restarted.Apply(Select(Player));
+
+        // What the form holds is not that operation's: this run never filled it in.
+        Assert.Equal(SelectionApplyStatus.Failed, outcome.Status);
+        Assert.Equal("FM's manager creation is not open.", outcome.Error);
+        Assert.Equal(OperationState.Abandoned, outcome.Operation!.State);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
+    }
+
+    [Fact]
+    public void Apply_SecondSelectionThatFmRefuses_AbandonsBoth_WhenTheFirstCannotBeJournaledAgain()
+    {
+        Assert.True(_creation.Apply(Select(Staff)).Succeeded);
+        _fm.ApplyResult = PersonaApplyResult.Failed("FM's manager creation is not open.", formUnchanged: true);
+        _fm.BeforeApply = BlockJournalWrites;
+
+        var outcome = _creation.Apply(Select(Player));
+        UnblockJournalWrites();
+
+        Assert.Equal(SelectionApplyStatus.Failed, outcome.Status);
+        Assert.Equal("FM's manager creation is not open.", outcome.Error);
+        Assert.Equal(OperationState.Abandoned, outcome.Operation!.State);
+        Assert.Equal(1001, outcome.Operation.OriginalUid);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
     }
 
     [Theory]

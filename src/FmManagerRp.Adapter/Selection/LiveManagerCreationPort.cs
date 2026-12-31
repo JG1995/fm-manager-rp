@@ -50,10 +50,16 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
         ArgumentNullException.ThrowIfNull(person);
         ArgumentNullException.ThrowIfNull(plan);
 
-        var namesError = Set(() => _screen.IsNameStepOpen() ? null : NameStepClosed) ?? FillNames(plan);
-        if (namesError is not null)
+        var stepClosed = Set(() => _screen.IsNameStepOpen() ? null : NameStepClosed);
+        if (stepClosed is not null)
         {
-            return PersonaApplyResult.Failed(namesError);
+            // Nothing was written yet.
+            return PersonaApplyResult.Failed(stepClosed, formUnchanged: true);
+        }
+
+        if (FillNames(plan) is { } namesNotFilled)
+        {
+            return namesNotFilled;
         }
 
         var refused = new List<PersonaField>();
@@ -104,13 +110,18 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
         return LiveValue.IsEmpty(flag) ? null : UnknownKindOfGame + LiveValue.Problem(flag, "a yes/no value");
     }
 
-    /// <summary>Writes both names and reads them back; on any doubt both fields get back what they held. Null when FM took them.</summary>
-    private string? FillNames(ManagerPersona names)
+    /// <summary>
+    /// Writes both names and reads them back; on any doubt both fields get back what they held. Null
+    /// when FM took them; otherwise the failure, which says whether the fields hold what they held.
+    /// </summary>
+    private PersonaApplyResult? FillNames(ManagerPersona names)
     {
         var before = ReadNames();
         if (!before.Succeeded)
         {
-            return "The name fields of manager creation could not be read, so nothing was filled in: " + before.Error;
+            return PersonaApplyResult.Failed(
+                "The name fields of manager creation could not be read, so nothing was filled in: " + before.Error,
+                formUnchanged: true);
         }
 
         var error = WriteNames(names.FirstName, names.SecondName);
@@ -120,9 +131,11 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
         }
 
         var restoreError = WriteNames(before.FirstName, before.SecondName);
-        return "FM did not take the selected names: " + error + (restoreError is null
-            ? " The name fields hold what they held before."
-            : " The name fields could not be put back either (" + restoreError + "); check both before continuing.");
+        return PersonaApplyResult.Failed(
+            "FM did not take the selected names: " + error + (restoreError is null
+                ? " The name fields hold what they held before."
+                : " The name fields could not be put back either (" + restoreError + "); check both before continuing."),
+            formUnchanged: restoreError is null);
     }
 
     private string? WriteNames(string firstName, string secondName)

@@ -23,8 +23,11 @@ internal sealed class CapturedOriginal
     public void Capture(PersonRecord original) => _captured = original;
 
     /// <summary>True when this run applied the operation, which is when its original was captured.</summary>
-    public bool WasCapturedFor(OperationRecord record) =>
-        _captured is not null && _captured.Identity.Uid == record.OriginalUid;
+    public bool WasCapturedFor(OperationRecord record) => CapturedFor(record) is not null;
+
+    /// <summary>The original captured for the operation, or null when this run did not apply it.</summary>
+    public PersonRecord? CapturedFor(OperationRecord record) =>
+        _captured is not null && _captured.Identity.Uid == record.OriginalUid ? _captured : null;
 
     /// <summary>Reads the journaled original live. <paramref name="isAbsent"/> is true when the read worked and the career has no such person.</summary>
     public PersonRecord? Read(OperationRecord record, out string error, out bool isAbsent)

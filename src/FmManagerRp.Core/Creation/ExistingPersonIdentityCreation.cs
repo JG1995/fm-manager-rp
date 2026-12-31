@@ -68,7 +68,7 @@ public sealed class ExistingPersonIdentityCreation
             return SelectionApplyOutcome.Rejected(compatibilityError);
         }
 
-        var refused = _applyGuard.Refusal();
+        var refused = _applyGuard.Refusal(out var superseded);
         if (refused is not null)
         {
             return refused;
@@ -109,11 +109,17 @@ public sealed class ExistingPersonIdentityCreation
         var applied = _managerCreation.ApplyIdentity(live, plan);
         if (!applied.Succeeded)
         {
+            var refusal = applied.Error ?? "FM did not accept the selected identity.";
+            if (applied.FormUnchanged && StillInPlace(superseded) is { } earlier)
+            {
+                return SelectionApplyOutcome.Failed(
+                    $"{refusal} The earlier selection of {earlier.Identity.Name} is still in place.",
+                    plan,
+                    superseded);
+            }
+
             var remaining = AbandonPending(pending, out var cleanupError);
-            return SelectionApplyOutcome.Failed(
-                Combine(applied.Error ?? "FM did not accept the selected identity.", cleanupError),
-                plan,
-                remaining);
+            return SelectionApplyOutcome.Failed(Combine(refusal, cleanupError), plan, remaining);
         }
 
         _original.Capture(live);
@@ -205,6 +211,19 @@ public sealed class ExistingPersonIdentityCreation
                 record.NewManagerUid),
         };
     }
+
+    /// <summary>
+    /// Puts the selection this run applied before back into the journal, after a later one that had
+    /// replaced it there failed without changing the form: the form still holds its values, so its
+    /// manager must still be verified. Returns its original, or null when there is no such selection
+    /// or it could not be journaled again.
+    /// </summary>
+    private PersonRecord? StillInPlace(OperationRecord? superseded) =>
+        superseded is not null
+        && _original.CapturedFor(superseded) is { } earlier
+        && _journal.Write(superseded).Succeeded
+            ? earlier
+            : null;
 
     /// <summary>Returns the pending identity operation, or null with the outcome that says why none can continue.</summary>
     private OperationRecord? PendingOperation(out IdentityCreationOutcome? nothingPending)

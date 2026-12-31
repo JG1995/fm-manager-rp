@@ -25,8 +25,15 @@ internal sealed class SelectionApplyGuard
         _journal = journal;
     }
 
-    /// <summary>Says why a selection cannot be applied now, or null when it can.</summary>
-    public SelectionApplyOutcome? Refusal() => WrongMoment() ?? EarlierOperationBlocking();
+    /// <summary>
+    /// Says why a selection cannot be applied now, or null when it can. <paramref name="superseded"/>
+    /// is then the pending operation the new one replaces in the journal, when there is one.
+    /// </summary>
+    public SelectionApplyOutcome? Refusal(out OperationRecord? superseded)
+    {
+        superseded = null;
+        return WrongMoment() ?? EarlierOperationBlocking(out superseded);
+    }
 
     /// <summary>
     /// Says why the running game is not at the one moment a selection is for, or null when it is: a
@@ -54,8 +61,9 @@ internal sealed class SelectionApplyGuard
     /// Says why an operation journaled earlier forbids a new one, or null when it does not. The career
     /// has no manager at this point, so a pending operation was never finished.
     /// </summary>
-    private SelectionApplyOutcome? EarlierOperationBlocking()
+    private SelectionApplyOutcome? EarlierOperationBlocking(out OperationRecord? superseded)
     {
+        superseded = null;
         var journalRead = _journal.Read();
         if (journalRead.Status == JournalReadStatus.Missing)
         {
@@ -76,6 +84,7 @@ internal sealed class SelectionApplyGuard
                 return null;
             case OperationState.IdentityPending:
                 // Never finished: the user picked someone else or reopened the selector.
+                superseded = earlier;
                 return null;
             default:
                 // The history and retirement steps still need this journal.
