@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using FmManagerRp.Adapter.Fm;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
@@ -140,7 +139,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
 
     private object? FindNameStepContent()
     {
-        var root = ManagerCreationScreen.FindNameStepDocument(_ui);
+        var root = _ui.FindNameStepDocument();
         var element = root is null ? null : _ui.Find(root, SelectionContract.ManagerCreation.FirstNameTemplate);
         while (element is not null && _ui.Name(element) != SelectionContract.ManagerCreation.StepContent)
         {
@@ -170,7 +169,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private void OpenSelector()
     {
         // The dialog goes on the modal layer of the document the step is in.
-        if (_disposed || _selector is not null || ManagerCreationScreen.FindNameStepDocument(_ui) is not { } root)
+        if (_disposed || _selector is not null || _ui.FindNameStepDocument() is not { } root)
         {
             return;
         }

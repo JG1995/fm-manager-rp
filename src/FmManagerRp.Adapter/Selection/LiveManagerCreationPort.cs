@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using FmManagerRp.Adapter.Fm;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;

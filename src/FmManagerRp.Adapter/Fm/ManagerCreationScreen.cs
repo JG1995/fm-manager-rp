@@ -6,33 +6,6 @@ using FmManagerRp.Adapter.UI;
 
 namespace FmManagerRp.Adapter.Fm;
 
-/// <summary>The text of the two name boxes of FM's manager creation, or why they could not be read.</summary>
-internal sealed record ManagerNamesRead(bool Succeeded, string FirstName, string SecondName, string? Error)
-{
-    public static ManagerNamesRead Of(string firstName, string secondName) => new(true, firstName, secondName, null);
-
-    public static ManagerNamesRead Failed(string error) => new(false, string.Empty, string.Empty, error);
-}
-
-/// <summary>
-/// The Name step of FM's manager creation, filled the way the user fills it: through FM's own
-/// controls, whose events keep the wizard's count of filled fields right. Main thread only. No
-/// method throws; a setter answers null when FM took the value and otherwise says why not.
-/// </summary>
-internal interface IManagerCreationScreen
-{
-    bool IsNameStepOpen();
-
-    ManagerNamesRead ReadNames();
-
-    string? SetNames(string firstName, string secondName);
-
-    string? SetGender(bool female);
-
-    /// <param name="nativeGameDate">FM's own date value, as a read of a person's date of birth kept it.</param>
-    string? SetDateOfBirth(object nativeGameDate);
-}
-
 /// <summary>FM's controls of the Name step, found by the names FM gives them and called by reflection.</summary>
 internal sealed class ManagerCreationScreen : IManagerCreationScreen
 {
@@ -45,26 +18,11 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
         _types = types ?? throw new ArgumentNullException(nameof(types));
     }
 
-    /// <summary>The root of the UI document that shows the Name step, or null while the step is not on screen.</summary>
-    public static object? FindNameStepDocument(IFmUi ui)
-    {
-        ArgumentNullException.ThrowIfNull(ui);
-        foreach (var root in ui.FindDocumentRoots())
-        {
-            if (ui.Find(root, SelectionContract.ManagerCreation.FirstNameTemplate) is not null)
-            {
-                return root;
-            }
-        }
-
-        return null;
-    }
-
     public bool IsNameStepOpen()
     {
         try
         {
-            return FindNameStepDocument(_ui) is not null;
+            return _ui.FindNameStepDocument() is not null;
         }
         catch (Exception)
         {
@@ -130,7 +88,7 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
         _types.BindingsSet.Invoke(bindings, new[] { key, nativeGameDate, _types.UpdateHandler });
     });
 
-    private object Root() => Required(FindNameStepDocument(_ui), "The name step of manager creation is not open.");
+    private object Root() => Required(_ui.FindNameStepDocument(), "The name step of manager creation is not open.");
 
     private object Named(object within, string name, string what) =>
         Required(_ui.Find(within, name), $"The {what} of manager creation was not found.");
