@@ -40,6 +40,10 @@ Every fact states how it was established. **Live** means observed in a running g
 
 - **Not every reference class is built from pairs.** Of the 162 reference classes in `FM.UI`, 153 have a constructor that takes the list of pairs. Five are FM's own single objects with only a parameterless constructor and a static `Instance`: `GameReference`, `ApplicationReference`, `MultiplayerReference`, `StaticStringReference` and `StoreReference`. A channel on one of them is opened on that instance. `GameReference.Instance` exists from the main menu on, before any career. (Static, scan of the interop assembly. Live on 2026-12-31: building a `GameReference` from its pairs failed, and with it every read of the game.)
 
+### Text carries links
+
+A string FM hands over is plain text with links to its records woven in: the character `0x01`, base64 data, `0x02`, the visible text, `0x01`. The data is a small binary record: the linked record's own pairs (`110 `, `Guid`, `dref`) under the key `111 `, two flags, and a `hint` such as "Click to view Mauricio Roberto Pochettino's profile". A person's `Name` and `Surname`, a club's and a nation's `Name` and a search result's `Name` each arrive as one such link, so the visible text has to be taken out before a name is compared or shown. `JobString` arrives plain. (Live, trace of 2026-12-31; the format was first established live by Sensible Shortlists.)
+
 ### The record index is not the unique id
 
 - `dref`'s index is a person's position in the career's people table. It is **not** the database unique id, and it is **not** the index in the base database files: careers re-index people. Measured on three saves: 0 of 97,447, 266,308 and 219,991 shared people keep their base index. (Static, save files.)

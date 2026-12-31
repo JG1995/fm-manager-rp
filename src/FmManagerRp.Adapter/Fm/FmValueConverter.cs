@@ -112,7 +112,8 @@ internal sealed class FmValueConverter
             switch (typeName)
             {
                 case "System.String":
-                    return InteropValue.FromString(Text(typedValue));
+                    // FM weaves links to its records into text; a name arrives as one such link.
+                    return InteropValue.FromString(EmbeddedText.Plain(Text(typedValue)));
                 case "SI.Core.DynamicNumber":
                     return ReadNumber(typedValue);
                 case "System.Boolean":
