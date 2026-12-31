@@ -35,14 +35,14 @@ internal sealed class CurrentManagerReader
             return CurrentManagerRead.NoManager();
         }
 
-        if (LiveValue.Reference(answer) is not { } manager)
+        if (LiveValue.Reference(answer) is not { } named)
         {
             return NotAPerson(LiveValue.Problem(answer, "a person"));
         }
 
-        if (!PersonDirectory.TryGetRecordHint(manager, out var recordHint))
+        if (!PersonDirectory.TryGetPerson(game, named, out var manager, out var recordHint))
         {
-            return NotAPerson($"FM supplied a {manager.TypeName} that is no record of the career's people.");
+            return NotAPerson($"FM supplied a {named.TypeName} that is no record of the career's people.");
         }
 
         var identityStage = new ReadStage();

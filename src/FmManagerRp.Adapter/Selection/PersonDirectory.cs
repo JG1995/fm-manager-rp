@@ -62,6 +62,29 @@ internal sealed class PersonDirectory
         return false;
     }
 
+    /// <summary>
+    /// The person a reference stands for. FM's own person reference is taken as FM handed it out;
+    /// a reference of another class that addresses a record of the people table becomes the
+    /// person reference of that record. False when it addresses no person record.
+    /// </summary>
+    public static bool TryGetPerson(
+        FmReference game,
+        FmReference reference,
+        [NotNullWhen(true)] out FmReference? person,
+        out int recordHint)
+    {
+        if (!TryGetRecordHint(reference, out recordHint))
+        {
+            person = null;
+            return false;
+        }
+
+        person = string.Equals(reference.TypeName, SelectionContract.Person.Type, StringComparison.Ordinal)
+            ? reference
+            : ForRecordHint(game, recordHint);
+        return true;
+    }
+
     public void Remember(int uid, FmReference person)
     {
         ArgumentNullException.ThrowIfNull(person);

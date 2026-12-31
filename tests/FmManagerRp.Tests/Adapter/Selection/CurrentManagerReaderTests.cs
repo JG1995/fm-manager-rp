@@ -122,6 +122,22 @@ public sealed class CurrentManagerReaderTests
     }
 
     [Fact]
+    public void Read_ManagerNamedByAnotherClassOfReference_IsReadAtThePersonRecordItAddresses()
+    {
+        _career.AddPerson(40, 9001, "Ada Okafor", "Okafor");
+        _career.Set(
+            FakeCareer.Game,
+            "GameCurrentManager",
+            InteropValue.FromReference(FakeCareer.Record("FM.UI.DatabaseRecordReference", table: 1, index: 40)));
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerRead.Read(new PersonIdentity(9001, "Ada Okafor", "Okafor"), 40), read);
+        Assert.True(_directory.TryGet(9001, out var remembered));
+        Assert.Equal(FakeCareer.PersonAt(40), remembered);
+    }
+
+    [Fact]
     public void Read_DoesNotNeedTheEligibilityFlags()
     {
         // The manager FM created is identified, not judged.

@@ -262,6 +262,75 @@ public sealed class PersonSearchServiceTests
     }
 
     [Fact]
+    public void LinkedRecordOfAnotherClass_ThatAddressesAPersonRecord_IsReadAsThatPerson()
+    {
+        // FM's own table says a search result links to another search result, not to a person
+        // reference. What matters is the record it addresses.
+        _career.AddPerson(40, 9001, "Ada Okafor", "Okafor");
+        var result = _career.AddSearchResult(1, person: null, "Ada Okafor");
+        _career.Set(result, "LinkedRecord", InteropValue.FromReference(FakeCareer.Record("FM.UI.SearchResultReference", table: 1, index: 40)));
+        _career.SearchFinds("ada", result);
+
+        var read = NewService().Search("ada");
+
+        var candidate = Assert.Single(read.Candidates);
+        Assert.Null(candidate.ReadError);
+        Assert.Equal(9001, candidate.Uid);
+        Assert.Equal(40, candidate.Person!.RecordHint);
+        Assert.True(_directory.TryGet(9001, out var remembered));
+        Assert.Equal(FakeCareer.PersonAt(40), remembered);
+    }
+
+    [Fact]
+    public void ResultThatAddressesAPersonRecordItself_IsReadAsThatPerson()
+    {
+        _career.AddPerson(40, 9001, "Ada Okafor", "Okafor");
+        var result = FakeCareer.Record("FM.UI.SearchResultReference", table: 1, index: 40);
+        _career.Set(result, "RowData", InteropValue.Null);
+        _career.Set(result, "LinkedRecord", InteropValue.Null);
+        _career.Set(result, "Name", InteropValue.FromString("Ada Okafor"));
+        _career.Set(result, "JobString", InteropValue.FromString("Player"));
+        _career.Set(result, "Nation", InteropValue.Null);
+        _career.SearchFinds("ada", result);
+
+        var read = NewService().Search("ada");
+
+        var candidate = Assert.Single(read.Candidates);
+        Assert.Equal(9001, candidate.Uid);
+        Assert.Equal(40, candidate.Person!.RecordHint);
+        Assert.Equal("Player", candidate.Person.Details!.Job);
+    }
+
+    [Fact]
+    public void RowDataThatIsAPersonReference_IsUsedAsFmHandedItOut()
+    {
+        // FM's own reference keeps its pairs, whatever order or extras it has.
+        var kind = FourCharacterCode.Of("110 ");
+        var handedOut = FmReference.Create(
+            "FM.UI.PersonReference",
+            (FourCharacterCode.Of("dref"), (1 << 24) | 40),
+            (FourCharacterCode.Of("Guid"), 7001),
+            (kind, 28));
+        _career.Set(handedOut, "UniqueId", InteropValue.FromInteger(9001));
+        _career.Set(handedOut, "Name", InteropValue.FromString("Ada Okafor"));
+        _career.Set(handedOut, "Surname", InteropValue.FromString("Okafor"));
+        foreach (var flag in new[] { "IsVirtual", "Regenerated", "IsRetired" })
+        {
+            _career.Set(handedOut, flag, InteropValue.FromBoolean(false));
+        }
+
+        _career.Set(handedOut, "IsHuman", InteropValue.Null);
+        _career.Set(handedOut, "Club", InteropValue.Null);
+        _career.SearchFinds("ada", _career.AddSearchResult(1, handedOut));
+
+        var read = NewService().Search("ada");
+
+        Assert.Equal(9001, Assert.Single(read.Candidates).Uid);
+        Assert.True(_directory.TryGet(9001, out var remembered));
+        Assert.Equal(handedOut, remembered);
+    }
+
+    [Fact]
     public void ResultWithoutAnyPerson_IsUnreadable_AndSaysWhichResult()
     {
         var result = _career.AddSearchResult(1, person: null, "Ashby Rovers");

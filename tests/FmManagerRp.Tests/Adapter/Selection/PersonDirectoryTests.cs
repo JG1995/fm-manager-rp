@@ -75,6 +75,42 @@ public sealed class PersonDirectoryTests
     }
 
     [Fact]
+    public void TryGetPerson_FmsOwnPersonReference_IsTakenAsItIs()
+    {
+        // The pairs stay as FM ordered them, with whatever else FM attached.
+        var handedOut = FmReference.Create(
+            "FM.UI.PersonReference",
+            (DatabaseRecord, (1 << 24) | 40),
+            (Session, 7001),
+            (Kind, 28),
+            (FourCharacterCode.Of("xtra"), 9));
+
+        Assert.True(PersonDirectory.TryGetPerson(Game, handedOut, out var person, out var hint));
+        Assert.Same(handedOut, person);
+        Assert.Equal(40, hint);
+    }
+
+    [Fact]
+    public void TryGetPerson_AnotherClassThatAddressesAPersonRecord_BecomesThatRecordsPersonReference()
+    {
+        var searchResult = FmReference.Create("FM.UI.SearchResultReference", (Kind, 99), (DatabaseRecord, (1 << 24) | 40));
+
+        Assert.True(PersonDirectory.TryGetPerson(Game, searchResult, out var person, out var hint));
+        Assert.Equal(PersonDirectory.ForRecordHint(Game, 40), person);
+        Assert.Equal(40, hint);
+    }
+
+    [Fact]
+    public void TryGetPerson_ReferenceThatAddressesNoPersonRecord_IsNoPerson()
+    {
+        var club = FmReference.Create("FM.UI.ClubReference", (Kind, 28), (DatabaseRecord, (3 << 24) | 77));
+        var bare = FmReference.Create("FM.UI.PersonReference", (Kind, 28), (Session, 7001));
+
+        Assert.False(PersonDirectory.TryGetPerson(Game, club, out _, out _));
+        Assert.False(PersonDirectory.TryGetPerson(Game, bare, out _, out _));
+    }
+
+    [Fact]
     public void Remember_KeepsWhereAUniqueIdWasLastSeen()
     {
         var directory = new PersonDirectory();

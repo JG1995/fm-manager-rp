@@ -80,7 +80,7 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         }
 
         var page = answer.Items.Take(MaxResults).ToArray();
-        return PersonSearchRead.Found(ReadCandidates(page), answer.Items.Count > MaxResults);
+        return PersonSearchRead.Found(ReadCandidates(open.Game, page), answer.Items.Count > MaxResults);
     }
 
     /// <summary>Clears FM's search and releases its channels. A later search opens them again.</summary>
@@ -185,7 +185,7 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         }
     }
 
-    private IReadOnlyList<PersonCandidate> ReadCandidates(IReadOnlyList<InteropValue> page)
+    private IReadOnlyList<PersonCandidate> ReadCandidates(FmReference game, IReadOnlyList<InteropValue> page)
     {
         var rows = page.Select(item => new Row(LiveValue.Reference(item))).ToArray();
 
@@ -209,7 +209,7 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         var personStage = new ReadStage();
         foreach (var row in rows)
         {
-            row.FindPerson(results);
+            row.FindPerson(game, results);
             if (row.Person is { } person)
             {
                 LivePerson.AskIdentity(personStage, person);
@@ -320,19 +320,22 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         /// <summary>Why the row names no person, when it does not.</summary>
         public string? Problem { get; private set; }
 
-        public void FindPerson(StageAnswers results)
+        public void FindPerson(FmReference game, StageAnswers results)
         {
             if (Result is null)
             {
                 return;
             }
 
+            // The row's data is the person. Failing that, the record the row links to, and then
+            // the row itself, may address the person's record.
             var rowData = results.Of(Result, SelectionContract.SearchResult.RowData);
-            foreach (var answer in new[] { rowData, results.Of(Result, SelectionContract.SearchResult.LinkedRecord) })
+            var linked = results.Of(Result, SelectionContract.SearchResult.LinkedRecord);
+            foreach (var reference in new[] { LiveValue.Reference(rowData), LiveValue.Reference(linked), Result })
             {
-                if (LiveValue.Reference(answer) is { } reference && PersonDirectory.TryGetRecordHint(reference, out var hint))
+                if (reference is not null && PersonDirectory.TryGetPerson(game, reference, out var person, out var hint))
                 {
-                    Person = reference;
+                    Person = person;
                     RecordHint = hint;
                     return;
                 }
