@@ -566,8 +566,19 @@ public sealed class SelectionLifecycleTests : IDisposable
 
         Assert.Equal(new[] { Verified }, _reports);
         Assert.Equal(4, _fm.CurrentManagerReads);
+    }
 
-        // Another career is loaded: that is news, once.
+    [Fact]
+    public void ResumeInAnotherCareerThanTheVerifiedIdentitys_TellsNothing()
+    {
+        var creation = CreationWithPendingAlex();
+        var lifecycle = Lifecycle(creation);
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        var journalBefore = _journal.Journal.Read().Record;
+
+        // Another save is loaded: that says nothing about the operation.
         _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid + 1, "Mia O'Neil", "O'Neil"), 3);
         for (var press = 0; press < 3; press++)
         {
@@ -576,18 +587,16 @@ public sealed class SelectionLifecycleTests : IDisposable
             Run(lifecycle);
         }
 
-        Assert.Equal(
-            new[] { Verified, "Identity creation failed: The pending operation belongs to another career." },
-            _reports);
+        Assert.Equal(new[] { Verified }, _reports);
+        Assert.Equal(journalBefore, _journal.Journal.Read().Record);
 
-        // And back in the first career, the verified identity is news again.
+        // Back in the first career the verified identity is what was told last, so it is no news either.
         _fm.CreateManagerFromAppliedNames(ManagerUid);
         lifecycle.OnEvent(LoadedSaveGame);
         _clock.Advance(TimeSpan.FromSeconds(2));
         Run(lifecycle);
 
-        Assert.Equal(3, _reports.Count);
-        Assert.Equal(Verified, _reports[^1]);
+        Assert.Equal(new[] { Verified }, _reports);
     }
 
     [Fact]

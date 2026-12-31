@@ -1187,22 +1187,30 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void Resume_VerifiedButAnotherCareerIsLoaded_FailsWithoutTouchingTheJournal()
+    public void Resume_VerifiedButAnotherCareerIsLoaded_DecidesNothingAndKeepsTheJournal()
     {
+        // Loading an unrelated save is no failure, even when its manager has the same name.
         ApplyAndLetFmCreateTheManager(Player);
         Assert.True(_creation.CompleteCreation().Succeeded);
         var journalBefore = File.ReadAllText(_journalPath);
         _people.Reads.Clear();
         _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(2000000001, "Álex Sørensen", "Sørensen"), 3);
 
-        var outcome = RestartedService().Resume();
+        var afterRestart = RestartedService().Resume();
+        var sameSession = _creation.Resume();
 
-        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
-        Assert.Equal("The pending operation belongs to another career.", outcome.Error);
-        Assert.Equal(OperationState.IdentityVerified, outcome.Record!.State);
-        Assert.Equal(ManagerUid, outcome.ManagerUid);
+        foreach (var outcome in new[] { afterRestart, sameSession })
+        {
+            Assert.Equal(IdentityCreationStatus.None, outcome.Status);
+            Assert.Null(outcome.Error);
+            Assert.Null(outcome.Record);
+        }
+
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
         Assert.Empty(_people.Reads);
+
+        _fm.CreateManagerFromAppliedNames(ManagerUid, ManagerRecordHint);
+        Assert.Equal(IdentityCreationStatus.Verified, RestartedService().Resume().Status);
     }
 
     [Fact]

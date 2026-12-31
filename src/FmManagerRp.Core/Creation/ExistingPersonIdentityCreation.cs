@@ -303,8 +303,9 @@ public sealed class ExistingPersonIdentityCreation
 
         if (manager.Uid != managerUid)
         {
-            // Another save is loaded. That says nothing about the operation, so the journal stays as it is.
-            return Failed("The pending operation belongs to another career.", verified, managerUid);
+            // Another save is loaded. That is no failure and says nothing about the operation, so
+            // the journal stays as it is and there is nothing to report.
+            return IdentityCreationOutcome.None();
         }
 
         var original = ReadOriginal(verified, out var originalError, out _);
