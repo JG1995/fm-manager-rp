@@ -26,6 +26,10 @@ internal sealed class FakeCareer
     {
         Interop.Answer(Game, "Search", InteropValue.FromReference(Search));
         Interop.Answer(Game, "GameCurrentManager", InteropValue.Null);
+
+        // A single-player career, as FM answers for one.
+        Interop.Answer(Game, "IsOnlineGame", InteropValue.FromBoolean(false));
+        Interop.Answer(Game, "IsFantasyDraftGame", InteropValue.FromBoolean(false));
         Interop.OnWrite = (watch, property, value) =>
         {
             if (property == "Name"

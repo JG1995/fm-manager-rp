@@ -13,12 +13,17 @@ internal sealed class FakeManagerCreationPort : IManagerCreationPort
 
     public CurrentManagerRead CurrentManager { get; set; } = CurrentManagerRead.NoManager();
 
+    /// <summary>Why the running game is not one the selection supports; null for a single-player career.</summary>
+    public string? UnsupportedGame { get; set; }
+
     /// <summary>Runs when the identity is about to be filled in, so a test can check what was done before.</summary>
     public Action? BeforeApply { get; set; }
 
     public List<(PersonRecord Person, ManagerPersona Plan)> Applied { get; } = new();
 
     public int CurrentManagerReads { get; private set; }
+
+    public int UnsupportedGameChecks { get; private set; }
 
     public PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona plan)
     {
@@ -31,6 +36,12 @@ internal sealed class FakeManagerCreationPort : IManagerCreationPort
     {
         CurrentManagerReads++;
         return CurrentManager;
+    }
+
+    public string? UnsupportedGameReason()
+    {
+        UnsupportedGameChecks++;
+        return UnsupportedGame;
     }
 
     /// <summary>Lets FM create the manager from the names that were filled in last, as its own start-game button does.</summary>

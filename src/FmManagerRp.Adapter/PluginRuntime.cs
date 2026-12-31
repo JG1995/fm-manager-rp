@@ -102,6 +102,7 @@ internal sealed class PluginRuntime : IDisposable
         var profiles = new PersonProfileReader(game, directory, personaSources);
         var currentManager = new CurrentManagerReader(game, directory);
         var creationPort = new LiveManagerCreationPort(
+            game,
             new ManagerCreationScreen(ui, uiTypes),
             personaSources,
             dispatcher,

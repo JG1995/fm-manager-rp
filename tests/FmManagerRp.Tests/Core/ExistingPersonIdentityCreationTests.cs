@@ -270,6 +270,78 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Equal("FM build 27.3.0 is not supported.", outcome.Error);
         AssertNothingStarted();
         Assert.Equal(0, _fm.CurrentManagerReads);
+        Assert.Equal(0, _fm.UnsupportedGameChecks);
+    }
+
+    [Fact]
+    public void Apply_InAGameTheSelectionDoesNotSupport_IsRejectedBeforeAnythingIsReadOrWritten()
+    {
+        _fm.UnsupportedGame = "Existing-person selection is not available in network games.";
+
+        var outcome = _creation.Apply(Select(Player));
+
+        Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
+        Assert.Equal("Existing-person selection is not available in network games.", outcome.Error);
+        AssertNothingStarted();
+        Assert.Equal(0, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void Apply_InACareerThatAlreadyHasAManager_IsRejectedBeforeAnythingIsReadOrWritten()
+    {
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Jo Bloggs", "Bloggs"), ManagerRecordHint);
+
+        var outcome = _creation.Apply(Select(Player));
+
+        Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
+        Assert.Equal(
+            "Existing-person selection is only available while the first manager of a new career is created.",
+            outcome.Error);
+        AssertNothingStarted();
+    }
+
+    [Fact]
+    public void Apply_BeforeTheCareersDatabaseIsLoaded_IsRejectedBeforeAnythingIsReadOrWritten()
+    {
+        _fm.CurrentManager = CurrentManagerRead.NoGame();
+
+        var outcome = _creation.Apply(Select(Player));
+
+        Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
+        Assert.Equal("Existing-person selection needs the career's database to be loaded first.", outcome.Error);
+        AssertNothingStarted();
+    }
+
+    [Fact]
+    public void Apply_WhenTheCareersManagerCannotBeRead_FailsBeforeAnythingIsReadOrWritten()
+    {
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer 'GameCurrentManager'.");
+
+        var outcome = _creation.Apply(Select(Player));
+
+        Assert.Equal(SelectionApplyStatus.Failed, outcome.Status);
+        Assert.Equal("Safe continuation is unavailable: FM did not answer 'GameCurrentManager'.", outcome.Error);
+        AssertNothingStarted();
+    }
+
+    [Fact]
+    public void Apply_AsksWhatKindOfGameRuns_ThenWhoTheManagerIs_BeforeItReadsTheJournalOrThePerson()
+    {
+        File.WriteAllText(_journalPath, "not json");
+
+        var unreadableJournal = _creation.Apply(Select(Player));
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Jo Bloggs", "Bloggs"), ManagerRecordHint);
+        var managerExists = _creation.Apply(Select(Player));
+        _fm.UnsupportedGame = "Existing-person selection is not available in fantasy draft games.";
+        var unsupportedGame = _creation.Apply(Select(Player));
+
+        Assert.StartsWith("Safe continuation is unavailable: ", unreadableJournal.Error, StringComparison.Ordinal);
+        Assert.Equal(
+            "Existing-person selection is only available while the first manager of a new career is created.",
+            managerExists.Error);
+        Assert.Equal("Existing-person selection is not available in fantasy draft games.", unsupportedGame.Error);
+        Assert.Equal(2, _fm.CurrentManagerReads);
+        Assert.Empty(_people.Reads);
     }
 
     [Fact]
@@ -419,16 +491,14 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Null(journaled.NewManagerUid);
         Assert.Null(journaled.Outcome);
         Assert.Single(_fm.Applied);
-        Assert.Equal(0, _fm.CurrentManagerReads);
+        Assert.Equal(1, _fm.CurrentManagerReads);
     }
 
-    [Theory]
-    [InlineData(CurrentManagerStatus.NoManager)]
-    [InlineData(CurrentManagerStatus.NoGame)]
-    public void Apply_EarlierPendingOperationWithoutAManager_IsSuperseded(CurrentManagerStatus status)
+    [Fact]
+    public void Apply_EarlierPendingOperationWithoutAManager_IsSuperseded_AndTheManagerIsReadOnce()
     {
         Assert.True(_creation.Apply(Select(Staff)).Succeeded);
-        _fm.CurrentManager = new CurrentManagerRead(status, null, null, null);
+        var readsBefore = _fm.CurrentManagerReads;
 
         var outcome = _creation.Apply(Select(Player));
 
@@ -437,23 +507,29 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Equal(OperationState.IdentityPending, _journal.Read().Record!.State);
         Assert.Equal(2, _fm.Applied.Count);
         Assert.Same(Player, _fm.Applied[1].Person);
+        Assert.Equal(readsBefore + 1, _fm.CurrentManagerReads);
     }
 
-    [Fact]
-    public void Apply_EarlierPendingOperationWhoseManagerExists_IsRejectedWithoutWriting()
+    [Theory]
+    [InlineData(CurrentManagerStatus.Read, "Existing-person selection is only available while the first manager of a new career is created.")]
+    [InlineData(CurrentManagerStatus.NoGame, "Existing-person selection needs the career's database to be loaded first.")]
+    public void Apply_EarlierPendingOperation_InACareerThatIsNotAtItsFirstManager_IsRejectedWithoutWriting(
+        CurrentManagerStatus status,
+        string expected)
     {
         Assert.True(_creation.Apply(Select(Staff)).Succeeded);
         _fm.CreateManagerFromAppliedNames(ManagerUid);
+        _fm.CurrentManager = _fm.CurrentManager with { Status = status };
         var journalBefore = File.ReadAllText(_journalPath);
+        _people.Reads.Clear();
 
         var outcome = _creation.Apply(Select(Player));
 
         Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
-        Assert.Equal(
-            "A manager already exists for the pending existing-person operation; it must be verified first.",
-            outcome.Error);
+        Assert.Equal(expected, outcome.Error);
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
         Assert.Single(_fm.Applied);
+        Assert.Empty(_people.Reads);
     }
 
     [Fact]
@@ -793,6 +869,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     {
         ApplyAndLetFmCreateTheManager(Player);
         var journalBefore = File.ReadAllText(_journalPath);
+        var readsBefore = _fm.CurrentManagerReads;
         _people.Reads.Clear();
         _compatibility.Error = "FM build 27.3.0 is not supported.";
 
@@ -801,7 +878,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
         Assert.Equal("FM build 27.3.0 is not supported.", outcome.Error);
         Assert.Equal(OperationState.IdentityPending, outcome.Record!.State);
-        Assert.Equal(0, _fm.CurrentManagerReads);
+        Assert.Equal(readsBefore, _fm.CurrentManagerReads);
         Assert.Empty(_people.Reads);
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
 
@@ -952,13 +1029,14 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     {
         Assert.True(_creation.Apply(Select(Player)).Succeeded);
         var journalBefore = File.ReadAllText(_journalPath);
+        var readsBefore = _fm.CurrentManagerReads;
         _compatibility.Error = "FM build 27.3.0 is not supported.";
 
         var outcome = _creation.CancelCreation();
 
         Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
         Assert.Equal("FM build 27.3.0 is not supported.", outcome.Error);
-        Assert.Equal(0, _fm.CurrentManagerReads);
+        Assert.Equal(readsBefore, _fm.CurrentManagerReads);
         Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
     }
 

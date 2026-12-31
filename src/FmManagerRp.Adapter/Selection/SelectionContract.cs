@@ -27,7 +27,7 @@ internal static class SelectionContract
     /// <summary>The reference classes and properties the running game must have.</summary>
     public static IReadOnlyList<RequiredMember> RequiredMembers { get; } = new[]
     {
-        Members(Game.Type, Game.Search, Game.GameCurrentManager),
+        Members(Game.Type, Game.Search, Game.GameCurrentManager, Game.IsOnlineGame, Game.IsFantasyDraftGame),
         Members(Search.Type, Search.Name, Search.PersonList, Search.SearchIsFinished),
         Members(
             SearchResult.Type,
@@ -76,6 +76,12 @@ internal static class SelectionContract
         public const string Type = "FM.UI.GameReference";
         public const string Search = "Search";
         public const string GameCurrentManager = "GameCurrentManager";
+
+        /// <summary>True for a network game.</summary>
+        public const string IsOnlineGame = "IsOnlineGame";
+
+        /// <summary>True for a fantasy draft.</summary>
+        public const string IsFantasyDraftGame = "IsFantasyDraftGame";
     }
 
     /// <summary>FM's global search, which hangs off the game.</summary>

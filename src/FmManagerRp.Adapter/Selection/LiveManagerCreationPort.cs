@@ -20,6 +20,11 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
     private const string NameStepClosed =
         "Open the name step of manager creation before applying an existing person.";
 
+    private const string NetworkGame = "Existing-person selection is not available in network games.";
+    private const string FantasyDraft = "Existing-person selection is not available in fantasy draft games.";
+    private const string UnknownKindOfGame = "The kind of game could not be read: ";
+
+    private readonly IGameInterop _interop;
     private readonly IManagerCreationScreen _screen;
     private readonly PersonaSourceCache _personaSources;
     private readonly IMainThreadDispatcher _dispatcher;
@@ -27,11 +32,13 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
 
     /// <param name="readCurrentManager">Reads the career's human manager; it marshals its own FM calls.</param>
     public LiveManagerCreationPort(
+        IGameInterop interop,
         IManagerCreationScreen screen,
         PersonaSourceCache personaSources,
         IMainThreadDispatcher dispatcher,
         Func<CurrentManagerRead> readCurrentManager)
     {
+        _interop = interop ?? throw new ArgumentNullException(nameof(interop));
         _screen = screen ?? throw new ArgumentNullException(nameof(screen));
         _personaSources = personaSources ?? throw new ArgumentNullException(nameof(personaSources));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -67,6 +74,35 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
     }
 
     public CurrentManagerRead ReadCurrentManager() => _readCurrentManager();
+
+    public string? UnsupportedGameReason()
+    {
+        var read = _interop.ReadGame();
+        if (read.Game is not { } game)
+        {
+            // That no game is open is the manager read's to report. A game that could not be read
+            // is of an unknown kind, and an unknown kind is not a supported one.
+            return read.IsOpen ? UnknownKindOfGame + (read.Error ?? "FM's running game could not be read.") : null;
+        }
+
+        var stage = new ReadStage();
+        stage.Add(game, SelectionContract.Game.IsOnlineGame);
+        stage.Add(game, SelectionContract.Game.IsFantasyDraftGame);
+        var answers = stage.Read(_interop);
+        return RefusalFor(answers.Of(game, SelectionContract.Game.IsOnlineGame), NetworkGame)
+            ?? RefusalFor(answers.Of(game, SelectionContract.Game.IsFantasyDraftGame), FantasyDraft);
+    }
+
+    /// <summary>The refusal when FM says yes, none when it says no or leaves the flag empty, and otherwise that the flag could not be read.</summary>
+    private static string? RefusalFor(ChannelAnswer flag, string refusal)
+    {
+        if (LiveValue.Boolean(flag) is { } yes)
+        {
+            return yes ? refusal : null;
+        }
+
+        return LiveValue.IsEmpty(flag) ? null : UnknownKindOfGame + LiveValue.Problem(flag, "a yes/no value");
+    }
 
     /// <summary>Writes both names and reads them back; on any doubt both fields get back what they held. Null when FM took them.</summary>
     private string? FillNames(ManagerPersona names)

@@ -18,6 +18,11 @@ namespace FmManagerRp.Core.Creation;
 public sealed class ExistingPersonIdentityCreation
 {
     private const string NotCreatedYet = "FM has not created the manager yet.";
+
+    private const string NotTheFirstManager =
+        "Existing-person selection is only available while the first manager of a new career is created.";
+
+    private const string NoCareerYet = "Existing-person selection needs the career's database to be loaded first.";
     private const string NameMismatch = "The new manager's name does not match the selected person.";
 
     private readonly IPersonProfilePort _profiles;
@@ -42,8 +47,9 @@ public sealed class ExistingPersonIdentityCreation
     }
 
     /// <summary>
-    /// Fills the selected identity into manager creation. The original is re-read live and journaled
-    /// before anything is written, so an interrupted creation can always be told apart from none.
+    /// Fills the selected identity into manager creation, which is offered only while the first manager
+    /// of a new single-player career is created. The original is re-read live and journaled before
+    /// anything is written, so an interrupted creation can always be told apart from none.
     /// </summary>
     public SelectionApplyOutcome Apply(ExistingPersonSelectionResult selection)
     {
@@ -66,10 +72,10 @@ public sealed class ExistingPersonIdentityCreation
             return SelectionApplyOutcome.Rejected(compatibilityError);
         }
 
-        var blocked = EarlierOperationBlocking();
-        if (blocked is not null)
+        var refused = WrongMomentForASelection() ?? EarlierOperationBlocking();
+        if (refused is not null)
         {
-            return blocked;
+            return refused;
         }
 
         var liveRead = _profiles.ReadPerson(selected.Identity.Uid, selected.RecordHint);
@@ -204,7 +210,32 @@ public sealed class ExistingPersonIdentityCreation
         };
     }
 
-    /// <summary>Says why an operation journaled earlier forbids a new one, or null when it does not.</summary>
+    /// <summary>
+    /// Says why the running game is not at the one moment a selection is for, or null when it is: a
+    /// single-player career whose database is loaded and which has no manager yet.
+    /// </summary>
+    private SelectionApplyOutcome? WrongMomentForASelection()
+    {
+        var unsupportedGame = _managerCreation.UnsupportedGameReason();
+        if (unsupportedGame is not null)
+        {
+            return SelectionApplyOutcome.Rejected(unsupportedGame);
+        }
+
+        var current = _managerCreation.ReadCurrentManager();
+        return current.Status switch
+        {
+            CurrentManagerStatus.NoManager => null,
+            CurrentManagerStatus.Read => SelectionApplyOutcome.Rejected(NotTheFirstManager),
+            CurrentManagerStatus.NoGame => SelectionApplyOutcome.Rejected(NoCareerYet),
+            _ => SelectionApplyOutcome.Failed($"Safe continuation is unavailable: {UnreadableManager(current)}"),
+        };
+    }
+
+    /// <summary>
+    /// Says why an operation journaled earlier forbids a new one, or null when it does not. The career
+    /// has no manager at this point, so a pending operation was never finished.
+    /// </summary>
     private SelectionApplyOutcome? EarlierOperationBlocking()
     {
         var journalRead = _journal.Read();
@@ -226,16 +257,8 @@ public sealed class ExistingPersonIdentityCreation
                 // Nothing continues from these, so the new pending record replaces them.
                 return null;
             case OperationState.IdentityPending:
-                // Never finished: the user picked someone else or reopened the selector, unless FM
-                // created a manager for it in the meantime.
-                var current = _managerCreation.ReadCurrentManager();
-                return current.Status switch
-                {
-                    CurrentManagerStatus.NoManager or CurrentManagerStatus.NoGame => null,
-                    CurrentManagerStatus.Read => SelectionApplyOutcome.Rejected(
-                        "A manager already exists for the pending existing-person operation; it must be verified first."),
-                    _ => SelectionApplyOutcome.Failed($"Safe continuation is unavailable: {UnreadableManager(current)}"),
-                };
+                // Never finished: the user picked someone else or reopened the selector.
+                return null;
             default:
                 // The history and retirement steps still need this journal.
                 return SelectionApplyOutcome.Rejected(

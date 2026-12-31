@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
@@ -344,17 +345,96 @@ public sealed class LiveManagerCreationPortTests
         Assert.Empty(fixture.Screen.Calls);
     }
 
+    [Fact]
+    public void UnsupportedGameReason_InASinglePlayerCareer_IsNone_AndBothFlagsAreReadInOneBatch()
+    {
+        var fixture = new Fixture();
+
+        Assert.Null(fixture.Port.UnsupportedGameReason());
+
+        var batch = Assert.Single(fixture.Career.Interop.Reads);
+        Assert.Equal(new[] { "IsOnlineGame", "IsFantasyDraftGame" }, batch.Select(request => request.Property));
+        Assert.All(batch, request => Assert.Equal(FakeCareer.Game, request.Target));
+        Assert.Empty(fixture.Screen.Calls);
+    }
+
+    [Fact]
+    public void UnsupportedGameReason_FlagsFmLeavesEmpty_CountAsNo()
+    {
+        var fixture = new Fixture();
+        fixture.Career.Set(FakeCareer.Game, "IsOnlineGame", InteropValue.Null);
+        fixture.Career.Set(FakeCareer.Game, "IsFantasyDraftGame", InteropValue.Null);
+
+        Assert.Null(fixture.Port.UnsupportedGameReason());
+    }
+
+    [Theory]
+    [InlineData("IsOnlineGame", "Existing-person selection is not available in network games.")]
+    [InlineData("IsFantasyDraftGame", "Existing-person selection is not available in fantasy draft games.")]
+    public void UnsupportedGameReason_InANetworkOrFantasyDraftGame_SaysWhich(string flag, string expected)
+    {
+        var fixture = new Fixture();
+        fixture.Career.Set(FakeCareer.Game, flag, InteropValue.FromBoolean(true));
+
+        Assert.Equal(expected, fixture.Port.UnsupportedGameReason());
+    }
+
+    [Theory]
+    [InlineData("IsOnlineGame")]
+    [InlineData("IsFantasyDraftGame")]
+    public void UnsupportedGameReason_WhenAFlagCannotBeRead_FailsClosed(string flag)
+    {
+        var unanswered = new Fixture();
+        unanswered.Career.Set(FakeCareer.Game, flag, ChannelAnswer.Unanswered(flag));
+        var failed = new Fixture();
+        failed.Career.Set(FakeCareer.Game, flag, ChannelAnswer.Failed("FM did not answer in time."));
+        var anotherKind = new Fixture();
+        anotherKind.Career.Set(FakeCareer.Game, flag, InteropValue.FromString("yes"));
+
+        Assert.Equal(
+            $"The kind of game could not be read: FM did not answer the read of '{flag}'.",
+            unanswered.Port.UnsupportedGameReason());
+        Assert.Equal("The kind of game could not be read: FM did not answer in time.", failed.Port.UnsupportedGameReason());
+        Assert.Equal(
+            "The kind of game could not be read: FM supplied text where a yes/no value was expected.",
+            anotherKind.Port.UnsupportedGameReason());
+    }
+
+    [Fact]
+    public void UnsupportedGameReason_WithoutAGame_IsNone_BecauseTheManagerReadReportsThat()
+    {
+        var fixture = new Fixture();
+        fixture.Career.Interop.Game = GameRead.NoGame();
+
+        Assert.Null(fixture.Port.UnsupportedGameReason());
+        Assert.Empty(fixture.Career.Interop.Reads);
+    }
+
+    [Fact]
+    public void UnsupportedGameReason_WhenTheGameItselfCannotBeRead_FailsClosed()
+    {
+        var fixture = new Fixture();
+        fixture.Career.Interop.Game = GameRead.Failed("FM's running game could not be read: boom");
+
+        Assert.Equal(
+            "The kind of game could not be read: FM's running game could not be read: boom",
+            fixture.Port.UnsupportedGameReason());
+    }
+
     private sealed class Fixture
     {
         public Fixture(Func<CurrentManagerRead>? readCurrentManager = null)
         {
             Screen = new FakeScreen(Dispatcher);
             Port = new LiveManagerCreationPort(
+                Career.Interop,
                 Screen,
                 Sources,
                 Dispatcher,
                 readCurrentManager ?? CurrentManagerRead.NoManager);
         }
+
+        public FakeCareer Career { get; } = new();
 
         public RecordingDispatcher Dispatcher { get; } = new();
 

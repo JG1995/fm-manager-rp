@@ -26,6 +26,12 @@ public interface IManagerCreationPort
 
     /// <summary>Reads the career's human manager back from FM. FM's own UI creates the manager; this never does.</summary>
     CurrentManagerRead ReadCurrentManager();
+
+    /// <summary>
+    /// Says why the running game is of a kind the selection does not support, such as a network
+    /// game; null when it is supported or no game is open. A kind that cannot be read is not supported.
+    /// </summary>
+    string? UnsupportedGameReason();
 }
 
 public interface ICompatibilityGuard

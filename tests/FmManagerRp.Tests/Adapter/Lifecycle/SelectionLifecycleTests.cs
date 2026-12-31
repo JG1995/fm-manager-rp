@@ -407,8 +407,8 @@ public sealed class SelectionLifecycleTests : IDisposable
     [Fact]
     public void LoadEventsFurtherApart_AreSeparateResumes()
     {
-        _fm.CurrentManager = CurrentManagerRead.NoGame();
         CreationWithPendingAlex();
+        _fm.CurrentManager = CurrentManagerRead.NoGame();
         var readsBefore = _fm.CurrentManagerReads;
         var lifecycle = Lifecycle(Creation());
 
@@ -550,6 +550,7 @@ public sealed class SelectionLifecycleTests : IDisposable
     public void ResumeThatFindsWhatWasAlreadyTold_DoesNotTellItAgain()
     {
         var creation = CreationWithPendingAlex();
+        var readsBefore = _fm.CurrentManagerReads;
         var lifecycle = Lifecycle(creation);
         _fm.CreateManagerFromAppliedNames(ManagerUid);
         lifecycle.OnEvent(AddManager);
@@ -565,7 +566,7 @@ public sealed class SelectionLifecycleTests : IDisposable
         }
 
         Assert.Equal(new[] { Verified }, _reports);
-        Assert.Equal(4, _fm.CurrentManagerReads);
+        Assert.Equal(readsBefore + 4, _fm.CurrentManagerReads);
     }
 
     [Fact]
@@ -785,5 +786,7 @@ public sealed class SelectionLifecycleTests : IDisposable
 
         public CurrentManagerRead ReadCurrentManager() =>
             _broken() ? throw _failure : _inner.ReadCurrentManager();
+
+        public string? UnsupportedGameReason() => _inner.UnsupportedGameReason();
     }
 }

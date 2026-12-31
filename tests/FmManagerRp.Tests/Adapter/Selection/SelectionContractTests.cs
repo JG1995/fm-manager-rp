@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
+using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;
 using FmManagerRp.Tests.TestSupport;
 using Xunit;
@@ -51,6 +52,8 @@ public sealed class SelectionContractTests
     [Theory]
     [InlineData("FM.UI.GameReference", "Search")]
     [InlineData("FM.UI.GameReference", "GameCurrentManager")]
+    [InlineData("FM.UI.GameReference", "IsOnlineGame")]
+    [InlineData("FM.UI.GameReference", "IsFantasyDraftGame")]
     [InlineData("FM.UI.SearchReference", "Name")]
     [InlineData("FM.UI.SearchReference", "PersonList")]
     [InlineData("FM.UI.SearchReference", "SearchIsFinished")]
@@ -151,7 +154,7 @@ public sealed class SelectionContractTests
         Assert.Equal(0x00FF_FFFF, SelectionContract.Record.MaxIndex);
     }
 
-    /// <summary>A search, a profile read and a manager read over a person who has every kind of detail and history.</summary>
+    /// <summary>A search, a profile read, a manager read and the game-kind read over a person who has every kind of detail and history.</summary>
     private static FakeGameInterop RunEveryLiveRead()
     {
         var career = new FakeCareer();
@@ -187,8 +190,29 @@ public sealed class SelectionContractTests
             Assert.Equal(9001, Assert.Single(search.Search("ada").Candidates).Uid);
         }
 
-        Assert.NotNull(new PersonProfileReader(career.Interop, directory, new PersonaSourceCache()).ReadPerson(9001, 40).Value);
-        Assert.Equal(CurrentManagerStatus.Read, new CurrentManagerReader(career.Interop, directory).Read().Status);
+        var personaSources = new PersonaSourceCache();
+        var currentManager = new CurrentManagerReader(career.Interop, directory);
+        Assert.NotNull(new PersonProfileReader(career.Interop, directory, personaSources).ReadPerson(9001, 40).Value);
+        Assert.Equal(CurrentManagerStatus.Read, currentManager.Read().Status);
+        Assert.Null(
+            new LiveManagerCreationPort(career.Interop, new NoScreen(), personaSources, new MainThreadDispatcher(), currentManager.Read)
+                .UnsupportedGameReason());
         return career.Interop;
+    }
+
+    /// <summary>The manager-creation screen of a test that only reads the game: nothing may touch it.</summary>
+    private sealed class NoScreen : IManagerCreationScreen
+    {
+        public bool IsNameStepOpen() => throw new InvalidOperationException("The read does not touch the screen.");
+
+        public ManagerNamesRead ReadNames() => throw new InvalidOperationException("The read does not touch the screen.");
+
+        public string? SetNames(string firstName, string secondName) =>
+            throw new InvalidOperationException("The read does not touch the screen.");
+
+        public string? SetGender(bool female) => throw new InvalidOperationException("The read does not touch the screen.");
+
+        public string? SetDateOfBirth(object nativeGameDate) =>
+            throw new InvalidOperationException("The read does not touch the screen.");
     }
 }
