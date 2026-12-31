@@ -44,9 +44,6 @@ internal interface IFmUi
     /// <summary>The position of <paramref name="child"/> among the children of <paramref name="parent"/>, or -1.</summary>
     int IndexOf(object parent, object child);
 
-    /// <summary>Whether the element is part of a tree that is on screen.</summary>
-    bool IsAttached(object element);
-
     string Name(object element);
 
     void SetName(object element, string name);
@@ -176,8 +173,6 @@ internal sealed class FmUi : IFmUi
     }
 
     public int IndexOf(object parent, object child) => (int)_types.IndexOf.Invoke(parent, new[] { child })!;
-
-    public bool IsAttached(object element) => _types.Panel.Invoke(element, null) is not null;
 
     public string Name(object element) => _types.GetName.Invoke(element, null) as string ?? string.Empty;
 

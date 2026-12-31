@@ -66,8 +66,6 @@ internal sealed class FakeFmUi : IFmUi
 
     public int IndexOf(object parent, object child) => ((FakeElement)parent).Children.IndexOf((FakeElement)child);
 
-    public bool IsAttached(object element) => ((FakeElement)element).IsAttached;
-
     public string Name(object element) => ((FakeElement)element).Name;
 
     public void SetName(object element, string name) => ((FakeElement)element).Name = name;
