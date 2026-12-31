@@ -151,6 +151,11 @@ internal sealed class PluginRuntime : IDisposable
             log.LogInfo(status);
             trace.Write("STATUS " + status);
         };
+        uiHost.SelectorOpened += where =>
+        {
+            log.LogInfo(where);
+            trace.Write("SELECTOR " + where);
+        };
 
         var bound = false;
         host.Ticked += () =>

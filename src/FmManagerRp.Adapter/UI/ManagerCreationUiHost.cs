@@ -70,6 +70,9 @@ internal sealed class ManagerCreationUiHost : IDisposable
     /// <summary>Raised on the main thread for every status that says something, so it can be logged as well.</summary>
     public event Action<string>? StatusShown;
 
+    /// <summary>Raised when a selector was put on screen, with where it was put; for the log.</summary>
+    public event Action<string>? SelectorOpened;
+
     /// <summary>Called every game tick; looks at the screen about four times a second.</summary>
     public void Tick()
     {
@@ -259,7 +262,13 @@ internal sealed class ManagerCreationUiHost : IDisposable
             }
 
             ShowStatus("The existing-person selector could not be opened: " + GameFailure.Reason(exception));
+            return;
         }
+
+        // Told outside the guarded part: a listener that fails must not take the selector down.
+        SelectorOpened?.Invoke(_ui.FindModalLayer(root) is null
+            ? "The existing-person selector was opened on the document itself, which has no modal layer."
+            : "The existing-person selector was opened on FM's modal layer.");
     }
 
     private void OnSelectorClosed(ExistingPersonSelectionResult selection)

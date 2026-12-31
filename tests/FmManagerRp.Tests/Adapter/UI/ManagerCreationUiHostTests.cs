@@ -698,6 +698,38 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     }
 
     [Fact]
+    public void SelectorOpened_TellsWhereTheSelectorWasPut_SoALiveRunCanBeReadFromTheLog()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        var opened = new List<string>();
+        host.SelectorOpened += opened.Add;
+        host.Tick();
+
+        content.Button("Use Existing Person").Press();
+        content.Button("Use Existing Person").Press();
+
+        Assert.Equal(new[] { "The existing-person selector was opened on FM's modal layer." }, opened);
+    }
+
+    [Fact]
+    public void SelectorOpened_SaysWhenTheDocumentHasNoModalLayer()
+    {
+        _ui.Remove(_modalLayer);
+        var content = OpenNameStep();
+        using var host = Host();
+        var opened = new List<string>();
+        host.SelectorOpened += opened.Add;
+        host.Tick();
+
+        content.Button("Use Existing Person").Press();
+
+        Assert.Equal(
+            new[] { "The existing-person selector was opened on the document itself, which has no modal layer." },
+            opened);
+    }
+
+    [Fact]
     public void StatusShown_TellsEveryStatusThatSaysSomething_SoItCanBeLogged()
     {
         var content = OpenNameStep();
