@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using FmManagerRp.Adapter.Interop;
+
+namespace FmManagerRp.Adapter.Selection;
+
+/// <summary>The channels a search watches, in the order they are opened.</summary>
+internal enum SearchChannel
+{
+    Name = 0,
+    PersonList = 1,
+    SearchIsFinished = 2,
+}
+
+/// <summary>What FM answered a search with: the rows of its people list, or why there is none.</summary>
+/// <param name="ChannelFailed">True when a channel itself failed, so the watch is of no further use.</param>
+internal sealed record SearchAnswer(IReadOnlyList<InteropValue>? Items, string? Error, bool ChannelFailed)
+{
+    public static SearchAnswer Found(IReadOnlyList<InteropValue> items) => new(items, null, false);
+
+    public static SearchAnswer Failed(string error, bool channelFailed = false) => new(null, error, channelFailed);
+}
+
+/// <summary>
+/// Decides when FM has answered a search text. FM answers through two bound properties and says
+/// neither "this is for that text" nor "this is the last update", so the exchange counts only what
+/// FM sent after the text was written and takes the answer once FM has gone quiet.
+/// </summary>
+/// <remarks>
+/// <see cref="Report"/> is called on the game's main thread, <see cref="Begin"/> and
+/// <see cref="Poll"/> on the worker that waits; nothing here blocks or calls FM.
+/// </remarks>
+internal sealed class SearchExchange
+{
+    /// <summary>Silence after FM said the search has finished.</summary>
+    public static readonly TimeSpan FinishedQuiet = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>Silence after a new list when FM did not say it has finished: it may not repeat a flag that did not change.</summary>
+    public static readonly TimeSpan ListQuiet = TimeSpan.FromMilliseconds(700);
+
+    /// <summary>Silence after the write before the list FM sent earlier is taken: the search changed nothing.</summary>
+    public static readonly TimeSpan SilencePatience = TimeSpan.FromMilliseconds(1500);
+
+    /// <summary>How long a search may take at all.</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromSeconds(8);
+
+    private readonly Func<TimeSpan> _clock;
+    private readonly object _gate = new();
+    private InteropValue? _list;
+    private string? _channelFailure;
+    private TimeSpan _writtenAt;
+    private TimeSpan? _changedAt;
+    private bool _listSinceWrite;
+    private bool _finishedSinceWrite;
+
+    public SearchExchange(Func<TimeSpan> clock)
+    {
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+    }
+
+    /// <summary>Marks the write of a search text. Only what FM sends from here on answers it.</summary>
+    public void Begin()
+    {
+        lock (_gate)
+        {
+            _writtenAt = _clock();
+            _changedAt = null;
+            _listSinceWrite = false;
+            _finishedSinceWrite = false;
+        }
+    }
+
+    /// <summary>Takes what FM sent on a channel, or the reason the channel failed.</summary>
+    public void Report(SearchChannel channel, ChannelAnswer answer)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        lock (_gate)
+        {
+            if (answer.Status is not (ChannelAnswerStatus.Value or ChannelAnswerStatus.Null))
+            {
+                _channelFailure ??= answer.Error ?? "FM's search could not be watched.";
+                return;
+            }
+
+            switch (channel)
+            {
+                case SearchChannel.PersonList:
+                    _list = answer.Value ?? InteropValue.Null;
+                    _listSinceWrite = true;
+                    _changedAt = _clock();
+                    break;
+                case SearchChannel.SearchIsFinished:
+                    _finishedSinceWrite = answer.Value is InteropBooleanValue { Value: true };
+                    _changedAt = _clock();
+                    break;
+                default:
+                    // FM echoes the text it was given; that says nothing about the results.
+                    break;
+            }
+        }
+    }
+
+    /// <summary>The answer, once FM has given one or the search has failed; null while it is still open.</summary>
+    public SearchAnswer? Poll()
+    {
+        lock (_gate)
+        {
+            if (_channelFailure is not null)
+            {
+                return SearchAnswer.Failed(_channelFailure, channelFailed: true);
+            }
+
+            var now = _clock();
+            if (_list is not null && HasGoneQuiet(now))
+            {
+                return Answer(_list);
+            }
+
+            return now - _writtenAt >= Longest ? SearchAnswer.Failed("FM's search did not finish.") : null;
+        }
+    }
+
+    private bool HasGoneQuiet(TimeSpan now)
+    {
+        if (_changedAt is not { } changedAt)
+        {
+            return now - _writtenAt >= SilencePatience;
+        }
+
+        var quiet = now - changedAt;
+        return (_finishedSinceWrite && quiet >= FinishedQuiet) || (_listSinceWrite && quiet >= ListQuiet);
+    }
+
+    // A list FM could not hand over is unknown, and unknown is never shown as "nobody found".
+    private static SearchAnswer Answer(InteropValue list) =>
+        list switch
+        {
+            InteropNullValue => SearchAnswer.Found(Array.Empty<InteropValue>()),
+            InteropListValue found => SearchAnswer.Found(found.Items),
+            InteropInvalidValue invalid => SearchAnswer.Failed($"FM's people list could not be read: {invalid.Error}"),
+            _ => SearchAnswer.Failed("FM's people list is not a list."),
+        };
+}
