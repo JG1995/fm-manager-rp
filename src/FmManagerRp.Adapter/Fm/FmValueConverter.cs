@@ -13,7 +13,9 @@ namespace FmManagerRp.Adapter.Fm;
 internal sealed class FmValueConverter
 {
     private const int MaxDepth = 5;
-    private const int MaxListItems = 20_000;
+    // A list is copied inside FM's hook on its main thread, and a search can match tens of
+    // thousands of people. A page of results and a person's history are far below this.
+    private const int MaxListItems = 256;
     private const int MaxRecordMembers = 512;
 
     private readonly FmInteropTypes _types;
@@ -216,19 +218,16 @@ internal sealed class FmValueConverter
 
     private InteropValue CopyList(object list, int depth)
     {
+        // Only the first items are copied; the value says how many the list has.
         var count = (int)_types.TypedValueListCount.Invoke(list, null)!;
-        if (count > MaxListItems)
-        {
-            return new InteropInvalidValue($"FM's list has {count} items, more than the adapter reads.");
-        }
-
-        var items = new List<InteropValue>(count);
-        for (var index = 0; index < count; index++)
+        var copied = Math.Min(count, MaxListItems);
+        var items = new List<InteropValue>(copied);
+        for (var index = 0; index < copied; index++)
         {
             items.Add(Convert(_types.TypedValueListItem.Invoke(list, new object[] { index }), depth + 1));
         }
 
-        return new InteropListValue(items);
+        return new InteropListValue(items, count);
     }
 
     private InteropValue CopyRecord(object record, int depth)

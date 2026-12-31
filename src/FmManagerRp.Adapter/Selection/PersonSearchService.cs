@@ -93,8 +93,9 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
 
         open.LastAnswered = (query, answer);
 
+        // FM had more when its list is longer than the page, however many of its rows were copied.
         var page = answer.Items.Take(MaxResults).ToArray();
-        return PersonSearchRead.Found(ReadCandidates(open.Game, page), answer.Items.Count > MaxResults);
+        return PersonSearchRead.Found(ReadCandidates(open.Game, page), answer.TotalCount > page.Length);
     }
 
     /// <summary>Clears FM's search and releases its channels. A later search opens them again.</summary>

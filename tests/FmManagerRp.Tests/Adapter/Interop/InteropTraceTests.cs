@@ -38,6 +38,18 @@ public sealed class InteropTraceTests
     }
 
     [Fact]
+    public void Describe_ShowsTheSizeFmsListHas_NotOnlyHowManyItemsWereCopied()
+    {
+        var copied = Enumerable.Range(0, 256).Select(index => InteropValue.FromInteger(index)).ToArray();
+
+        Assert.Equal("list(30000)[0, 1, 2, 3, 4, 5, …]", InteropText.Describe(new InteropListValue(copied, totalCount: 30_000)));
+        Assert.Equal(
+            "list(9)[0, 1, …]",
+            InteropText.Describe(new InteropListValue(copied.Take(2).ToArray(), totalCount: 9)));
+        Assert.Equal("list(2)[0, 1]", InteropText.Describe(new InteropListValue(copied.Take(2).ToArray())));
+    }
+
+    [Fact]
     public void Describe_ShortensLongText()
     {
         var described = InteropText.Describe(InteropValue.FromString(new string('x', 500)));

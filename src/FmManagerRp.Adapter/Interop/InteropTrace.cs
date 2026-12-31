@@ -100,9 +100,9 @@ internal static class InteropText
             InteropReferenceValue reference => reference.Reference.ToString(),
             InteropOpaqueValue opaque => "<" + opaque.TypeName + " \"" + Shorten(opaque.Text) + "\">",
             InteropInvalidValue invalid => "<invalid: " + Shorten(invalid.Error) + ">",
-            InteropListValue list => "list(" + list.Items.Count.ToString(CultureInfo.InvariantCulture) + ")["
+            InteropListValue list => "list(" + list.TotalCount.ToString(CultureInfo.InvariantCulture) + ")["
                 + string.Join(", ", list.Items.Take(MaxItems).Select(Describe))
-                + (list.Items.Count > MaxItems ? ", …" : string.Empty) + "]",
+                + (list.TotalCount > Math.Min(list.Items.Count, MaxItems) ? ", …" : string.Empty) + "]",
             InteropRecordValue record => "{"
                 + string.Join(", ", record.Members.Take(MaxMembers).Select(member => member.Key + ": " + Describe(member.Value)))
                 + (record.Members.Count > MaxMembers ? ", …" : string.Empty) + "}",

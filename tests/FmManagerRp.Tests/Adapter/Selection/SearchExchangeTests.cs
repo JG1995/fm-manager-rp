@@ -342,15 +342,43 @@ public sealed class SearchExchangeTests
     {
         var exchange = NewExchange();
         exchange.Begin();
-        exchange.Report(SearchChannel.PersonList, ChannelAnswer.Of(new InteropInvalidValue("FM's list has 30000 items, more than the adapter reads.")));
+        exchange.Report(SearchChannel.PersonList, ChannelAnswer.Of(new InteropInvalidValue("FM's value could not be read: boom")));
         exchange.Report(SearchChannel.SearchIsFinished, Value(true));
         _clock.Advance(SearchExchange.FinishedQuiet);
 
         var answer = exchange.Poll();
 
         Assert.Null(answer!.Items);
-        Assert.Contains("30000 items", answer.Error, StringComparison.Ordinal);
+        Assert.Equal("FM's people list could not be read: FM's value could not be read: boom", answer.Error);
         Assert.False(answer.ChannelFailed);
+    }
+
+    [Fact]
+    public void ListOfWhichOnlyTheFirstItemsWereCopied_IsAnAnswer_ThatSaysHowManyFmFound()
+    {
+        // A two-letter text can match tens of thousands of people; only a page of them is used.
+        var exchange = NewExchange();
+        exchange.Begin();
+        exchange.Report(SearchChannel.PersonList, ChannelAnswer.Of(new InteropListValue(Items(1, 2, 3), totalCount: 30_000)));
+        exchange.Report(SearchChannel.SearchIsFinished, Value(true));
+        _clock.Advance(SearchExchange.FinishedQuiet);
+
+        var answer = exchange.Poll();
+
+        Assert.Null(answer!.Error);
+        Assert.Equal(Items(1, 2, 3), answer.Items);
+        Assert.Equal(30_000, answer.TotalCount);
+    }
+
+    [Fact]
+    public void CompleteList_HasAsManyItemsAsFmFound()
+    {
+        var exchange = NewExchange();
+        exchange.Begin();
+        exchange.Report(SearchChannel.PersonList, List(1, 2));
+        _clock.Advance(SearchExchange.ListQuiet);
+
+        Assert.Equal(2, exchange.Poll()!.TotalCount);
     }
 
     [Fact]

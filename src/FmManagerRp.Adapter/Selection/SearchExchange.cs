@@ -13,12 +13,14 @@ internal enum SearchChannel
 }
 
 /// <summary>What FM answered a search with: the rows of its people list, or why there is none.</summary>
+/// <param name="Items">The rows that were copied: the first of FM's list, which can be far longer.</param>
 /// <param name="ChannelFailed">True when a channel itself failed, so the watch is of no further use.</param>
-internal sealed record SearchAnswer(IReadOnlyList<InteropValue>? Items, string? Error, bool ChannelFailed)
+/// <param name="TotalCount">How many rows FM's list has.</param>
+internal sealed record SearchAnswer(IReadOnlyList<InteropValue>? Items, string? Error, bool ChannelFailed, int TotalCount)
 {
-    public static SearchAnswer Found(IReadOnlyList<InteropValue> items) => new(items, null, false);
+    public static SearchAnswer Found(IReadOnlyList<InteropValue> items, int totalCount) => new(items, null, false, totalCount);
 
-    public static SearchAnswer Failed(string error, bool channelFailed = false) => new(null, error, channelFailed);
+    public static SearchAnswer Failed(string error, bool channelFailed = false) => new(null, error, channelFailed, 0);
 }
 
 /// <summary>
@@ -187,8 +189,8 @@ internal sealed class SearchExchange
     private static SearchAnswer Answer(InteropValue list) =>
         list switch
         {
-            InteropNullValue => SearchAnswer.Found(Array.Empty<InteropValue>()),
-            InteropListValue found => SearchAnswer.Found(found.Items),
+            InteropNullValue => SearchAnswer.Found(Array.Empty<InteropValue>(), 0),
+            InteropListValue found => SearchAnswer.Found(found.Items, found.TotalCount),
             InteropInvalidValue invalid => SearchAnswer.Failed($"FM's people list could not be read: {invalid.Error}"),
             _ => SearchAnswer.Failed("FM's people list is not a list."),
         };

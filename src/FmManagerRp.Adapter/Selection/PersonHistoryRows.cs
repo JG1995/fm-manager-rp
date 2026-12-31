@@ -18,7 +18,8 @@ internal sealed record NonPlayingHistoryRow(string Period, FmReference? Team, Fm
 /// <summary>
 /// Takes a person's two history lists apart. An empty answer is an empty history, which is valid.
 /// Anything else that is not a list of complete rows is unreadable, and an unreadable history is
-/// never handed on as an empty one.
+/// never handed on as an empty one. Nor is a history cut short: a list of which only the first
+/// rows were copied is unreadable too.
 /// </summary>
 internal static class PersonHistoryRows
 {
@@ -117,6 +118,13 @@ internal static class PersonHistoryRows
         if (LiveValue.ValueOf(answer) is not InteropListValue list)
         {
             problem = LiveValue.Problem(answer, "a list");
+            return false;
+        }
+
+        if (!list.IsComplete)
+        {
+            problem = "FM's history has " + list.TotalCount.ToString(CultureInfo.InvariantCulture)
+                + " rows, more than the adapter reads.";
             return false;
         }
 

@@ -252,6 +252,23 @@ public sealed class PersonSearchServiceTests
     }
 
     [Fact]
+    public void Search_WhenFmFoundMoreThanWasCopied_SaysThatFmHadMore_HoweverFewWereCopied()
+    {
+        var results = Enumerable.Range(0, 12)
+            .Select(index => _career.AddSearchResult(index, _career.AddPerson(index, 9000 + index, "Person " + index, "Person")))
+            .Select(InteropValue.FromReference)
+            .ToArray();
+        _career.SearchAnswers("an", new InteropListValue(results, totalCount: 30_000));
+        var service = NewService();
+
+        var read = service.Search("an");
+
+        Assert.True(read.Succeeded);
+        Assert.Equal(12, read.Candidates.Count);
+        Assert.True(read.Truncated);
+    }
+
+    [Fact]
     public void ListItemThatIsNoSearchResult_IsAnUnreadableCandidateInItsPlace()
     {
         var ada = _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor"));

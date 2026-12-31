@@ -353,7 +353,7 @@ public sealed class PersonProfileReaderTests
             "unanswered" => ChannelAnswer.Unanswered(member),
             "failed" => ChannelAnswer.Failed("FM did not answer in time."),
             "unknown property" => ChannelAnswer.UnknownProperty(member, "FM.UI.PersonReference"),
-            "invalid" => ChannelAnswer.Of(new InteropInvalidValue("FM's list has 30000 items, more than the adapter reads.")),
+            "invalid" => ChannelAnswer.Of(new InteropInvalidValue("FM's value could not be read: boom")),
             "not a list" => ChannelAnswer.Of(InteropValue.FromString("history")),
             _ => ChannelAnswer.Of(new InteropListValue(new[] { InteropValue.FromInteger(1) })),
         });
@@ -364,6 +364,30 @@ public sealed class PersonProfileReaderTests
         Assert.Null(read.Value);
         Assert.Contains($"'{member}'", read.Error, StringComparison.Ordinal);
         Assert.Null(_personaSources.TryGet(Uid));
+    }
+
+    [Theory]
+    [InlineData("CareerStatsPerSeason", "playing")]
+    [InlineData("StaffHistory", "non-playing")]
+    public void HistoryOfWhichOnlyTheFirstRowsWereCopied_IsUnreadable_AndNeverSilentlyCut(string member, string history)
+    {
+        var person = AddAda();
+        var row = member == "CareerStatsPerSeason"
+            ? FakeCareer.Row(
+                ("SeasonYearLong", InteropValue.FromString("2013/14")),
+                ("Appearances", InteropValue.FromInteger(9)),
+                ("Goals", InteropValue.FromInteger(2)))
+            : FakeCareer.Row(("DateYearsRange", InteropValue.FromString("2016 - 2018")));
+        _career.Set(person, member, new InteropListValue(Enumerable.Repeat<InteropValue>(row, 256).ToArray(), totalCount: 300));
+
+        var read = NewReader().ReadPerson(Uid, Index);
+
+        Assert.False(read.Succeeded);
+        Assert.Null(read.Value);
+        Assert.Equal(
+            $"The {history} history of person 9001 ('{member}') could not be read: "
+            + "FM's history has 300 rows, more than the adapter reads.",
+            read.Error);
     }
 
     [Theory]
