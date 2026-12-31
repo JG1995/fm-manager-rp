@@ -40,6 +40,7 @@ internal sealed class SelectionLifecycle
     private bool _abortSeen;
     private TimeSpan? _resumeDue;
     private Completion? _completion;
+    private string? _lastTold;
 
     /// <param name="worker">The worker every identity operation runs on, shared with the apply of a selection.</param>
     /// <param name="report">Told each outcome worth telling, on the main thread.</param>
@@ -134,7 +135,7 @@ internal sealed class SelectionLifecycle
         {
             // Never while a completion is under way: a resume would abandon the operation FM is finishing.
             _resumeDue = null;
-            Run(_creation.Resume, Tell);
+            Run(_creation.Resume, TellNews);
         }
     }
 
@@ -166,7 +167,7 @@ internal sealed class SelectionLifecycle
         {
             // The journal is untouched, so a later load or continue still decides the operation.
             _completion = null;
-            _report(GaveUp);
+            Report(GaveUp);
             return;
         }
 
@@ -177,8 +178,26 @@ internal sealed class SelectionLifecycle
     {
         if (Describe(outcome) is { } words)
         {
-            _report(words);
+            Report(words);
         }
+    }
+
+    /// <summary>
+    /// Tells what a resume found unless it is what was told last: a career is loaded and continued
+    /// many times, and each time the resume finds the same journaled operation.
+    /// </summary>
+    private void TellNews(IdentityCreationOutcome outcome)
+    {
+        if (Describe(outcome) is { } words && words != _lastTold)
+        {
+            Report(words);
+        }
+    }
+
+    private void Report(string words)
+    {
+        _lastTold = words;
+        _report(words);
     }
 
     private void Run(Func<IdentityCreationOutcome> operation, Action<IdentityCreationOutcome> then)
