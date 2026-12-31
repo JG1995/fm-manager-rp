@@ -1,0 +1,71 @@
+using System;
+using System.Collections.Generic;
+using FmManagerRp.Adapter.Interop;
+
+namespace FmManagerRp.Tests.TestSupport;
+
+/// <summary>Records the channels a reader opens and closes, in place of the running game.</summary>
+internal sealed class FakeChannelGateway : IChannelGateway
+{
+    private readonly Dictionary<string, uint> _propertyIds = new(StringComparer.Ordinal);
+
+    public List<(ulong Key, FmReference Target, string Property)> Opened { get; } = new();
+
+    public List<ulong> Closed { get; } = new();
+
+    public HashSet<string> UnknownProperties { get; } = new(StringComparer.Ordinal);
+
+    public HashSet<string> FailingProperties { get; } = new(StringComparer.Ordinal);
+
+    public bool FailCloses { get; set; }
+
+    public bool TryResolveProperty(string referenceTypeName, string propertyName, out uint propertyId)
+    {
+        if (UnknownProperties.Contains(propertyName))
+        {
+            propertyId = 0;
+            return false;
+        }
+
+        if (!_propertyIds.TryGetValue(propertyName, out propertyId))
+        {
+            propertyId = (uint)_propertyIds.Count + 1;
+            _propertyIds[propertyName] = propertyId;
+        }
+
+        return true;
+    }
+
+    public void OpenChannel(ulong key, FmReference target, uint propertyId)
+    {
+        var property = NameOf(propertyId);
+        if (FailingProperties.Contains(property))
+        {
+            throw new InvalidOperationException($"The game refused to open '{property}'.");
+        }
+
+        Opened.Add((key, target, property));
+    }
+
+    public void CloseChannel(ulong key)
+    {
+        Closed.Add(key);
+        if (FailCloses)
+        {
+            throw new InvalidOperationException("The game refused to close the channel.");
+        }
+    }
+
+    private string NameOf(uint propertyId)
+    {
+        foreach (var pair in _propertyIds)
+        {
+            if (pair.Value == propertyId)
+            {
+                return pair.Key;
+            }
+        }
+
+        throw new InvalidOperationException($"Property {propertyId} was never resolved.");
+    }
+}
