@@ -17,7 +17,10 @@ namespace FmManagerRp.Adapter.Selection;
 /// <remarks>
 /// <see cref="Search"/> waits for FM and is called from a worker thread. The watch's callback runs
 /// on the game's main thread and only hands the value to the exchange; it never reads. A search
-/// that was overtaken stops waiting between its stages and leaves the channels open for the next.
+/// that was overtaken ends before its text is written or, once FM has answered the text, before
+/// and between the batches that read the people. Between the write and FM's answer it is never
+/// abandoned: FM does not say which text an answer is for, so only a text that waited for its own
+/// answer leaves the channels to the next one.
 /// </remarks>
 internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
 {
@@ -77,16 +80,9 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
 
         // FM sends nothing for a text that does not change, so the text it answered last is not
         // asked again. Any other text is written, and what FM held for the last one stands no more.
-        SearchAnswer answer;
-        if (open.LastAnswered is { } last && string.Equals(last.Text, query, StringComparison.Ordinal))
-        {
-            answer = last.Answer;
-        }
-        else
-        {
-            open.LastAnswered = null;
-            answer = Ask(open, query, cancellation);
-        }
+        var answer = open.LastAnswered is { } last && string.Equals(last.Text, query, StringComparison.Ordinal)
+            ? last.Answer
+            : Ask(open, query, cancellation);
 
         if (answer.Items is null)
         {
@@ -99,7 +95,13 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
             return PersonSearchRead.Failed(answer.Error!);
         }
 
+        // Remembered at once, also for a search nobody waits for any more: this is the text FM
+        // holds now, and asking it again would meet silence.
         open.LastAnswered = (query, answer);
+        if (cancellation.IsCancellationRequested)
+        {
+            return PersonSearchRead.Failed(Replaced);
+        }
 
         // FM had more when its list is longer than the page, however many of its rows were copied.
         var page = answer.Items.Take(MaxResults).ToArray();
@@ -205,6 +207,11 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
             return SearchAnswer.Failed(Replaced);
         }
 
+        // From the write on, the search is waited out even when nobody waits for it any more.
+        // What FM still sends for this text would otherwise be the first thing the exchange sees
+        // after the next text's write, and be taken for that text's answer. The exchange bounds
+        // the wait.
+        open.LastAnswered = null;
         open.Exchange.Begin();
         open.Watch.Write((int)SearchChannel.Name, InteropValue.FromString(text));
         while (true)
@@ -212,12 +219,6 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
             if (open.IsClosed)
             {
                 return SearchAnswer.Failed("The search was closed before FM answered.");
-            }
-
-            if (cancellation.IsCancellationRequested)
-            {
-                // The next text's write starts the exchange afresh.
-                return SearchAnswer.Failed(Replaced);
             }
 
             if (open.Exchange.Poll() is { } answer)

@@ -717,9 +717,10 @@ public sealed class PersonSearchServiceTests
     }
 
     [Fact]
-    public void SearchThatWasOvertaken_StopsWaitingForFm_AndTheNextTextIsSearchedOnTheSameChannels()
+    public void SearchThatWasOvertakenAfterItsWrite_WaitsForFmsAnswerToIt_AndTheNextTextIsSearchedOnTheSameChannels()
     {
-        // FM takes a second to answer "ad"; the user has typed on long before.
+        // FM takes a second to answer "ad"; the user has typed on long before. FM does not say
+        // which text an answer is for, so the answer to "ad" is waited for before "ada" is written.
         var ada = _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor"));
         _career.SearchAnswers("ad", watch => After(TimeSpan.FromSeconds(1), () =>
         {
@@ -733,15 +734,143 @@ public sealed class PersonSearchServiceTests
 
         var first = service.Search("ad", overtaken.Token);
         var waited = _clock.Read();
+        var batchesOfTheFirst = Interop.Reads.Count;
         var second = service.Search("ada", CancellationToken.None);
 
         Assert.False(first.Succeeded);
         Assert.Equal("The search was replaced by a newer one.", first.Error);
-        Assert.True(waited < SearchExchange.OpeningPatience + TimeSpan.FromMilliseconds(300));
+        Assert.True(waited >= SearchExchange.OpeningPatience + TimeSpan.FromSeconds(1) + SearchExchange.FinishedQuiet);
+        Assert.True(waited < SearchExchange.OpeningPatience + SearchExchange.SilencePatience);
+
+        // Only the game's search was asked for: the people of a text nobody waits for are not read.
+        Assert.Equal(1, batchesOfTheFirst);
         Assert.True(second.Succeeded);
         Assert.Equal(new[] { 9001 }, second.Candidates.Select(candidate => candidate.Uid));
         Assert.False(Assert.Single(Interop.Watches).IsDisposed);
         Assert.Empty(Interop.Events);
+    }
+
+    [Fact]
+    public void ListOfAnOvertakenText_IsNeverTakenForTheNextTextsAnswer()
+    {
+        // FM's list for "ab" arrives after the user typed "abc". Were "abc" written at once, that
+        // list would be the first thing FM sent after its write.
+        var ab = _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ab Old", "Old"));
+        var abc = _career.AddSearchResult(2, _career.AddPerson(41, 9002, "Abc New", "New"));
+        _career.SearchAnswers("ab", watch => After(TimeSpan.FromMilliseconds(150), () =>
+        {
+            watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(ab) }));
+            watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+        }));
+        _career.SearchAnswers("abc", watch => After(TimeSpan.FromMilliseconds(400), () =>
+        {
+            watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(abc) }));
+            watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+        }));
+        using var overtaken = new CancellationTokenSource();
+        var service = NewService();
+        After(SearchExchange.OpeningPatience + TimeSpan.FromMilliseconds(100), overtaken.Cancel);
+
+        var first = service.Search("ab", overtaken.Token);
+        var second = service.Search("abc", CancellationToken.None);
+        var again = service.Search("abc", CancellationToken.None);
+
+        Assert.Equal("The search was replaced by a newer one.", first.Error);
+        Assert.Equal(new[] { 9002 }, second.Candidates.Select(candidate => candidate.Uid));
+        Assert.Equal(new[] { 9002 }, again.Candidates.Select(candidate => candidate.Uid));
+        Assert.Equal(
+            new[] { "ab", "abc" },
+            Interop.Watches.Single().Writes.Select(write => ((InteropStringValue)write.Value).Value));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TextWhoseSearchWasOvertakenAfterItsWrite_IsAnsweredFromMemory_WhenItIsAskedAgain(bool afterAnAnsweredText)
+    {
+        // FM answers "ada" once and sends nothing when the same text is written again.
+        var ada = _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor"));
+        _career.SearchFinds("ad", ada);
+        var writes = 0;
+        _career.SearchAnswers("ada", watch =>
+        {
+            if (++writes == 1)
+            {
+                After(TimeSpan.FromMilliseconds(40), () =>
+                {
+                    watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(false));
+                    watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(ada) }));
+                    watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+                });
+            }
+        });
+        var service = NewService();
+        if (afterAnAnsweredText)
+        {
+            Assert.True(service.Search("ad").Succeeded);
+        }
+
+        // The user types on while FM is answering, and then comes back to the same text.
+        using var overtaken = new CancellationTokenSource();
+        After(
+            (afterAnAnsweredText ? TimeSpan.Zero : SearchExchange.OpeningPatience) + TimeSpan.FromMilliseconds(100),
+            overtaken.Cancel);
+        var first = service.Search("ada", overtaken.Token);
+        var started = _clock.Read();
+
+        var second = service.Search("ada", CancellationToken.None);
+
+        Assert.Equal("The search was replaced by a newer one.", first.Error);
+        Assert.True(second.Succeeded, second.Error);
+        Assert.Equal(new[] { 9001 }, second.Candidates.Select(candidate => candidate.Uid));
+        Assert.Equal(started, _clock.Read());
+        Assert.Equal(1, writes);
+    }
+
+    [Fact]
+    public void SearchThatWasOvertakenBeforeItsWrite_LeavesTheAnswerFmGaveLastInMemory()
+    {
+        // "adam" is given up before it is written, so "ada" is still the text FM holds.
+        _career.SearchFinds("ada", _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor")));
+        using var overtaken = new CancellationTokenSource();
+        Action? beforeTheWrite = null;
+        var service = new PersonSearchService(
+            Interop,
+            _directory,
+            () =>
+            {
+                beforeTheWrite?.Invoke();
+                return _clock.Read();
+            },
+            Pause);
+        Assert.True(service.Search("ada").Succeeded);
+
+        beforeTheWrite = overtaken.Cancel;
+        var given = service.Search("adam", overtaken.Token);
+        beforeTheWrite = null;
+        var started = _clock.Read();
+        var again = service.Search("ada");
+
+        Assert.Equal("The search was replaced by a newer one.", given.Error);
+        Assert.Equal(new[] { 9001 }, again.Candidates.Select(candidate => candidate.Uid));
+        Assert.Equal(started, _clock.Read());
+        Assert.Equal(
+            new[] { "ada" },
+            Interop.Watches.Single().Writes.Select(write => ((InteropStringValue)write.Value).Value));
+    }
+
+    [Fact]
+    public void SearchThatWasOvertakenWhileTheChannelsSettle_WritesNothing()
+    {
+        using var overtaken = new CancellationTokenSource();
+        var service = NewService();
+        After(TimeSpan.FromMilliseconds(100), overtaken.Cancel);
+
+        var read = service.Search("ada", overtaken.Token);
+
+        Assert.Equal("The search was replaced by a newer one.", read.Error);
+        Assert.True(_clock.Read() < SearchExchange.OpeningPatience);
+        Assert.Empty(Assert.Single(Interop.Watches).Writes);
     }
 
     [Fact]

@@ -12,7 +12,8 @@ public interface IPersonSearchPort
 {
     /// <param name="cancellation">
     /// Cancelled when nobody waits for this search any more, for example because a newer text
-    /// replaced it. The search then stops waiting and answers with a failed read.
+    /// replaced it. The search then ends as soon as it can without leaving FM in the middle of an
+    /// answer, and answers with a failed read.
     /// </param>
     PersonSearchRead Search(string query, CancellationToken cancellation);
 }
