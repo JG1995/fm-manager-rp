@@ -124,6 +124,7 @@ public sealed class ExistingPersonIdentityCreation
     /// <summary>
     /// Verifies the manager once FM's own add-manager event was observed. Until FM answers who the
     /// manager is, the outcome is <see cref="IdentityCreationStatus.AwaitingManager"/> and the caller asks again.
+    /// An operation left pending by an earlier run is abandoned when the manager is not its own.
     /// </summary>
     public IdentityCreationOutcome CompleteCreation()
     {
@@ -136,7 +137,8 @@ public sealed class ExistingPersonIdentityCreation
         var current = _managerCreation.ReadCurrentManager();
         return current.Status switch
         {
-            CurrentManagerStatus.Read => VerifyCreatedManager(pending, current, abandonWhenUnmatched: false),
+            CurrentManagerStatus.Read =>
+                VerifyCreatedManager(pending, current, abandonWhenUnmatched: !WasAppliedInThisRun(pending)),
             CurrentManagerStatus.NoManager or CurrentManagerStatus.NoGame =>
                 new IdentityCreationOutcome(IdentityCreationStatus.AwaitingManager, pending, null, false, NotCreatedYet),
             _ => Failed(UnreadableManager(current), pending, null),
@@ -158,7 +160,8 @@ public sealed class ExistingPersonIdentityCreation
         var current = _managerCreation.ReadCurrentManager();
         return current.Status switch
         {
-            CurrentManagerStatus.Read => VerifyCreatedManager(pending, current, abandonWhenUnmatched: false),
+            CurrentManagerStatus.Read =>
+                VerifyCreatedManager(pending, current, abandonWhenUnmatched: !WasAppliedInThisRun(pending)),
             CurrentManagerStatus.NoManager or CurrentManagerStatus.NoGame =>
                 Abandon(pending, IdentityCreationStatus.Cancelled),
             _ => Failed(UnreadableManager(current), pending, null),
@@ -333,9 +336,9 @@ public sealed class ExistingPersonIdentityCreation
     }
 
     /// <summary>
-    /// Decides the pending operation from the manager FM reports. On resume a manager that does not carry
-    /// the original's names belongs to a career this operation never produced, so the operation is
-    /// abandoned there instead of marked failed.
+    /// Decides the pending operation from the manager FM reports. An operation this run did not apply
+    /// may meet a manager it never produced: another career's, or one the user created by hand. Such a
+    /// manager, which does not carry the original's names, abandons the operation instead of failing it.
     /// </summary>
     private IdentityCreationOutcome VerifyCreatedManager(
         OperationRecord pending,
@@ -412,6 +415,10 @@ public sealed class ExistingPersonIdentityCreation
         ManagerPersona.TryFromIdentity(original.Identity, out var expectedNames, out _)
         && expectedNames is not null
         && IdentityVerifier.VerifyManager(original.Identity, expectedNames, manager).Matches;
+
+    /// <summary>True when this run applied the operation, which is when its original was captured.</summary>
+    private bool WasAppliedInThisRun(OperationRecord pending) =>
+        _capturedOriginal is not null && _capturedOriginal.Identity.Uid == pending.OriginalUid;
 
     /// <summary>Compares a live read with the original captured in this session; null when none was captured for that person.</summary>
     private bool? MatchesCapturedOriginal(PersonRecord liveOriginal) =>

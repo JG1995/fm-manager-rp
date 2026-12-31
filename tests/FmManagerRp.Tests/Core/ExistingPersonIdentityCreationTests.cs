@@ -648,6 +648,62 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
+    public void CompleteCreation_PendingFromAnEarlierRun_AndAManagerThatIsNotTheSelections_AbandonsAndClearsTheJournal()
+    {
+        // FM closed before the manager was created; in the next run the user creates a manager by hand.
+        Assert.True(_creation.Apply(Select(Player)).Succeeded);
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Jo Bloggs", "Bloggs"), ManagerRecordHint);
+
+        var outcome = RestartedService().CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Abandoned, outcome.Status);
+        Assert.Null(outcome.Error);
+        Assert.Null(outcome.ManagerUid);
+        Assert.False(outcome.OriginalUnchanged);
+        Assert.Equal(OperationState.Abandoned, outcome.Record!.State);
+        Assert.Equal(1001, outcome.Record.OriginalUid);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
+    }
+
+    [Fact]
+    public void CompleteCreation_PendingFromAnEarlierRun_WhenTheCareerDoesNotHoldTheOriginal_AbandonsAndClearsTheJournal()
+    {
+        ApplyAndLetFmCreateTheManager(Player);
+        _people.Remove(1001);
+
+        var outcome = RestartedService().CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Abandoned, outcome.Status);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
+    }
+
+    [Fact]
+    public void CompleteCreation_PendingFromAnEarlierRun_WhoseManagerCarriesTheIdentity_VerifiesIt()
+    {
+        ApplyAndLetFmCreateTheManager(Player);
+
+        var outcome = RestartedService().CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Verified, outcome.Status);
+        Assert.Equal(ManagerUid, outcome.ManagerUid);
+        Assert.Equal(OperationState.IdentityVerified, _journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void CompleteCreation_PendingFromAnEarlierRun_WithUnreadableOriginal_FailsAndKeepsTheJournal()
+    {
+        ApplyAndLetFmCreateTheManager(Player);
+        var journalBefore = File.ReadAllText(_journalPath);
+        _people.ReadFailure = "FM did not answer 'UniqueId'.";
+
+        var outcome = RestartedService().CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.Equal("FM did not answer 'UniqueId'.", outcome.Error);
+        Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
+    }
+
+    [Fact]
     public void CompleteCreation_OriginalChangedSinceItWasCaptured_MarksTheOperationFailed()
     {
         ApplyAndLetFmCreateTheManager(Player);
@@ -848,6 +904,33 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Equal(IdentityCreationStatus.Verified, outcome.Status);
         Assert.Equal(ManagerUid, outcome.ManagerUid);
         Assert.Equal(OperationState.IdentityVerified, _journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void CancelCreation_ManagerThatDoesNotCarryTheIdentity_MarksAnOperationOfThisRunFailed()
+    {
+        ApplyAndLetFmCreateTheManager(Player);
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Jo Bloggs", "Bloggs"), ManagerRecordHint);
+
+        var outcome = _creation.CancelCreation();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.Equal(NameMismatch + Unchanged, outcome.Error);
+        Assert.Equal(OperationState.IdentityVerificationFailed, _journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void CancelCreation_PendingFromAnEarlierRun_AndAManagerThatIsNotTheSelections_AbandonsAndClearsTheJournal()
+    {
+        Assert.True(_creation.Apply(Select(Player)).Succeeded);
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Jo Bloggs", "Bloggs"), ManagerRecordHint);
+
+        var outcome = RestartedService().CancelCreation();
+
+        Assert.Equal(IdentityCreationStatus.Abandoned, outcome.Status);
+        Assert.Null(outcome.Error);
+        Assert.Equal(OperationState.Abandoned, outcome.Record!.State);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
     }
 
     [Fact]

@@ -108,6 +108,25 @@ public sealed class SelectionLifecycleTests : IDisposable
     }
 
     [Fact]
+    public void AddManager_WhileAnOperationFromAnEarlierRunIsPending_AndTheManagerIsNotItsOwn_AbandonsIt()
+    {
+        // FM closed before the manager was created; now the user creates a manager by hand.
+        CreationWithPendingAlex();
+        var lifecycle = Lifecycle(Creation());
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Mia O'Neil", "O'Neil"), 3);
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        var reads = _fm.CurrentManagerReads;
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Run(lifecycle);
+
+        Assert.Equal(new[] { CancelledNothingPending }, _reports);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+        Assert.Equal(reads, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
     public void AddManager_UntilFmAnswersWhoTheManagerIs_AsksAgainOnceASecond()
     {
         var lifecycle = Lifecycle(CreationWithPendingAlex());
