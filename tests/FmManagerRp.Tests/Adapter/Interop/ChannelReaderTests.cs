@@ -212,6 +212,52 @@ public sealed class ChannelReaderTests
     }
 
     [Fact]
+    public void ResolveThatThrows_FailsThatChannelAtOnce_AndTheChannelsQueuedBehindItStillOpen()
+    {
+        _gateway.ResolveFailures["Broken"] = new TargetInvocationException(new InvalidOperationException(
+            "The reference class could not be built.\n--- BEGIN IL2CPP STACK TRACE ---\n  at FM.UI.PersonReference.GetProperties"));
+        var reader = NewReader();
+        var broken = reader.Begin(Requests("Broken"));
+        var behind = reader.Begin(Requests("Name"));
+
+        reader.Tick();
+
+        Assert.True(broken.IsCompleted);
+        Assert.Equal(ChannelAnswerStatus.Failed, broken.Answers[0].Status);
+        Assert.Equal("FM could not resolve 'Broken': The reference class could not be built.", broken.Answers[0].Error);
+        Assert.Equal(new[] { "Name" }, _gateway.Opened.Select(open => open.Property));
+
+        reader.Deliver(_gateway.Opened.Single().Key, InteropValue.FromString("Ada"));
+        _clock.Advance(Timing.Quiet);
+        reader.Tick();
+
+        Assert.True(behind.IsCompleted);
+        Assert.Equal(ChannelAnswerStatus.Value, behind.Answers[0].Status);
+    }
+
+    [Fact]
+    public void ResolveThatThrows_InTheMiddleOfABatch_LeavesTheRestOfTheBatchToBeRead()
+    {
+        _gateway.ResolveFailures["Broken"] = new InvalidOperationException("The reference class could not be built.");
+        var reader = NewReader();
+        var read = reader.Begin(Requests("Name", "Broken", "Surname"));
+
+        reader.Tick();
+        foreach (var open in _gateway.Opened)
+        {
+            reader.Deliver(open.Key, InteropValue.FromString(open.Property));
+        }
+
+        _clock.Advance(Timing.Quiet);
+        reader.Tick();
+
+        Assert.True(read.IsCompleted);
+        Assert.Equal(
+            new[] { ChannelAnswerStatus.Value, ChannelAnswerStatus.Failed, ChannelAnswerStatus.Value },
+            read.Answers.Select(answer => answer.Status));
+    }
+
+    [Fact]
     public void Opens_AreRationedPerTick_InRequestOrder()
     {
         var reader = NewReader();

@@ -21,6 +21,9 @@ internal sealed class FakeChannelGateway : IChannelGateway
 
     public bool FailCloses { get; set; }
 
+    /// <summary>What resolving a property throws, by its name, as when the game cannot list an object's properties.</summary>
+    public Dictionary<string, Exception> ResolveFailures { get; } = new(StringComparer.Ordinal);
+
     /// <summary>What opening a failing property throws, when it is not the fake's own refusal.</summary>
     public Exception? OpenFailure { get; set; }
 
@@ -29,6 +32,11 @@ internal sealed class FakeChannelGateway : IChannelGateway
 
     public bool TryResolveProperty(FmReference target, string propertyName, out uint propertyId)
     {
+        if (ResolveFailures.TryGetValue(propertyName, out var failure))
+        {
+            throw failure;
+        }
+
         if (UnknownProperties.Contains(propertyName))
         {
             propertyId = 0;

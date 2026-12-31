@@ -230,11 +230,24 @@ internal sealed class ChannelReader
             }
 
             var request = channel.Request;
-            if (!_gateway.TryResolveProperty(request.Target, request.Property, out var propertyId))
+            uint propertyId;
+            try
             {
+                if (!_gateway.TryResolveProperty(request.Target, request.Property, out propertyId))
+                {
+                    channel.Owner.Completed(
+                        channel.Index,
+                        ChannelAnswer.UnknownProperty(request.Property, request.Target.TypeName));
+                    continue;
+                }
+            }
+            catch (Exception exception)
+            {
+                // The channel is already off the queue: left without an answer, its owner would
+                // wait out its timeout, and the exception would end the tick for everyone behind it.
                 channel.Owner.Completed(
                     channel.Index,
-                    ChannelAnswer.UnknownProperty(request.Property, request.Target.TypeName));
+                    ChannelAnswer.Failed($"FM could not resolve '{request.Property}': {GameFailure.Reason(exception)}"));
                 continue;
             }
 
