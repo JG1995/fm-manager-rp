@@ -67,7 +67,7 @@ Inside the adapter, each folder owns one concern:
 | `Fm/` | The only code that touches FM's types: members resolved by name, the calls made as FM's UI makes them, the hook host, FM's manager-creation controls. |
 | `Selection/` | The FM names the feature reads (`SelectionContract`), the live readers over `IGameInterop`, the selector controller, and compatibility. |
 | `UI/` | The selector view and the manager-creation host, built from FM's own controls and classes. |
-| `Lifecycle/` | Turning FM's events into the core's operations. |
+| `Lifecycle/` | Turning FM's events and a confirmed selection into the core's operations, one at a time. |
 | `Threading/` | The main-thread dispatcher and the background worker. |
 
 Rule 11 holds the folders to this table.

@@ -828,6 +828,132 @@ public sealed class SelectionLifecycleTests : IDisposable
     }
 
     [Fact]
+    public void Apply_StartsAtTheNextTick_AndTellsItsOutcomeOnTheGamesThread()
+    {
+        var worker = new QueuedRunner();
+        var lifecycle = Lifecycle(Creation(), worker);
+        var told = new List<SelectionApplyOutcome>();
+
+        lifecycle.Apply(ExistingPersonSelectionResult.ConfirmedSelection(Alex), told.Add);
+        Assert.Equal(0, worker.Pending);
+
+        lifecycle.Tick();
+        Assert.Equal(1, worker.Pending);
+        Assert.Empty(_fm.Applied);
+
+        // The selection was applied, but its outcome has not reached the game's thread yet.
+        worker.RunAll();
+        Assert.Single(_fm.Applied);
+        Assert.Empty(told);
+
+        _dispatcher.Pump();
+        var outcome = Assert.Single(told);
+        Assert.True(outcome.Succeeded, outcome.Error);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+        Assert.Empty(_reports);
+    }
+
+    [Fact]
+    public void Apply_WaitsForTheOperationThatIsRunning()
+    {
+        var worker = new QueuedRunner();
+        var lifecycle = Lifecycle(Creation(), worker);
+        var told = new List<SelectionApplyOutcome>();
+        lifecycle.OnEvent(AbortAddManager);
+        lifecycle.Tick();
+
+        lifecycle.Apply(ExistingPersonSelectionResult.ConfirmedSelection(Alex), told.Add);
+        lifecycle.Tick();
+        Assert.Equal(1, worker.Pending);
+
+        // The cancel ran, but until its outcome is back on the game's thread nothing else starts.
+        worker.RunAll();
+        lifecycle.Tick();
+        Assert.Equal(0, worker.Pending);
+
+        _dispatcher.Pump();
+        lifecycle.Tick();
+        Assert.Equal(1, worker.Pending);
+        worker.RunAll();
+        _dispatcher.Pump();
+
+        Assert.True(Assert.Single(told).Succeeded);
+    }
+
+    [Fact]
+    public void Apply_GoesBeforeEveryOtherOperationThatWaits()
+    {
+        var worker = new QueuedRunner();
+        var lifecycle = Lifecycle(Creation(), worker);
+        var told = new List<SelectionApplyOutcome>();
+        lifecycle.Start();
+        lifecycle.OnEvent(AbortAddManager);
+        lifecycle.OnEvent(AddManager);
+        lifecycle.Apply(ExistingPersonSelectionResult.ConfirmedSelection(Alex), told.Add);
+
+        lifecycle.Tick();
+        worker.RunAll();
+        _dispatcher.Pump();
+
+        // Had the cancel, the completion or the resume gone first, nothing would be applied yet.
+        Assert.True(Assert.Single(told).Succeeded);
+        Assert.Empty(_reports);
+
+        // The cancel FM asked for comes next and ends the operation that was just applied.
+        Run(lifecycle, worker);
+        Assert.Equal(new[] { CancelledUnchanged }, _reports);
+    }
+
+    [Fact]
+    public void Applies_AskedForOneAfterTheOther_RunInThatOrder()
+    {
+        var mia = TestPeople.Record(1002, "Mia O'Neil", "O'Neil", recordHint: 12);
+        _people.Put(mia);
+        var lifecycle = Lifecycle(Creation());
+        var told = new List<string>();
+
+        lifecycle.Apply(ExistingPersonSelectionResult.ConfirmedSelection(Alex), _ => told.Add("Álex"));
+        lifecycle.Apply(ExistingPersonSelectionResult.ConfirmedSelection(mia), _ => told.Add("Mia"));
+        Run(lifecycle);
+        Assert.Equal(new[] { "Álex" }, told);
+
+        Run(lifecycle);
+        Assert.Equal(new[] { "Álex", "Mia" }, told);
+        Assert.Equal(new[] { 1001, 1002 }, _fm.Applied.Select(applied => applied.Person.Identity.Uid));
+        Assert.Equal(1002, _journal.Journal.Read().Record!.OriginalUid);
+    }
+
+    [Fact]
+    public void ApplyThatThrows_IsToldAsAFailureInOneLine_AndLaterOperationsStillRun()
+    {
+        var thrownByTheGame = new TargetInvocationException(new InvalidOperationException(
+            "The manager reference is gone.\n--- BEGIN IL2CPP STACK TRACE ---\n  at FM.UI.GameReference.get_Instance"));
+        var broken = true;
+        var lifecycle = Lifecycle(
+            new ExistingPersonIdentityCreation(
+                _people,
+                new BreakableManagerPort(_fm, () => broken, thrownByTheGame),
+                _journal.Journal,
+                compatibility: _compatibility));
+        var told = new List<SelectionApplyOutcome>();
+
+        lifecycle.Apply(ExistingPersonSelectionResult.ConfirmedSelection(Alex), told.Add);
+        Run(lifecycle);
+
+        var failed = Assert.Single(told);
+        Assert.Equal(SelectionApplyStatus.Failed, failed.Status);
+        Assert.Equal("The selection could not be applied: The manager reference is gone.", failed.Error);
+        Assert.Empty(_fm.Applied);
+        Assert.Empty(_reports);
+
+        broken = false;
+        lifecycle.Apply(ExistingPersonSelectionResult.ConfirmedSelection(Alex), told.Add);
+        Run(lifecycle);
+
+        Assert.True(told[1].Succeeded, told[1].Error);
+    }
+
+    [Fact]
     public void OperationThatThrows_IsReported_AndLaterOperationsStillRun()
     {
         CreationWithPendingAlex();
@@ -984,9 +1110,10 @@ public sealed class SelectionLifecycleTests : IDisposable
             () => _gamesReplaced++);
 
     /// <summary>One game tick, and the outcome of whatever it started arriving back on the game's thread.</summary>
-    private void Run(SelectionLifecycle lifecycle)
+    private void Run(SelectionLifecycle lifecycle, QueuedRunner? worker = null)
     {
         lifecycle.Tick();
+        worker?.RunAll();
         _dispatcher.Pump();
     }
 

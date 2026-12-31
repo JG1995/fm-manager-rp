@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FmManagerRp.Adapter.Lifecycle;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Adapter.UI;
 using FmManagerRp.Core.Creation;
@@ -40,6 +41,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     private readonly List<FakePersonSearchPort> _searches = new();
     private readonly FakeElement _modalLayer = new(FakeKind.Element) { Name = "ModalDialog" };
     private readonly List<string> _shown = new();
+    private SelectionLifecycle _lifecycle = null!;
     private Exception? _searchFailure;
 
     public ManagerCreationUiHostTests()
@@ -331,6 +333,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         dialog.Button("Confirm").Press();
         _ui.Failures["SetText"] = new InvalidOperationException("The game refused the text.");
         Assert.Throws<InvalidOperationException>(() => _dispatcher.Pump());
+        _lifecycle.Tick();
 
         Assert.Single(_fm.Applied);
         Assert.Equal("Applying Álex Sørensen…", _shown[0]);
@@ -448,6 +451,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
 
         dialog.Button("Confirm").Press();
         _dispatcher.Pump();
+        ApplyWhatWasHandedOver();
 
         Assert.Equal("Unsupported game build '27.3.0'.", StatusOf(content));
         Assert.Empty(_fm.Applied);
@@ -753,9 +757,10 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         worker.RunAll();
         _dispatcher.Pump();
 
+        // The apply was the lifecycle's by then and ran; what it told reached a host that is gone.
+        Assert.Single(_fm.Applied);
         Assert.Equal("Applying Álex Sørensen…", status.Text);
-        Assert.Empty(_fm.Applied);
-        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+        Assert.Equal(new[] { "Applying Álex Sørensen…" }, _shown);
     }
 
     private ManagerCreationUiHost Host(IBackgroundRunner? worker = null)
@@ -765,8 +770,18 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         return host;
     }
 
-    private ManagerCreationUiHost NewHost(IBackgroundRunner? worker) =>
-        new(
+    /// <summary>A host that hands its selections to a lifecycle, which applies them as in the plugin.</summary>
+    private ManagerCreationUiHost NewHost(IBackgroundRunner? worker)
+    {
+        worker ??= new InlineRunner();
+        _lifecycle = new SelectionLifecycle(
+            new ExistingPersonIdentityCreation(_profiles, _fm, _journal.Journal, compatibility: _compatibility),
+            worker,
+            _dispatcher,
+            _clock.Read,
+            report: _ => { },
+            gameReplaced: () => { });
+        return new ManagerCreationUiHost(
             _ui,
             _profiles,
             () =>
@@ -781,11 +796,12 @@ public sealed class ManagerCreationUiHostTests : IDisposable
                 _searches.Add(search);
                 return search;
             },
-            new ExistingPersonIdentityCreation(_profiles, _fm, _journal.Journal, compatibility: _compatibility),
+            _lifecycle.Apply,
             _compatibility,
-            worker ?? new InlineRunner(),
+            worker,
             _dispatcher,
             _clock.Read);
+    }
 
     /// <summary>Builds the Name step as FM lays it out and returns its Content element.</summary>
     private FakeElement OpenNameStep(bool header = true)
@@ -804,13 +820,24 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         return content;
     }
 
-    /// <summary>Opens the selector and takes Álex through search, preview and confirmation.</summary>
+    /// <summary>
+    /// Opens the selector and takes Álex through search, preview and confirmation. The apply the
+    /// host then hands over is started; a worker that queues holds it until the test runs it.
+    /// </summary>
     private void SelectAlex(FakeElement content, QueuedRunner? worker = null)
     {
         content.Button("Use Existing Person").Press();
         var dialog = OpenPreviewOfAlex(worker);
         dialog.Button("Confirm").Press();
         worker?.RunNext();
+        _dispatcher.Pump();
+        ApplyWhatWasHandedOver();
+    }
+
+    /// <summary>The game tick after a confirmation: the lifecycle starts the apply, and what it tells arrives.</summary>
+    private void ApplyWhatWasHandedOver()
+    {
+        _lifecycle.Tick();
         _dispatcher.Pump();
     }
 

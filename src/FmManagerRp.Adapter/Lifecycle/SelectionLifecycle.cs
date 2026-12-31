@@ -1,16 +1,18 @@
 using System;
+using System.Collections.Generic;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;
+using FmManagerRp.Core.Selection;
 
 namespace FmManagerRp.Adapter.Lifecycle;
 
 /// <summary>
-/// Turns what FM does into the core's identity operations. FM's events and ticks arrive on the
-/// game's main thread; each operation runs on the worker, where a live read may wait, one at a
-/// time, and its outcome is reported back on the main thread. The core decides everything about
-/// the operation; this class decides only when to ask it.
+/// Turns what FM does, and a selection the user confirmed, into the core's identity operations.
+/// FM's events and ticks arrive on the game's main thread; each operation runs on the worker,
+/// where a live read may wait, one at a time, and its outcome is reported back on the main thread.
+/// The core decides everything about the operation; this class decides only when to ask it.
 /// </summary>
 internal sealed class SelectionLifecycle
 {
@@ -29,6 +31,7 @@ internal sealed class SelectionLifecycle
     private readonly Func<TimeSpan> _clock;
     private readonly Action<string> _report;
     private readonly Action _gameReplaced;
+    private readonly Queue<(ExistingPersonSelectionResult Selection, Action<SelectionApplyOutcome> Then)> _applies = new();
     private bool _operating;
     private bool _addManagerSeen;
     private bool _abortSeen;
@@ -36,7 +39,7 @@ internal sealed class SelectionLifecycle
     private Completion? _completion;
     private string? _lastTold;
 
-    /// <param name="worker">The worker every identity operation runs on, shared with the apply of a selection.</param>
+    /// <param name="worker">The worker every identity operation runs on.</param>
     /// <param name="report">Told each outcome worth telling, on the main thread.</param>
     /// <param name="gameReplaced">
     /// Called when FM creates or loads a game, so what was read of the last one can be forgotten.
@@ -93,6 +96,18 @@ internal sealed class SelectionLifecycle
     /// <summary>Asks for the resume a start-up owes the journal.</summary>
     public void Start() => _resumeDue = _clock();
 
+    /// <summary>
+    /// Asks for a confirmed selection to be applied. It starts at the next tick at which no
+    /// operation is running, and <paramref name="then"/> is told what became of it, on the main
+    /// thread. Main thread only.
+    /// </summary>
+    public void Apply(ExistingPersonSelectionResult selection, Action<SelectionApplyOutcome> then)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        ArgumentNullException.ThrowIfNull(then);
+        _applies.Enqueue((selection, then));
+    }
+
     /// <summary>Notes an event FM's UI sent. Called inside FM's own send, so it only takes note.</summary>
     public void OnEvent(uint eventId)
     {
@@ -134,7 +149,16 @@ internal sealed class SelectionLifecycle
         }
 
         var now = _clock();
-        if (_abortSeen)
+        if (_applies.TryDequeue(out var apply))
+        {
+            // The user is waiting for this one, and it was asked for before whatever else waits
+            // could start.
+            Run(
+                () => _creation.Apply(apply.Selection),
+                exception => SelectionApplyOutcome.Failed("The selection could not be applied: " + GameFailure.Reason(exception)),
+                apply.Then);
+        }
+        else if (_abortSeen)
         {
             _abortSeen = false;
             _completion = null;
@@ -232,20 +256,31 @@ internal sealed class SelectionLifecycle
         _report(words);
     }
 
-    private void Run(Func<IdentityCreationOutcome> operation, Action<IdentityCreationOutcome> then)
+    private void Run(Func<IdentityCreationOutcome> operation, Action<IdentityCreationOutcome> then) =>
+        Run(
+            operation,
+            exception => new IdentityCreationOutcome(IdentityCreationStatus.Failed, null, null, false, GameFailure.Reason(exception)),
+            then);
+
+    /// <summary>
+    /// Runs one operation on the worker and hands its outcome to <paramref name="then"/> on the
+    /// main thread. Until then no other operation starts.
+    /// </summary>
+    /// <param name="broken">The outcome of an operation that threw.</param>
+    private void Run<TOutcome>(Func<TOutcome> operation, Func<Exception, TOutcome> broken, Action<TOutcome> then)
     {
         _operating = true;
         _worker.Run(() =>
         {
-            IdentityCreationOutcome outcome;
+            TOutcome outcome;
             try
             {
                 outcome = operation();
             }
             catch (Exception exception)
             {
-                // An operation that broke is a failed one; the next event gets its turn all the same.
-                outcome = new IdentityCreationOutcome(IdentityCreationStatus.Failed, null, null, false, GameFailure.Reason(exception));
+                // An operation that broke is a failed one; the next one gets its turn all the same.
+                outcome = broken(exception);
             }
 
             _dispatcher.Post(() =>

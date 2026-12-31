@@ -12,10 +12,10 @@ namespace FmManagerRp.Adapter.UI;
 
 /// <summary>
 /// Keeps the "Use Existing Person" action inside the Name step of FM's manager creation, opens the
-/// selector from it, and applies a confirmed selection. FM rebuilds the step whenever the user
-/// moves between steps, so the host looks a few times a second and puts the action back; it never
-/// attaches anywhere else. A status is shown next to the action, or as a notice on FM's modal
-/// layer once the step is gone. Main thread only; the apply itself runs on the worker.
+/// selector from it, and hands a confirmed selection on to be applied. FM rebuilds the step
+/// whenever the user moves between steps, so the host looks a few times a second and puts the
+/// action back; it never attaches anywhere else. A status is shown next to the action, or as a
+/// notice on FM's modal layer once the step is gone. Main thread only.
 /// </summary>
 internal sealed class ManagerCreationUiHost : IDisposable
 {
@@ -26,7 +26,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private readonly IFmUi _ui;
     private readonly IPersonProfilePort _profiles;
     private readonly Func<IPersonSearchPort> _openSearch;
-    private readonly ExistingPersonIdentityCreation _creation;
+    private readonly Action<ExistingPersonSelectionResult, Action<SelectionApplyOutcome>> _apply;
     private readonly ICompatibilityGuard _compatibility;
     private readonly IBackgroundRunner _worker;
     private readonly IMainThreadDispatcher _dispatcher;
@@ -43,12 +43,16 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private volatile bool _disposed;
 
     /// <param name="openSearch">Opens the person search of one selector; the selector disposes it when it closes.</param>
-    /// <param name="worker">The worker every identity operation runs on, one at a time.</param>
+    /// <param name="apply">
+    /// Takes a confirmed selection to be applied, and what to tell once that is done. The outcome
+    /// is told later, on the main thread.
+    /// </param>
+    /// <param name="worker">The worker a selector's reads run on.</param>
     public ManagerCreationUiHost(
         IFmUi ui,
         IPersonProfilePort profiles,
         Func<IPersonSearchPort> openSearch,
-        ExistingPersonIdentityCreation creation,
+        Action<ExistingPersonSelectionResult, Action<SelectionApplyOutcome>> apply,
         ICompatibilityGuard compatibility,
         IBackgroundRunner worker,
         IMainThreadDispatcher dispatcher,
@@ -57,7 +61,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
         _ui = ui ?? throw new ArgumentNullException(nameof(ui));
         _profiles = profiles ?? throw new ArgumentNullException(nameof(profiles));
         _openSearch = openSearch ?? throw new ArgumentNullException(nameof(openSearch));
-        _creation = creation ?? throw new ArgumentNullException(nameof(creation));
+        _apply = apply ?? throw new ArgumentNullException(nameof(apply));
         _compatibility = compatibility ?? throw new ArgumentNullException(nameof(compatibility));
         _worker = worker ?? throw new ArgumentNullException(nameof(worker));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -273,25 +277,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
         // The apply is handed over before anything is shown: the selection the user confirmed must
         // not depend on a status line that can be written.
         var name = selection.SelectedPerson.Identity.Name;
-        _worker.Run(() =>
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            string status;
-            try
-            {
-                status = Describe(_creation.Apply(selection), name);
-            }
-            catch (Exception exception)
-            {
-                status = "The selection could not be applied: " + GameFailure.Reason(exception);
-            }
-
-            _dispatcher.Post(() => ShowStatus(status));
-        });
+        _apply(selection, outcome => ShowStatus(Describe(outcome, name)));
         ShowStatus("Applying " + name + "…");
     }
 

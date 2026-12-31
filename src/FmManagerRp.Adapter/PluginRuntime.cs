@@ -115,11 +115,28 @@ internal sealed class PluginRuntime : IDisposable
         var journalPath = Path.Combine(settings.ConfigPath, JournalFolder, JournalFileName);
         var journal = new OperationJournal(journalPath);
         var creation = new ExistingPersonIdentityCreation(profiles, creationPort, journal, null, compatibility);
-        var uiHost = new ManagerCreationUiHost(
+
+        // The lifecycle reports to the host, and the host asks the lifecycle to apply a selection.
+        // The lifecycle is built first and reaches the host through delegates that find it once it
+        // exists: it reports nothing before its first tick, which is hooked below.
+        ManagerCreationUiHost uiHost = null!;
+        var lifecycle = new SelectionLifecycle(
+            creation,
+            worker,
+            dispatcher,
+            () => clock.Elapsed,
+            report: status => uiHost.ShowStatus(status),
+            gameReplaced: () =>
+            {
+                directory.Clear();
+                personaSources.Clear();
+                uiHost.ForgetStatus();
+            });
+        uiHost = new ManagerCreationUiHost(
             ui,
             profiles,
             () => search,
-            creation,
+            lifecycle.Apply,
             compatibility,
             worker,
             dispatcher,
@@ -129,18 +146,6 @@ internal sealed class PluginRuntime : IDisposable
             log.LogInfo(status);
             trace.Write("STATUS " + status);
         };
-        var lifecycle = new SelectionLifecycle(
-            creation,
-            worker,
-            dispatcher,
-            () => clock.Elapsed,
-            uiHost.ShowStatus,
-            gameReplaced: () =>
-            {
-                directory.Clear();
-                personaSources.Clear();
-                uiHost.ForgetStatus();
-            });
 
         var bound = false;
         host.Ticked += () =>
