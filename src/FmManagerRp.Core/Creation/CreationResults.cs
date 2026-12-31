@@ -58,4 +58,7 @@ public sealed record CurrentManagerRead(
 
     public static CurrentManagerRead Unreadable(string error) =>
         new(CurrentManagerStatus.Unreadable, null, null, error);
+
+    /// <summary>Why the manager could not be read, in words also when the read gave none.</summary>
+    public string UnreadableReason => Error ?? "The career's manager could not be read.";
 }

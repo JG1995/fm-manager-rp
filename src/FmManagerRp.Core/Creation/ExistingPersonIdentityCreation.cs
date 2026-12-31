@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using FmManagerRp.Core.Journal;
 using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
@@ -19,17 +18,13 @@ public sealed class ExistingPersonIdentityCreation
 {
     private const string NotCreatedYet = "FM has not created the manager yet.";
 
-    private const string NotTheFirstManager =
-        "Existing-person selection is only available while the first manager of a new career is created.";
-
-    private const string NoCareerYet = "Existing-person selection needs the career's database to be loaded first.";
-
     private readonly IPersonProfilePort _profiles;
     private readonly IManagerCreationPort _managerCreation;
     private readonly OperationJournal _journal;
     private readonly OperationStateMachine _stateMachine;
     private readonly ICompatibilityGuard _compatibility;
-    private PersonRecord? _capturedOriginal;
+    private readonly SelectionApplyGuard _applyGuard;
+    private readonly CapturedOriginal _original;
 
     public ExistingPersonIdentityCreation(
         IPersonProfilePort profiles,
@@ -43,6 +38,8 @@ public sealed class ExistingPersonIdentityCreation
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _stateMachine = stateMachine ?? new OperationStateMachine();
         _compatibility = compatibility ?? new UnsupportedCompatibilityGuard();
+        _applyGuard = new SelectionApplyGuard(_managerCreation, _journal);
+        _original = new CapturedOriginal(_profiles);
     }
 
     /// <summary>
@@ -71,7 +68,7 @@ public sealed class ExistingPersonIdentityCreation
             return SelectionApplyOutcome.Rejected(compatibilityError);
         }
 
-        var refused = WrongMomentForASelection() ?? EarlierOperationBlocking();
+        var refused = _applyGuard.Refusal();
         if (refused is not null)
         {
             return refused;
@@ -119,7 +116,7 @@ public sealed class ExistingPersonIdentityCreation
                 remaining);
         }
 
-        _capturedOriginal = live;
+        _original.Capture(live);
         return SelectionApplyOutcome.Applied(
             plan,
             pending,
@@ -143,10 +140,10 @@ public sealed class ExistingPersonIdentityCreation
         return current.Status switch
         {
             CurrentManagerStatus.Read =>
-                VerifyCreatedManager(pending, current, abandonWhenUnmatched: !WasAppliedInThisRun(pending)),
+                VerifyCreatedManager(pending, current, abandonWhenUnmatched: !_original.WasCapturedFor(pending)),
             CurrentManagerStatus.NoManager or CurrentManagerStatus.NoGame =>
                 new IdentityCreationOutcome(IdentityCreationStatus.AwaitingManager, pending, null, false, NotCreatedYet),
-            _ => Unreadable(UnreadableManager(current), pending, null),
+            _ => Unreadable(current.UnreadableReason, pending, null),
         };
     }
 
@@ -166,10 +163,10 @@ public sealed class ExistingPersonIdentityCreation
         return current.Status switch
         {
             CurrentManagerStatus.Read =>
-                VerifyCreatedManager(pending, current, abandonWhenUnmatched: !WasAppliedInThisRun(pending)),
+                VerifyCreatedManager(pending, current, abandonWhenUnmatched: !_original.WasCapturedFor(pending)),
             CurrentManagerStatus.NoManager or CurrentManagerStatus.NoGame =>
                 Abandon(pending, IdentityCreationStatus.Cancelled),
-            _ => Unreadable(UnreadableManager(current), pending, null),
+            _ => Unreadable(current.UnreadableReason, pending, null),
         };
     }
 
@@ -207,64 +204,6 @@ public sealed class ExistingPersonIdentityCreation
                 record,
                 record.NewManagerUid),
         };
-    }
-
-    /// <summary>
-    /// Says why the running game is not at the one moment a selection is for, or null when it is: a
-    /// single-player career whose database is loaded and which has no manager yet.
-    /// </summary>
-    private SelectionApplyOutcome? WrongMomentForASelection()
-    {
-        var unsupportedGame = _managerCreation.UnsupportedGameReason();
-        if (unsupportedGame is not null)
-        {
-            return SelectionApplyOutcome.Rejected(unsupportedGame);
-        }
-
-        var current = _managerCreation.ReadCurrentManager();
-        return current.Status switch
-        {
-            CurrentManagerStatus.NoManager => null,
-            CurrentManagerStatus.Read => SelectionApplyOutcome.Rejected(NotTheFirstManager),
-            CurrentManagerStatus.NoGame => SelectionApplyOutcome.Rejected(NoCareerYet),
-            _ => SelectionApplyOutcome.Failed($"Safe continuation is unavailable: {UnreadableManager(current)}"),
-        };
-    }
-
-    /// <summary>
-    /// Says why an operation journaled earlier forbids a new one, or null when it does not. The career
-    /// has no manager at this point, so a pending operation was never finished.
-    /// </summary>
-    private SelectionApplyOutcome? EarlierOperationBlocking()
-    {
-        var journalRead = _journal.Read();
-        if (journalRead.Status == JournalReadStatus.Missing)
-        {
-            return null;
-        }
-
-        if (journalRead.Status != JournalReadStatus.Valid || journalRead.Record is null)
-        {
-            return SelectionApplyOutcome.Failed($"Safe continuation is unavailable: {journalRead.Error}");
-        }
-
-        var earlier = journalRead.Record;
-        switch (earlier.State)
-        {
-            case OperationState.IdentityVerificationFailed:
-            case OperationState.Abandoned:
-                // Nothing continues from these, so the new pending record replaces them.
-                return null;
-            case OperationState.IdentityPending:
-                // Never finished: the user picked someone else or reopened the selector.
-                return null;
-            default:
-                // The history and retirement steps still need this journal.
-                return SelectionApplyOutcome.Rejected(
-                    "An existing-person operation for person "
-                    + earlier.OriginalUid.ToString(CultureInfo.InvariantCulture)
-                    + " is still in progress in another career. It must finish before a new one can start.");
-        }
     }
 
     /// <summary>Returns the pending identity operation, or null with the outcome that says why none can continue.</summary>
@@ -307,10 +246,10 @@ public sealed class ExistingPersonIdentityCreation
             // The creation this run applied is still under way: FM has not added its manager yet,
             // and the completion or the cancel decides it. Abandoning it here would leave the
             // manager FM is about to create unverified.
-            CurrentManagerStatus.NoManager when WasAppliedInThisRun(pending) => IdentityCreationOutcome.None(),
+            CurrentManagerStatus.NoManager when _original.WasCapturedFor(pending) => IdentityCreationOutcome.None(),
             CurrentManagerStatus.NoManager => Abandon(pending, IdentityCreationStatus.Abandoned),
             CurrentManagerStatus.Read => VerifyCreatedManager(pending, current, abandonWhenUnmatched: true),
-            _ => Unreadable(UnreadableManager(current), pending, null),
+            _ => Unreadable(current.UnreadableReason, pending, null),
         };
     }
 
@@ -323,7 +262,7 @@ public sealed class ExistingPersonIdentityCreation
             return notItsCareer!;
         }
 
-        var original = ReadOriginal(verified, out var originalError, out var originalIsAbsent);
+        var original = _original.Read(verified, out var originalError, out var originalIsAbsent);
         if (original is null)
         {
             // A career that does not hold the original is not the operation's own either.
@@ -344,7 +283,7 @@ public sealed class ExistingPersonIdentityCreation
             IdentityCreationStatus.Verified,
             verified,
             managerUid,
-            MatchesCapturedOriginal(original) ?? true,
+            _original.IsKeptBy(original) ?? true,
             null);
     }
 
@@ -356,7 +295,7 @@ public sealed class ExistingPersonIdentityCreation
             return notItsCareer!;
         }
 
-        var originalUnchanged = ConfirmOriginalUnchanged(failed);
+        var originalUnchanged = _original.ConfirmUnchanged(failed);
         return Failed(
             IdentityFailureCopy(failed.Outcome ?? "Manager identity verification failed.", originalUnchanged),
             failed,
@@ -385,7 +324,7 @@ public sealed class ExistingPersonIdentityCreation
 
         if (current.Status != CurrentManagerStatus.Read || current.Manager is not { Uid: > 0 } manager)
         {
-            otherwise = Unreadable(UnreadableManager(current), record, record.NewManagerUid);
+            otherwise = Unreadable(current.UnreadableReason, record, record.NewManagerUid);
             return null;
         }
 
@@ -410,7 +349,7 @@ public sealed class ExistingPersonIdentityCreation
     {
         if (current.Manager is not { Uid: > 0 } manager)
         {
-            return Unreadable(UnreadableManager(current), pending, null);
+            return Unreadable(current.UnreadableReason, pending, null);
         }
 
         if (manager.Uid == pending.OriginalUid)
@@ -419,10 +358,10 @@ public sealed class ExistingPersonIdentityCreation
                 pending,
                 "The created manager UID equals the original person UID.",
                 null,
-                ConfirmOriginalUnchanged(pending));
+                _original.ConfirmUnchanged(pending));
         }
 
-        var original = ReadOriginal(pending, out var originalError, out var originalIsAbsent);
+        var original = _original.Read(pending, out var originalError, out var originalIsAbsent);
         if (original is null)
         {
             if (!originalIsAbsent)
@@ -441,7 +380,7 @@ public sealed class ExistingPersonIdentityCreation
             return Abandon(pending, IdentityCreationStatus.Abandoned);
         }
 
-        var unchanged = MatchesCapturedOriginal(original);
+        var unchanged = _original.IsKeptBy(original);
         if (unchanged == false)
         {
             return PersistFailure(pending, "The original person changed during manager creation.", manager.Uid, false);
@@ -469,50 +408,11 @@ public sealed class ExistingPersonIdentityCreation
         return Persist(pending, transition.Record, verified ? unchanged ?? true : unchanged == true);
     }
 
-    /// <summary>Reads the journaled original live. <paramref name="isAbsent"/> is true when the read worked and the career has no such person.</summary>
-    private PersonRecord? ReadOriginal(OperationRecord record, out string error, out bool isAbsent)
-    {
-        var read = _profiles.ReadPerson(record.OriginalUid, record.OriginalRecordHint);
-        isAbsent = read.Succeeded && read.Value is null;
-        if (read.Succeeded && read.Value?.Identity is { } identity && identity.Uid == record.OriginalUid)
-        {
-            error = string.Empty;
-            return read.Value;
-        }
-
-        error = read.Error ?? (isAbsent
-            ? "The original person is not in the loaded career."
-            : "The original person could not be read.");
-        return null;
-    }
-
     /// <summary>Says whether the manager FM reports carries the names and pronouns that <paramref name="original"/> yields.</summary>
     private static IdentityVerificationResult Verify(PersonRecord original, PersonIdentity manager, bool? managerIsFemale) =>
         ManagerPersona.TryFromPerson(original, out var expected, out _) && expected is not null
             ? IdentityVerifier.VerifyManager(original.Identity, expected, manager, managerIsFemale)
             : IdentityVerificationResult.Failure(IdentityVerifier.NameMismatch);
-
-    /// <summary>True when this run applied the operation, which is when its original was captured.</summary>
-    private bool WasAppliedInThisRun(OperationRecord pending) =>
-        _capturedOriginal is not null && _capturedOriginal.Identity.Uid == pending.OriginalUid;
-
-    /// <summary>Says whether a live read lost nothing of the original captured in this session; null when none was captured.</summary>
-    private bool? MatchesCapturedOriginal(PersonRecord liveOriginal) =>
-        _capturedOriginal is null || _capturedOriginal.Identity.Uid != liveOriginal.Identity.Uid
-            ? null
-            : PersonRecordComparer.KeepsIdentityAndHistoryOf(liveOriginal, _capturedOriginal);
-
-    /// <summary>True only when the original captured in this session is read back live and has lost nothing.</summary>
-    private bool ConfirmOriginalUnchanged(OperationRecord record)
-    {
-        if (_capturedOriginal is null || _capturedOriginal.Identity.Uid != record.OriginalUid)
-        {
-            return false;
-        }
-
-        var original = ReadOriginal(record, out _, out _);
-        return original is not null && MatchesCapturedOriginal(original) == true;
-    }
 
     private IdentityCreationOutcome PersistFailure(
         OperationRecord pending,
@@ -552,7 +452,7 @@ public sealed class ExistingPersonIdentityCreation
 
     private IdentityCreationOutcome Abandon(OperationRecord pending, IdentityCreationStatus status)
     {
-        var originalUnchanged = ConfirmOriginalUnchanged(pending);
+        var originalUnchanged = _original.ConfirmUnchanged(pending);
         var remaining = AbandonPending(pending, out var cleanupError);
         return cleanupError is null
             ? new IdentityCreationOutcome(status, remaining, null, originalUnchanged, null)
@@ -572,9 +472,6 @@ public sealed class ExistingPersonIdentityCreation
         error = null;
         return _stateMachine.AbandonUncreated(pending).Record ?? pending;
     }
-
-    private static string UnreadableManager(CurrentManagerRead current) =>
-        current.Error ?? "The career's manager could not be read.";
 
     private static string IdentityFailureCopy(string error, bool originalUnchanged)
     {
