@@ -43,6 +43,26 @@ public sealed class InstalledGameInteropTests
 
         Assert.Empty(types.ProcessReplies.GetParameters());
     }
+
+    [GameInteropFact]
+    public void EveryReferenceClassOfTheSelectionContract_ResolvesAndDeclaresItsPropertyTable()
+    {
+        GameInstall.UseInteropAssemblies();
+        var types = FmInteropTypes.Resolve();
+
+        foreach (var typeName in FmManagerRp.Adapter.Selection.SelectionContract.RequiredTypes)
+        {
+            var type = FmAssemblies.TryFindByName(typeName);
+            Assert.True(type is not null, $"{typeName} does not resolve in the installed game.");
+
+            // The compatibility probe lists a class's properties by calling this method in the running game.
+            var table = FmGateway.FindDeclaredPropertyTable(type!, types.PropertyIdList);
+            Assert.True(table is not null, $"{typeName} declares no GetPropertiesInternal(List<PropertyID>).");
+            Assert.True(table!.IsPublic && table.IsStatic, $"{typeName}.GetPropertiesInternal is not public and static.");
+            Assert.Equal(type, table.DeclaringType);
+            Assert.Equal(new[] { types.PropertyIdList }, table.GetParameters().Select(parameter => parameter.ParameterType));
+        }
+    }
 }
 
 /// <summary>Tests that load the installed game's interop assemblies share one collection.</summary>

@@ -20,6 +20,7 @@ internal sealed class FmGateway : IChannelGateway
     private readonly FmInteropTypes _types;
     private readonly FmValueConverter _converter;
     private readonly Dictionary<string, Dictionary<string, uint>> _propertiesByType = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyCollection<string>> _declaredPropertiesByType = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ConstructorInfo> _referenceConstructors = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, int> _slotByKey = new();
     private readonly HashSet<int> _slotsInUse = new();
@@ -147,12 +148,67 @@ internal sealed class FmGateway : IChannelGateway
         return constructor.Invoke(new[] { pairs });
     }
 
+    /// <summary>
+    /// The names of the properties a reference class declares in its own static table. Empty when
+    /// the class is not in this game build or lists nothing yet. The compatibility probe asks this
+    /// before any object of the class exists.
+    /// </summary>
+    public IReadOnlyCollection<string> ListDeclaredProperties(string referenceTypeName)
+    {
+        ArgumentNullException.ThrowIfNull(referenceTypeName);
+        if (_declaredPropertiesByType.TryGetValue(referenceTypeName, out var cached))
+        {
+            return cached;
+        }
+
+        var table = FmAssemblies.TryFindByName(referenceTypeName) is { } type
+            ? FindDeclaredPropertyTable(type, _types.PropertyIdList)
+            : null;
+        if (table is null)
+        {
+            return Array.Empty<string>();
+        }
+
+        var listed = Activator.CreateInstance(_types.PropertyIdList)!;
+        table.Invoke(null, new[] { listed });
+        var names = ReadPropertyList(listed).Keys;
+
+        // As with an object's own list, an empty answer may only mean the game was asked too early.
+        if (names.Count > 0)
+        {
+            _declaredPropertiesByType[referenceTypeName] = names;
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// A reference class's own <c>GetPropertiesInternal(List&lt;PropertyID&gt;)</c>, which fills in its
+    /// static property table. Resolving it calls nothing in the game.
+    /// </summary>
+    public static MethodInfo? FindDeclaredPropertyTable(Type referenceType, Type propertyIdList)
+    {
+        ArgumentNullException.ThrowIfNull(referenceType);
+        ArgumentNullException.ThrowIfNull(propertyIdList);
+        return referenceType.GetMethod(
+            "GetPropertiesInternal",
+            BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly,
+            null,
+            new[] { propertyIdList },
+            null);
+    }
+
     private Dictionary<string, uint> ListProperties(FmReference target)
     {
         // An object lists its own properties, each printed as Name:number. The numbers cannot be
         // derived from the names, and the instance lists some the class's static table lacks.
         var listed = Activator.CreateInstance(_types.PropertyIdList)!;
         _types.ReferenceGetProperties.Invoke(CreateReference(target), new[] { listed });
+        return ReadPropertyList(listed);
+    }
+
+    private Dictionary<string, uint> ReadPropertyList(object listed)
+    {
         var count = (int)_types.PropertyIdListCount.Invoke(listed, null)!;
         var properties = new Dictionary<string, uint>(count, StringComparer.Ordinal);
         for (var index = 0; index < count; index++)
