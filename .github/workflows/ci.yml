@@ -33,7 +33,7 @@ jobs:
           path: ~/.nuget/packages
           key: >-
             ${{ runner.os }}-nuget-${{
-            hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json') }}
+            hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json', 'NuGet.Config') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
 
@@ -56,7 +56,7 @@ jobs:
           fi
           config='^(global\.json|\.editorconfig|[^/]+\.sln)$'
           config+='|^Directory\.Build\.(props|targets)$'
-          config+='|^([nN]uget\.config|packages\.lock\.json)$'
+          config+='|^([nN]u[gG]et\.[cC]onfig|packages\.lock\.json)$'
           if printf '%s\n' "$changed" | grep -Eq "$config"; then
             run=true
           fi
