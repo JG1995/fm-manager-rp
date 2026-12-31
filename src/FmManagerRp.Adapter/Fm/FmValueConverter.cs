@@ -116,6 +116,9 @@ internal sealed class FmValueConverter
                     return InteropValue.FromString(EmbeddedText.Plain(Text(typedValue)));
                 case "SI.Core.DynamicNumber":
                     return ReadNumber(typedValue);
+                case "SI.Bindable.NullReference":
+                    // FM's own marker for "no object here", as it answers the club of a person without one.
+                    return InteropValue.Null;
                 case "System.Boolean":
                     return ReadBoolean(typedValue);
                 case "System.SByte" or "System.Int16" or "System.Int32" or "System.Int64"
