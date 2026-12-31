@@ -119,10 +119,12 @@ internal sealed class FmInteropHost : IDisposable
         for (var index = 0; index < count; index++)
         {
             var key = ReadKey(keyData, index);
-            if (Reader.Expects(key))
+            if (Reader.Expects(key, out var keepNative))
             {
                 // FM reuses the value once its handler returns, so it is copied here.
-                Reader.Deliver(key, _converter.Convert(_types.TypedValueListItem.Invoke(values, new object[] { index })));
+                var value = _types.TypedValueListItem.Invoke(values, new object[] { index });
+                var native = keepNative && value is not null ? _types.TypedCopy.Invoke(null, new[] { value }) : null;
+                Reader.Deliver(key, _converter.Convert(value), native);
             }
         }
     }

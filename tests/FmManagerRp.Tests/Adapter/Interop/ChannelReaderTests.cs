@@ -327,6 +327,36 @@ public sealed class ChannelReaderTests
         Assert.Equal(ChannelAnswerStatus.Value, read.Answers.Single().Status);
     }
 
+    [Fact]
+    public void NativeCopy_IsKeptOnlyForRequestsThatAskForIt_AndFollowsTheLastValue()
+    {
+        var reader = NewReader();
+        var read = reader.Begin(new[]
+        {
+            new ChannelRequest(Person, "DateOfBirth", KeepNative: true),
+            new ChannelRequest(Person, "Name"),
+        });
+        reader.Tick();
+        var date = _gateway.Opened[0].Key;
+        var name = _gateway.Opened[1].Key;
+
+        Assert.True(reader.Expects(date, out var keepDate));
+        Assert.True(reader.Expects(name, out var keepName));
+        Assert.True(keepDate);
+        Assert.False(keepName);
+
+        var first = new object();
+        var last = new object();
+        reader.Deliver(date, new InteropOpaqueValue("Date", "1.1.1980"), first);
+        reader.Deliver(date, new InteropOpaqueValue("Date", "2.1.1980"), last);
+        reader.Deliver(name, InteropValue.FromString("Ada"));
+        _clock.Advance(Timing.Quiet);
+        reader.Tick();
+
+        Assert.Same(last, read.Answers[0].Native);
+        Assert.Null(read.Answers[1].Native);
+    }
+
     private ChannelReader NewReader() => new(_gateway, _clock.Read, Timing);
 
     private static IReadOnlyList<ChannelRequest> Requests(params string[] properties) =>

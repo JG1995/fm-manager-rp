@@ -63,16 +63,21 @@ internal sealed class ChannelReader
     }
 
     /// <summary>True while a channel of the plugin's own is open under this key.</summary>
-    public bool Expects(ulong key)
+    public bool Expects(ulong key) => Expects(key, out _);
+
+    /// <summary>As <see cref="Expects(ulong)"/>, and whether the channel wants FM's own copy of the value.</summary>
+    public bool Expects(ulong key, out bool keepNative)
     {
         lock (_gate)
         {
-            return _byKey.ContainsKey(key);
+            var expected = _byKey.TryGetValue(key, out var channel);
+            keepNative = expected && channel!.Request.KeepNative;
+            return expected;
         }
     }
 
     /// <summary>Takes a value FM sent for one of the plugin's channels. Other keys are ignored.</summary>
-    public void Deliver(ulong key, InteropValue value)
+    public void Deliver(ulong key, InteropValue value, object? native = null)
     {
         ArgumentNullException.ThrowIfNull(value);
         Channel? channel;
@@ -90,6 +95,7 @@ internal sealed class ChannelReader
             if (value is not InteropNullValue)
             {
                 channel.Value = value;
+                channel.Native = native;
             }
         }
 
@@ -203,7 +209,7 @@ internal sealed class ChannelReader
         if (channel.Value is not null)
         {
             return quiet >= _timing.Quiet || sinceOpened >= _timing.Longest
-                ? ChannelAnswer.Of(channel.Value)
+                ? ChannelAnswer.Of(channel.Value, channel.Native)
                 : null;
         }
 
@@ -345,6 +351,8 @@ internal sealed class ChannelReader
         public bool Answered { get; set; }
 
         public InteropValue? Value { get; set; }
+
+        public object? Native { get; set; }
     }
 }
 

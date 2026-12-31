@@ -3,7 +3,11 @@ using System;
 namespace FmManagerRp.Adapter.Interop;
 
 /// <summary>One property of one game object to read.</summary>
-public sealed record ChannelRequest(FmReference Target, string Property);
+/// <param name="KeepNative">
+/// Also keep a copy of FM's own value, so it can be handed back to FM unchanged, for a value whose
+/// type the adapter does not take apart (a date, for example).
+/// </param>
+public sealed record ChannelRequest(FmReference Target, string Property, bool KeepNative = false);
 
 public enum ChannelAnswerStatus
 {
@@ -23,9 +27,11 @@ public enum ChannelAnswerStatus
     Failed = 5,
 }
 
-public sealed record ChannelAnswer(ChannelAnswerStatus Status, InteropValue? Value, string? Error)
+/// <param name="Native">FM's own copy of the value, when the request asked to keep one. Only the live gateway reads it.</param>
+public sealed record ChannelAnswer(ChannelAnswerStatus Status, InteropValue? Value, string? Error, object? Native = null)
 {
-    public static ChannelAnswer Of(InteropValue value) => new(ChannelAnswerStatus.Value, value, null);
+    public static ChannelAnswer Of(InteropValue value, object? native = null) =>
+        new(ChannelAnswerStatus.Value, value, null, native);
 
     public static ChannelAnswer Null { get; } = new(ChannelAnswerStatus.Null, InteropValue.Null, null);
 

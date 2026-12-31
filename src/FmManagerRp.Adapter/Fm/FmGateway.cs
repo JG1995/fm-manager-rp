@@ -107,6 +107,10 @@ internal sealed class FmGateway : IChannelGateway
         _types.UpdateChannelData.Invoke(subsystem, new[] { Key(key), typedValue });
     }
 
+    /// <summary>Sends one of FM's own events to a game object, with no data, as FM's UI does.</summary>
+    public void SendEvent(uint eventId, FmReference target) =>
+        _types.SendEvent.Invoke(RequireSubsystem(), new object?[] { eventId, CreateReference(target), null });
+
     /// <summary>One of FM's typed values holding a plain value.</summary>
     public object CreateValue(InteropValue value) =>
         value switch
