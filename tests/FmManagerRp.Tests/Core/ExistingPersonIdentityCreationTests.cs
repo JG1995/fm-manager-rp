@@ -1208,6 +1208,37 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
+    public void Resume_WhileTheCreationThisRunAppliedIsUnderWay_DecidesNothingAndKeepsTheJournal()
+    {
+        // FM may send a load or continue event between the apply and its add-manager event.
+        var pending = _creation.Apply(Select(Player)).Operation;
+        var journalBefore = File.ReadAllText(_journalPath);
+
+        var outcome = _creation.Resume();
+
+        Assert.Equal(IdentityCreationStatus.None, outcome.Status);
+        Assert.Null(outcome.Error);
+        Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
+        Assert.Equal(pending, _journal.Read().Record);
+
+        // The completion still finds it and decides it.
+        _fm.CreateManagerFromAppliedNames(ManagerUid, ManagerRecordHint);
+        Assert.Equal(IdentityCreationStatus.Verified, _creation.CompleteCreation().Status);
+    }
+
+    [Fact]
+    public void Resume_WhileTheCreationThisRunAppliedIsUnderWay_LeavesTheCancelToDecideIt()
+    {
+        Assert.True(_creation.Apply(Select(Player)).Succeeded);
+
+        Assert.Equal(IdentityCreationStatus.None, _creation.Resume().Status);
+        var cancelled = _creation.CancelCreation();
+
+        Assert.Equal(IdentityCreationStatus.Cancelled, cancelled.Status);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
+    }
+
+    [Fact]
     public void Resume_FmExitedAfterTheManagerWasCreatedButBeforeVerification_VerifiesFromLiveReadback()
     {
         ApplyAndLetFmCreateTheManager(Player);

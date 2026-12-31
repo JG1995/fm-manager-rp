@@ -602,6 +602,27 @@ public sealed class SelectionLifecycleTests : IDisposable
     }
 
     [Fact]
+    public void ResumeBetweenTheApplyAndFmsAddManagerEvent_DoesNotAbandonTheOperation()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+
+        // The order of FM's events around a new career's first manager is not established.
+        lifecycle.OnEvent(ContinueGame);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Run(lifecycle);
+
+        Assert.Empty(_reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { Verified }, _reports);
+        Assert.Equal(OperationState.IdentityVerified, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
     public void ResumeAskedForWhileCompleting_IsLeftToTheCompletion()
     {
         var lifecycle = Lifecycle(CreationWithPendingAlex());

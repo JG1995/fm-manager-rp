@@ -303,6 +303,11 @@ public sealed class ExistingPersonIdentityCreation
         {
             // Without a game nothing can be decided, so the journal waits for one.
             CurrentManagerStatus.NoGame => IdentityCreationOutcome.None(),
+
+            // The creation this run applied is still under way: FM has not added its manager yet,
+            // and the completion or the cancel decides it. Abandoning it here would leave the
+            // manager FM is about to create unverified.
+            CurrentManagerStatus.NoManager when WasAppliedInThisRun(pending) => IdentityCreationOutcome.None(),
             CurrentManagerStatus.NoManager => Abandon(pending, IdentityCreationStatus.Abandoned),
             CurrentManagerStatus.Read => VerifyCreatedManager(pending, current, abandonWhenUnmatched: true),
             _ => Unreadable(UnreadableManager(current), pending, null),
