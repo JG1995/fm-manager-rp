@@ -87,7 +87,10 @@ public sealed class DependencyArchitectureTests
     [Fact]
     public void Solution_ContainsOnlyInProcessLibraryProjects()
     {
-        var projects = Directory.EnumerateFiles(RepositoryLayout.Root, "*.csproj", SearchOption.AllDirectories)
+        // Only the solution's own folders: a tool's working copy inside the repository is not part of it.
+        var projects = new[] { "src", "tests" }
+            .Select(folder => Path.Combine(RepositoryLayout.Root, folder))
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.csproj", SearchOption.AllDirectories))
             .Where(path => !IsBuildOutput(path))
             .ToArray();
         Assert.Equal(3, projects.Length);
