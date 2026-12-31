@@ -167,7 +167,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
             _selector?.Execute(SelectorCommand.Cancel);
             _selector = null;
             view.Close();
-            ShowStatus("The existing-person selector could not be opened: " + (exception.InnerException ?? exception).Message);
+            ShowStatus("The existing-person selector could not be opened: " + GameFailure.Reason(exception));
         }
     }
 
@@ -196,7 +196,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
             }
             catch (Exception exception)
             {
-                status = "The selection could not be applied: " + exception.Message;
+                status = "The selection could not be applied: " + GameFailure.Reason(exception);
             }
 
             _dispatcher.Post(() => ShowStatus(status));

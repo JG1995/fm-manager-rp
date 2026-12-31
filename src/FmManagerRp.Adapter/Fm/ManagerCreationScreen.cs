@@ -93,7 +93,7 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
         }
         catch (Exception exception)
         {
-            return ManagerNamesRead.Failed(Describe(exception));
+            return ManagerNamesRead.Failed(GameFailure.Reason(exception));
         }
     }
 
@@ -178,10 +178,7 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
         }
         catch (Exception exception)
         {
-            return Describe(exception);
+            return GameFailure.Reason(exception);
         }
     }
-
-    // A call made by reflection wraps what the game threw.
-    private static string Describe(Exception exception) => (exception.InnerException ?? exception).Message;
 }
