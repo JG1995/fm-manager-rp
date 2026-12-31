@@ -29,6 +29,10 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
     /// <summary>The most people taken from one answer. A page is enough to pick from; more is refined by typing.</summary>
     public const int MaxResults = 40;
 
+    private const string NoCareerLoaded =
+        "No career is loaded, so FM has nobody to search. Existing people can be selected while the manager "
+        + "of a new career is created, after its database has loaded; not in Manager Profiles.";
+
     private const string Replaced = "The search was replaced by a newer one.";
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(20);
@@ -174,6 +178,14 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         if (LiveValue.Reference(answer) is not { } search)
         {
             error = "FM's search is unavailable: " + LiveValue.Problem(answer, "the search");
+            return null;
+        }
+
+        // FM names the career's session in its search. Without a loaded career, at the main menu and
+        // in Manager Profiles, that session is zero and the search never sends anything.
+        if (search.TryGetValue(SelectionContract.Record.SessionKey, out var session) && session == 0)
+        {
+            error = NoCareerLoaded;
             return null;
         }
 

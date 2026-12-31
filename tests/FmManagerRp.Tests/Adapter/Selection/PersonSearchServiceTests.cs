@@ -51,6 +51,32 @@ public sealed class PersonSearchServiceTests
     }
 
     [Fact]
+    public void Search_WhenNoCareerIsLoaded_SaysSo_AndAsksFmsSearchNothing()
+    {
+        // As FM answers at the main menu and in Manager Profiles: a search that belongs to no session.
+        _career.Set(
+            FakeCareer.Game,
+            "Search",
+            InteropValue.FromReference(FmReference.Create(
+                "FM.UI.SearchReference",
+                (FourCharacterCode.Of("110 "), 98),
+                (FourCharacterCode.Of("Guid"), 0),
+                (FourCharacterCode.Of("fzsr"), 1),
+                (FourCharacterCode.Of("type"), 0))));
+
+        var read = NewService().Search("eriksen");
+
+        Assert.False(read.Succeeded);
+        Assert.Equal(
+            "No career is loaded, so FM has nobody to search. Existing people can be selected while the manager "
+            + "of a new career is created, after its database has loaded; not in Manager Profiles.",
+            read.Error);
+
+        // No channel is opened on that search, so nothing can be written to it either.
+        Assert.Empty(Interop.Watches);
+    }
+
+    [Fact]
     public void FirstSearch_WaitsForWhatFmStillHeld_BeforeItWritesItsText()
     {
         // FM answers a freshly opened channel with the list of whatever was searched before. It
