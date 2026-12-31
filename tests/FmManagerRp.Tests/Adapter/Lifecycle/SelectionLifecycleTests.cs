@@ -893,15 +893,15 @@ public sealed class SelectionLifecycleTests : IDisposable
     }
 
     [Fact]
-    public void Resume_OfAVerifiedIdentityWhoseOriginalChangedSince_DoesNotClaimItIsUnchanged()
+    public void Resume_OfAVerifiedIdentityWhoseOriginalLostHistorySince_DoesNotClaimItIsUnchanged()
     {
+        // The live original has a season when it is captured, and has lost it by the resume.
+        var played = new[] { new PlayingHistoryEntry("2025/26", "Synthetic Athletic", "Fictional Premier", 20, 5) };
+        _people.Put(Alex with { History = PersonHistory.Empty with { Playing = played } });
         var creation = CreationWithPendingAlex();
         _fm.CreateManagerFromAppliedNames(ManagerUid);
         Assert.Equal(IdentityCreationStatus.Verified, creation.CompleteCreation().Status);
-        var playedOn = (Alex.History ?? PersonHistory.Empty).Playing
-            .Append(new PlayingHistoryEntry("2027/28", "Fictional United", "Fictional League", 3, 1))
-            .ToArray();
-        _people.Put(Alex with { History = (Alex.History ?? PersonHistory.Empty) with { Playing = playedOn } });
+        _people.Put(Alex);
         var lifecycle = Lifecycle(creation);
 
         lifecycle.OnEvent(ContinueGame);

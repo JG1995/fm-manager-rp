@@ -1,4 +1,4 @@
-using System.Linq;
+using System.Collections.Generic;
 
 namespace FmManagerRp.Core.People;
 
@@ -8,42 +8,48 @@ namespace FmManagerRp.Core.People;
 /// </summary>
 public static class PersonRecordComparer
 {
-    public static bool AreSameIdentityAndHistory(PersonRecord? first, PersonRecord? second)
+    /// <summary>
+    /// True when <paramref name="live"/> is still the person that was <paramref name="captured"/> and
+    /// nothing captured was lost: the same unique id, name and surname, and every captured playing
+    /// and non-playing row still there, as often as it was captured. Rows FM added since are its own
+    /// and lose nothing, and neither the rows' order nor what only describes the person is compared.
+    /// </summary>
+    public static bool KeepsIdentityAndHistoryOf(PersonRecord? live, PersonRecord? captured)
     {
-        if (first is null || second is null)
+        if (live is null || captured is null || live.Identity != captured.Identity)
         {
             return false;
         }
 
-        return first.Identity == second.Identity && HaveSameHistory(first.History, second.History);
+        if (live.History is null || captured.History is null)
+        {
+            // An unread history holds no rows to compare; two unread ones tell no difference.
+            return live.History is null && captured.History is null;
+        }
+
+        return HoldsEvery(live.History.Playing, captured.History.Playing)
+            && HoldsEvery(live.History.NonPlaying, captured.History.NonPlaying);
     }
 
-    public static bool AreEquivalent(PersonRecord? first, PersonRecord? second)
+    private static bool HoldsEvery<TRow>(IReadOnlyList<TRow> live, IReadOnlyList<TRow> captured)
+        where TRow : notnull
     {
-        if (ReferenceEquals(first, second))
+        var left = new Dictionary<TRow, int>();
+        foreach (var row in live)
         {
-            return true;
+            left[row] = left.GetValueOrDefault(row) + 1;
         }
 
-        if (first is null || second is null)
+        foreach (var row in captured)
         {
-            return false;
+            if (left.GetValueOrDefault(row) == 0)
+            {
+                return false;
+            }
+
+            left[row]--;
         }
 
-        return first.Identity == second.Identity
-            && first.Details == second.Details
-            && first.Traits == second.Traits
-            && HaveSameHistory(first.History, second.History);
-    }
-
-    private static bool HaveSameHistory(PersonHistory? first, PersonHistory? second)
-    {
-        if (first is null || second is null)
-        {
-            return first is null && second is null;
-        }
-
-        return first.Playing.SequenceEqual(second.Playing)
-            && first.NonPlaying.SequenceEqual(second.NonPlaying);
+        return true;
     }
 }

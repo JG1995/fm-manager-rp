@@ -496,13 +496,13 @@ public sealed class ExistingPersonIdentityCreation
     private bool WasAppliedInThisRun(OperationRecord pending) =>
         _capturedOriginal is not null && _capturedOriginal.Identity.Uid == pending.OriginalUid;
 
-    /// <summary>Compares a live read with the original captured in this session; null when none was captured for that person.</summary>
+    /// <summary>Says whether a live read lost nothing of the original captured in this session; null when none was captured.</summary>
     private bool? MatchesCapturedOriginal(PersonRecord liveOriginal) =>
         _capturedOriginal is null || _capturedOriginal.Identity.Uid != liveOriginal.Identity.Uid
             ? null
-            : PersonRecordComparer.AreSameIdentityAndHistory(_capturedOriginal, liveOriginal);
+            : PersonRecordComparer.KeepsIdentityAndHistoryOf(liveOriginal, _capturedOriginal);
 
-    /// <summary>True only when the original captured in this session is read back live and found equal.</summary>
+    /// <summary>True only when the original captured in this session is read back live and has lost nothing.</summary>
     private bool ConfirmOriginalUnchanged(OperationRecord record)
     {
         if (_capturedOriginal is null || _capturedOriginal.Identity.Uid != record.OriginalUid)

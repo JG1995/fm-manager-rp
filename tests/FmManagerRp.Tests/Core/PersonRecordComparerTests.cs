@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using FmManagerRp.Core.People;
 using Xunit;
 
@@ -16,14 +17,18 @@ public sealed class PersonRecordComparerTests
         Job: "Coach",
         Club: "Fútbol Ñandú");
 
+    private static readonly PlayingHistoryEntry NewSeason = new("2026/27", "Club A", "Fictional Premier", 0, 0);
+
+    private static readonly NonPlayingHistoryEntry NewJob = new("2027 -", "Manager", "Club B");
+
     [Fact]
-    public void AreEquivalent_IdenticalRecords_ReturnsTrue()
+    public void KeepsIdentityAndHistoryOf_IdenticalRecords_ReturnsTrue()
     {
-        Assert.True(PersonRecordComparer.AreEquivalent(Record("Club A"), Record("Club A")));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(Record("Club A"), Record("Club A")));
     }
 
     [Fact]
-    public void AreEquivalent_ComparesHistoryListsElementWiseWhateverTheirListType()
+    public void KeepsIdentityAndHistoryOf_ComparesHistoryRowsWhateverTheirListType()
     {
         var array = Record("Club A");
         var list = array with
@@ -33,149 +38,163 @@ public sealed class PersonRecordComparerTests
                 new List<NonPlayingHistoryEntry>(array.History.NonPlaying)),
         };
 
-        Assert.True(PersonRecordComparer.AreEquivalent(array, list));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(list, array));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(array, list));
     }
 
     [Fact]
-    public void AreEquivalent_ChangedIdentity_ReturnsFalse()
+    public void KeepsIdentityAndHistoryOf_ChangedIdentity_ReturnsFalse()
     {
-        var first = Record("Club A");
+        var captured = Record("Club A");
 
-        Assert.False(PersonRecordComparer.AreEquivalent(
-            first,
-            first with { Identity = first.Identity with { Surname = "Changed" } }));
-        Assert.False(PersonRecordComparer.AreEquivalent(
-            first,
-            first with { Identity = first.Identity with { Name = "Jose Müller" } }));
-        Assert.False(PersonRecordComparer.AreEquivalent(
-            first,
-            first with { Identity = first.Identity with { Uid = 11 } }));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(
+            captured with { Identity = captured.Identity with { Surname = "Changed" } },
+            captured));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(
+            captured with { Identity = captured.Identity with { Name = "Jose Müller" } },
+            captured));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(
+            captured with { Identity = captured.Identity with { Uid = 11 } },
+            captured));
     }
 
     [Fact]
-    public void AreEquivalent_ChangedPlayingOrNonPlayingEntry_ReturnsFalse()
+    public void KeepsIdentityAndHistoryOf_ChangedTraitsOrDetailsOnly_ReturnsTrue()
     {
-        var first = Record("Club A");
-        var changedPlaying = first with
-        {
-            History = first.History! with
-            {
-                Playing = new[] { new PlayingHistoryEntry("2025/26", "Club A", "Fictional Premier", 13, 3) },
-            },
-        };
-        var changedNonPlaying = first with
-        {
-            History = first.History with
-            {
-                NonPlaying = new[] { new NonPlayingHistoryEntry("2026 -", "Scout", "Club A") },
-            },
-        };
-        var extraEntry = first with
-        {
-            History = first.History with
-            {
-                NonPlaying = new[]
-                {
-                    first.History.NonPlaying[0],
-                    new NonPlayingHistoryEntry("2027 -", "Manager", "Club B"),
-                },
-            },
-        };
-
-        Assert.False(PersonRecordComparer.AreEquivalent(first, changedPlaying));
-        Assert.False(PersonRecordComparer.AreEquivalent(first, changedNonPlaying));
-        Assert.False(PersonRecordComparer.AreEquivalent(first, extraEntry));
-    }
-
-    [Fact]
-    public void AreEquivalent_HistoryMissingOnOneSide_ReturnsFalseAndOnBothSidesTrue()
-    {
-        var first = Record("Club A");
-        var withoutHistory = first with { History = null };
-
-        Assert.False(PersonRecordComparer.AreEquivalent(first, withoutHistory));
-        Assert.False(PersonRecordComparer.AreEquivalent(withoutHistory, first));
-        Assert.True(PersonRecordComparer.AreEquivalent(withoutHistory, first with { History = null }));
-    }
-
-    [Fact]
-    public void AreEquivalent_ChangedTraits_ReturnsFalse()
-    {
-        var first = Record("Club A");
-        var second = first with { Traits = new PersonTraits(false, false, false, true) };
-
-        Assert.False(PersonRecordComparer.AreEquivalent(first, second));
-        Assert.False(PersonRecordComparer.AreEquivalent(first, first with { Traits = null }));
-    }
-
-    [Fact]
-    public void AreEquivalent_ChangedDetails_ReturnsFalse()
-    {
-        var first = Record("Club A");
-
-        Assert.False(PersonRecordComparer.AreEquivalent(first, first with { Details = Details with { Club = "Club B" } }));
-        Assert.False(PersonRecordComparer.AreEquivalent(first, first with { Details = null }));
-        Assert.True(PersonRecordComparer.AreEquivalent(first, first with { Details = Details with { } }));
-    }
-
-    [Fact]
-    public void AreEquivalent_NullRecords_AreEquivalentOnlyToEachOther()
-    {
-        var first = Record("Club A");
-
-        Assert.True(PersonRecordComparer.AreEquivalent(null, null));
-        Assert.False(PersonRecordComparer.AreEquivalent(first, null));
-        Assert.False(PersonRecordComparer.AreEquivalent(null, first));
-    }
-
-    [Fact]
-    public void RecordHint_IsNeverPartOfTheComparison()
-    {
-        var first = Record("Club A") with { RecordHint = 4821 };
-        var movedRecord = first with { RecordHint = 99 };
-        var otherPersonAtSameHint = first with { Identity = first.Identity with { Uid = 11 } };
-
-        Assert.True(PersonRecordComparer.AreEquivalent(first, movedRecord));
-        Assert.True(PersonRecordComparer.AreEquivalent(first, first with { RecordHint = null }));
-        Assert.True(PersonRecordComparer.AreSameIdentityAndHistory(first, movedRecord));
-        Assert.False(PersonRecordComparer.AreEquivalent(first, otherPersonAtSameHint));
-        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(first, otherPersonAtSameHint));
-    }
-
-    [Fact]
-    public void AreSameIdentityAndHistory_ChangedTraitsOrDetailsOnly_ReturnsTrue()
-    {
-        var first = Record("Club A");
-        var second = first with
+        var captured = Record("Club A");
+        var live = captured with
         {
             Traits = new PersonTraits(false, false, false, true),
             Details = Details with { Job = "Manager", Club = "Club B" },
         };
 
-        Assert.True(PersonRecordComparer.AreSameIdentityAndHistory(first, second));
-        Assert.True(PersonRecordComparer.AreSameIdentityAndHistory(first, first with { Traits = null, Details = null }));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(live, captured));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(captured with { Traits = null, Details = null }, captured));
     }
 
     [Fact]
-    public void AreSameIdentityAndHistory_ChangedIdentityOrHistory_ReturnsFalse()
+    public void KeepsIdentityAndHistoryOf_RowsFmAddedSinceTheCapture_AreItsOwn_AndLoseNothing()
     {
-        var first = Record("Club A");
-        var changedIdentity = first with { Identity = first.Identity with { Surname = "Changed" } };
-        var changedHistory = Record("Club B");
+        // FM may add the current season's row to a player's statistics when the career starts.
+        var captured = Record("Club A");
+        var withNewSeason = captured with
+        {
+            History = captured.History! with { Playing = captured.History.Playing.Prepend(NewSeason).ToArray() },
+        };
+        var withNewJob = captured with
+        {
+            History = captured.History with { NonPlaying = captured.History.NonPlaying.Append(NewJob).ToArray() },
+        };
 
-        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(first, changedIdentity));
-        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(first, changedHistory));
-        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(first, first with { History = null }));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(withNewSeason, captured));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(withNewJob, captured));
     }
 
     [Fact]
-    public void AreSameIdentityAndHistory_NullRecord_ReturnsFalse()
+    public void KeepsIdentityAndHistoryOf_ACapturedRowThatIsMissingOrDifferent_ReturnsFalse()
     {
-        var first = Record("Club A");
+        var captured = Record("Club A");
+        var changedPlaying = captured with
+        {
+            History = captured.History! with
+            {
+                Playing = new[] { new PlayingHistoryEntry("2025/26", "Club A", "Fictional Premier", 13, 3) },
+            },
+        };
+        var changedNonPlaying = captured with
+        {
+            History = captured.History with
+            {
+                NonPlaying = new[] { new NonPlayingHistoryEntry("2026 -", "Scout", "Club A") },
+            },
+        };
+        var lostPlaying = captured with
+        {
+            History = captured.History with { Playing = new[] { NewSeason } },
+        };
+        var lostNonPlaying = captured with
+        {
+            History = captured.History with { NonPlaying = System.Array.Empty<NonPlayingHistoryEntry>() },
+        };
 
-        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(first, null));
-        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(null, first));
-        Assert.False(PersonRecordComparer.AreSameIdentityAndHistory(null, null));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(changedPlaying, captured));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(changedNonPlaying, captured));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(lostPlaying, captured));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(lostNonPlaying, captured));
+    }
+
+    [Fact]
+    public void KeepsIdentityAndHistoryOf_IsAboutWhatWasCaptured_NotAboutWhatIsLive()
+    {
+        var fewer = Record("Club A");
+        var more = fewer with
+        {
+            History = fewer.History! with { Playing = fewer.History.Playing.Append(NewSeason).ToArray() },
+        };
+
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(live: more, captured: fewer));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(live: fewer, captured: more));
+    }
+
+    [Fact]
+    public void KeepsIdentityAndHistoryOf_ARowCapturedTwice_MustStillBeThereTwice()
+    {
+        var row = new PlayingHistoryEntry("2025/26", "Club A", "Fictional Premier", 12, 3);
+        var captured = Record("Club A") with
+        {
+            History = new PersonHistory(new[] { row, row }, System.Array.Empty<NonPlayingHistoryEntry>()),
+        };
+        var once = captured with { History = captured.History! with { Playing = new[] { row, NewSeason } } };
+        var twice = captured with { History = captured.History with { Playing = new[] { NewSeason, row, row } } };
+
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(once, captured));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(twice, captured));
+    }
+
+    [Fact]
+    public void KeepsIdentityAndHistoryOf_RowsInAnotherOrder_AreTheSameRows()
+    {
+        var first = new PlayingHistoryEntry("2024/25", "Club A", "Fictional Premier", 30, 1);
+        var second = new PlayingHistoryEntry("2025/26", "Club A", "Fictional Premier", 12, 3);
+        var captured = Record("Club A") with
+        {
+            History = new PersonHistory(new[] { first, second }, System.Array.Empty<NonPlayingHistoryEntry>()),
+        };
+        var reordered = captured with { History = captured.History! with { Playing = new[] { second, first } } };
+
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(reordered, captured));
+    }
+
+    [Fact]
+    public void KeepsIdentityAndHistoryOf_HistoryUnreadOnOneSide_ReturnsFalse_AndOnBothSidesTrue()
+    {
+        var captured = Record("Club A");
+        var withoutHistory = captured with { History = null };
+
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(withoutHistory, captured));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(captured, withoutHistory));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(withoutHistory, captured with { History = null }));
+    }
+
+    [Fact]
+    public void KeepsIdentityAndHistoryOf_NullRecord_ReturnsFalse()
+    {
+        var captured = Record("Club A");
+
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(captured, null));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(null, captured));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(null, null));
+    }
+
+    [Fact]
+    public void RecordHint_IsNeverPartOfTheComparison()
+    {
+        var captured = Record("Club A") with { RecordHint = 4821 };
+        var otherPersonAtSameHint = captured with { Identity = captured.Identity with { Uid = 11 } };
+
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(captured with { RecordHint = 99 }, captured));
+        Assert.True(PersonRecordComparer.KeepsIdentityAndHistoryOf(captured with { RecordHint = null }, captured));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(otherPersonAtSameHint, captured));
     }
 
     private static PersonRecord Record(string club) => new(

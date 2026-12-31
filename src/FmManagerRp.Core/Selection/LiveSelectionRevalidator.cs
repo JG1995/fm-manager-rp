@@ -34,7 +34,7 @@ public static class LiveSelectionRevalidator
                 eligibility.Reason ?? "The selected person is not eligible.");
         }
 
-        if (!PersonRecordComparer.AreSameIdentityAndHistory(selected, live))
+        if (!PersonRecordComparer.KeepsIdentityAndHistoryOf(live, selected))
         {
             return LiveSelectionValidation.Rejected(
                 "The selected person changed in the live new-career source. Review the selection again.");

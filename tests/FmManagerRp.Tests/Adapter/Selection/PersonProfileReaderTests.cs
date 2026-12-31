@@ -817,7 +817,7 @@ public sealed class PersonProfileReaderTests
         Assert.NotEqual(readFirst.Identity, readSecond.Identity);
         Assert.Equal("Ashby Rovers", readFirst.Details!.Club);
         Assert.Equal("Bexley Town", readSecond.Details!.Club);
-        Assert.False(PersonRecordComparer.AreEquivalent(readFirst, readSecond));
+        Assert.False(PersonRecordComparer.KeepsIdentityAndHistoryOf(readFirst, readSecond));
     }
 
     private PersonProfileReader NewReader() => new(Interop, _directory, _personaSources);

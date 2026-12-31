@@ -860,6 +860,28 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
+    public void CompleteCreation_OriginalThatGainedHistoryRowsSinceItWasCaptured_IsUnchanged_AndVerifies()
+    {
+        // The capture is taken before the career starts; FM may then add the current season's row.
+        ApplyAndLetFmCreateTheManager(Player);
+        var newSeason = new PlayingHistoryEntry("2026/27", "Synthetic Athletic", "Fictional Premier", 0, 0);
+        _people.Put(Player with
+        {
+            History = Player.History! with
+            {
+                Playing = Player.History.Playing.Prepend(newSeason).ToArray(),
+                NonPlaying = new[] { new NonPlayingHistoryEntry("2026 -", "Player/Coach", "Synthetic Athletic") },
+            },
+        });
+
+        var outcome = _creation.CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Verified, outcome.Status);
+        Assert.True(outcome.OriginalUnchanged);
+        Assert.Equal(OperationState.IdentityVerified, _journal.Read().Record!.State);
+    }
+
+    [Fact]
     public void CompleteCreation_OriginalsDisplayDetailsReadDifferently_IsStillTheSameOriginal()
     {
         // FM answers a person's job and club text in the context of the human manager, so the same
@@ -1478,13 +1500,28 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void Resume_VerifiedInTheSameSessionAfterTheOriginalMovedOn_StaysVerifiedWithoutClaimingItUnchanged()
+    public void Resume_VerifiedInTheSameSessionAfterTheOriginalPlayedOn_StaysVerified_AndTheOriginalCountsAsUnchanged()
     {
         ApplyAndLetFmCreateTheManager(Player);
         Assert.True(_creation.CompleteCreation().Succeeded);
         var journalBefore = File.ReadAllText(_journalPath);
         var playedOn = Player.History!.Playing.Append(new PlayingHistoryEntry("2027/28", "Fictional United", "Fictional League", 3, 1)).ToArray();
         _people.Put(Player with { History = Player.History with { Playing = playedOn } });
+
+        var outcome = _creation.Resume();
+
+        Assert.Equal(IdentityCreationStatus.Verified, outcome.Status);
+        Assert.True(outcome.OriginalUnchanged);
+        Assert.Equal(journalBefore, File.ReadAllText(_journalPath));
+    }
+
+    [Fact]
+    public void Resume_VerifiedInTheSameSessionAfterTheOriginalLostACapturedRow_StaysVerifiedWithoutClaimingItUnchanged()
+    {
+        ApplyAndLetFmCreateTheManager(Player);
+        Assert.True(_creation.CompleteCreation().Succeeded);
+        var journalBefore = File.ReadAllText(_journalPath);
+        _people.Put(Player with { History = PersonHistory.Empty });
 
         var outcome = _creation.Resume();
 
