@@ -37,6 +37,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private object? _row;
     private object? _statusText;
     private string _status = string.Empty;
+    private string? _lookFailure;
     private ExistingPersonSelectorController? _selector;
     private volatile bool _disposed;
 
@@ -75,9 +76,24 @@ internal sealed class ManagerCreationUiHost : IDisposable
         }
 
         _lastLook = now;
-        if (FindNameStepContent() is { } content && _ui.Find(content, ActionRowName) is null)
+        try
         {
-            Attach(content);
+            if (FindNameStepContent() is { } content && _ui.Find(content, ActionRowName) is null)
+            {
+                Attach(content);
+            }
+
+            _lookFailure = null;
+        }
+        catch (Exception exception)
+        {
+            // The tick also drives the rest of the plugin, so a look that fails is said once and tried again.
+            var failure = "The existing-person action could not be added to manager creation: " + GameFailure.Reason(exception);
+            if (failure != _lookFailure)
+            {
+                _lookFailure = failure;
+                StatusShown?.Invoke(failure);
+            }
         }
     }
 

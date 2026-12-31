@@ -134,6 +134,35 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     }
 
     [Fact]
+    public void Tick_WhenLookingAtTheScreenFails_SaysSoOnce_AndTriesAgain()
+    {
+        var content = OpenNameStep();
+        var shown = new List<string>();
+        using var host = Host();
+        host.StatusShown += shown.Add;
+        _ui.FindFailure = new InvalidOperationException("FM interop member 'UQueryExtensions.Q' is unavailable.\nat native");
+
+        for (var tick = 0; tick < 5; tick++)
+        {
+            host.Tick();
+            _clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.Equal(
+            new[]
+            {
+                "The existing-person action could not be added to manager creation: "
+                + "FM interop member 'UQueryExtensions.Q' is unavailable.",
+            },
+            shown);
+
+        _ui.FindFailure = null;
+        host.Tick();
+
+        Assert.NotNull(content.Find(ActionRow));
+    }
+
+    [Fact]
     public void Tick_WhileTheActionIsThere_AddsNoSecondOne()
     {
         var content = OpenNameStep();

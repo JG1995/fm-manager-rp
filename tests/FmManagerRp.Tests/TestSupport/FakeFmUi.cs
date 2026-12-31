@@ -21,6 +21,9 @@ internal sealed class FakeFmUi : IFmUi
 
     public List<FakeElement> ScrolledTo { get; } = new();
 
+    /// <summary>Thrown by every search of the tree while it is set, as when a game update moved a member.</summary>
+    public Exception? FindFailure { get; set; }
+
     public IReadOnlyList<object> FindDocumentRoots() =>
         Root is null ? OtherDocuments : OtherDocuments.Append(Root).ToArray();
 
@@ -62,7 +65,8 @@ internal sealed class FakeFmUi : IFmUi
         }
     }
 
-    public object? Find(object element, string name) => ((FakeElement)element).Find(name);
+    public object? Find(object element, string name) =>
+        FindFailure is null ? ((FakeElement)element).Find(name) : throw FindFailure;
 
     public object? Parent(object element) => ((FakeElement)element).Parent;
 
