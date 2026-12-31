@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using FmManagerRp.Adapter.Interop;
+
+namespace FmManagerRp.Adapter.Selection;
+
+/// <summary>
+/// Where each person was last seen in this session, by unique id. FM addresses a person by a
+/// per-career record index and identifies them by unique id, so a reference found here, or built
+/// from a stored index, only says where to look: whoever uses it reads the unique id there first.
+/// </summary>
+internal sealed class PersonDirectory
+{
+    private readonly object _gate = new();
+    private readonly Dictionary<int, FmReference> _byUid = new();
+
+    /// <summary>True for an index that fits the pair a record is addressed by.</summary>
+    public static bool IsRecordHint(int hint) => hint is >= 0 and <= SelectionContract.Record.MaxIndex;
+
+    /// <summary>The person reference for a record index of the game's career.</summary>
+    public static FmReference ForRecordHint(FmReference game, int hint)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+        if (!IsRecordHint(hint))
+        {
+            throw new ArgumentOutOfRangeException(nameof(hint), hint, "A record index does not fit FM's record pair.");
+        }
+
+        var pairs = new List<FmReferencePair>(3)
+        {
+            new(SelectionContract.Record.KindKey, SelectionContract.Record.DatabaseRecordKind),
+        };
+
+        // FM's core attaches the session to the references it hands out, and the game's own has it.
+        if (game.TryGetValue(SelectionContract.Record.SessionKey, out var session))
+        {
+            pairs.Add(new FmReferencePair(SelectionContract.Record.SessionKey, session));
+        }
+
+        pairs.Add(new FmReferencePair(
+            SelectionContract.Record.DatabaseRecordKey,
+            (SelectionContract.Record.PersonTable << 24) | hint));
+        return new FmReference(SelectionContract.Person.Type, pairs);
+    }
+
+    /// <summary>
+    /// The record index of a person reference. False for a reference that does not address a
+    /// record of the people table.
+    /// </summary>
+    public static bool TryGetRecordHint(FmReference reference, out int hint)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        if (new InteropReferenceValue(reference).TryGetDatabaseRecord(out var table, out var index)
+            && table == SelectionContract.Record.PersonTable)
+        {
+            hint = index;
+            return true;
+        }
+
+        hint = 0;
+        return false;
+    }
+
+    public void Remember(int uid, FmReference person)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        lock (_gate)
+        {
+            _byUid[uid] = person;
+        }
+    }
+
+    public bool TryGet(int uid, [NotNullWhen(true)] out FmReference? person)
+    {
+        lock (_gate)
+        {
+            return _byUid.TryGetValue(uid, out person);
+        }
+    }
+
+    /// <summary>Drops an entry that turned out to hold another record.</summary>
+    public void Forget(int uid)
+    {
+        lock (_gate)
+        {
+            _byUid.Remove(uid);
+        }
+    }
+
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _byUid.Clear();
+        }
+    }
+}
