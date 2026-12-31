@@ -1,0 +1,535 @@
+using System;
+using System.Collections.Generic;
+using FmManagerRp.Adapter.Lifecycle;
+using FmManagerRp.Adapter.Threading;
+using FmManagerRp.Core.Creation;
+using FmManagerRp.Core.Journal;
+using FmManagerRp.Core.ManagerCreation;
+using FmManagerRp.Core.Operations;
+using FmManagerRp.Core.People;
+using FmManagerRp.Core.Selection;
+using FmManagerRp.Tests.TestSupport;
+using Xunit;
+
+namespace FmManagerRp.Tests.Adapter.Lifecycle;
+
+public sealed class SelectionLifecycleTests : IDisposable
+{
+    private const uint LoadGame = 8;
+    private const uint LoadedSaveGame = 10;
+    private const uint ContinueGame = 13;
+    private const uint AddManager = 65;
+    private const uint AbortAddManager = 67;
+    private const int ManagerUid = 2_000_000_005;
+
+    private const string Verified =
+        "Manager identity verified. The original person is unchanged and the operation is ready for history transfer.";
+
+    private const string CancelledUnchanged = "Manager creation was cancelled; the original person is unchanged.";
+    private const string CancelledNothingPending = "Manager creation was cancelled; no existing-person operation is pending.";
+
+    private const string GaveUp =
+        "FM did not report the new manager within 10 minutes. The existing-person operation stays pending "
+        + "and is checked again when the career is loaded or continued.";
+
+    private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
+
+    private static readonly PersonRecord Alex = TestPeople.Record(
+        1001,
+        "Álex Sørensen",
+        "Sørensen",
+        details: new PersonDetails(Job: "Player", Club: "Synthetic Athletic"),
+        recordHint: 11);
+
+    private readonly TemporaryJournal _journal = new();
+    private readonly FakePersonProfilePort _people = new();
+    private readonly FakeManagerCreationPort _fm = new();
+    private readonly FakeCompatibilityGuard _compatibility = new();
+    private readonly ManualClock _clock = new();
+    private readonly MainThreadDispatcher _dispatcher = new();
+    private readonly List<string> _reports = new();
+
+    public SelectionLifecycleTests()
+    {
+        _people.Put(Alex);
+    }
+
+    public void Dispose() => _journal.Dispose();
+
+    [Fact]
+    public void AddManager_WhileAnIdentityIsPending_VerifiesTheManagerFmCreated()
+    {
+        var creation = CreationWithPendingAlex();
+        var lifecycle = Lifecycle(creation);
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+
+        lifecycle.OnEvent(AddManager);
+        Assert.Empty(_reports);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { Verified }, _reports);
+        var journaled = _journal.Journal.Read().Record!;
+        Assert.Equal(OperationState.IdentityVerified, journaled.State);
+        Assert.Equal(ManagerUid, journaled.NewManagerUid);
+    }
+
+    [Fact]
+    public void AddManager_WithoutAPendingIdentity_IsNotOurs_AndReadsNothing()
+    {
+        var lifecycle = Lifecycle(Creation());
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Run(lifecycle);
+
+        Assert.Empty(_reports);
+        Assert.Equal(0, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void AddManager_AfterAnIdentityWasVerified_IsNotOurs()
+    {
+        var creation = CreationWithPendingAlex();
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        Assert.Equal(IdentityCreationStatus.Verified, creation.CompleteCreation().Status);
+        var readsBefore = _fm.CurrentManagerReads;
+        var lifecycle = Lifecycle(creation);
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+
+        Assert.Empty(_reports);
+        Assert.Equal(readsBefore, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void AddManager_UntilFmAnswersWhoTheManagerIs_AsksAgainOnceASecond()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        var readsBefore = _fm.CurrentManagerReads;
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        Assert.Equal(readsBefore + 1, _fm.CurrentManagerReads);
+
+        // Ticks arrive every frame; only a second's wait brings the next attempt.
+        for (var frame = 0; frame < 9; frame++)
+        {
+            _clock.Advance(TimeSpan.FromMilliseconds(100));
+            Run(lifecycle);
+        }
+
+        Assert.Equal(readsBefore + 1, _fm.CurrentManagerReads);
+
+        _clock.Advance(TimeSpan.FromMilliseconds(100));
+        Run(lifecycle);
+        Assert.Equal(readsBefore + 2, _fm.CurrentManagerReads);
+
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        _clock.Advance(Second);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { Verified }, _reports);
+        Assert.Equal(readsBefore + 3, _fm.CurrentManagerReads);
+
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Run(lifecycle);
+        Assert.Equal(readsBefore + 3, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void AddManager_WhenTheManagerNeverAppears_GivesUpAfterTenMinutes_AndLeavesTheJournal()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        for (var second = 0; second < 599; second++)
+        {
+            _clock.Advance(Second);
+            Run(lifecycle);
+        }
+
+        Assert.Empty(_reports);
+
+        _clock.Advance(Second);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { GaveUp }, _reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+        var readsAfter = _fm.CurrentManagerReads;
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Run(lifecycle);
+
+        Assert.Equal(readsAfter, _fm.CurrentManagerReads);
+        Assert.Single(_reports);
+    }
+
+    [Fact]
+    public void AddManager_ThatEndsInAFailure_StopsAsking_AndReportsIt()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        var reads = _fm.CurrentManagerReads;
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Run(lifecycle);
+
+        Assert.Equal(new[] { "Identity creation failed: FM did not answer the read of 'GameCurrentManager'." }, _reports);
+        Assert.Equal(reads, _fm.CurrentManagerReads);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void AddManager_SeenAgainWhileCompleting_StartsNoSecondCompletion()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        var readsBefore = _fm.CurrentManagerReads;
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        Run(lifecycle);
+
+        Assert.Equal(readsBefore + 1, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void AbortAddManager_CancelsThePendingIdentity()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { CancelledUnchanged }, _reports);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void AbortAddManager_WhenTheOriginalWasNotCapturedInThisSession_DoesNotClaimItIsUnchanged()
+    {
+        CreationWithPendingAlex();
+        var lifecycle = Lifecycle(Creation());
+
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { CancelledNothingPending }, _reports);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void AbortAddManager_WithoutAPendingIdentity_ReportsNothing()
+    {
+        var lifecycle = Lifecycle(Creation());
+
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+
+        Assert.Empty(_reports);
+        Assert.Equal(0, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void AbortAddManager_WhileCompleting_EndsTheCompletion()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+        var reads = _fm.CurrentManagerReads;
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Run(lifecycle);
+
+        Assert.Equal(new[] { CancelledUnchanged }, _reports);
+        Assert.Equal(reads, _fm.CurrentManagerReads);
+    }
+
+    [Theory]
+    [InlineData(LoadGame)]
+    [InlineData(LoadedSaveGame)]
+    [InlineData(ContinueGame)]
+    public void LoadAndContinueEvents_ResumeTheJournaledOperation_OnceTheyWentQuiet(uint eventId)
+    {
+        CreationWithPendingAlex();
+        var lifecycle = Lifecycle(Creation());
+
+        lifecycle.OnEvent(eventId);
+        Run(lifecycle);
+        _clock.Advance(TimeSpan.FromMilliseconds(1999));
+        Run(lifecycle);
+
+        Assert.Empty(_reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+
+        _clock.Advance(TimeSpan.FromMilliseconds(1));
+        Run(lifecycle);
+
+        // The loaded career has no manager for it: FM exited before the manager was created.
+        Assert.Equal(new[] { CancelledNothingPending }, _reports);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void Start_ResumesOnce()
+    {
+        CreationWithPendingAlex();
+        _fm.CurrentManager = CurrentManagerRead.NoGame();
+        var readsBefore = _fm.CurrentManagerReads;
+        var lifecycle = Lifecycle(Creation());
+
+        Run(lifecycle);
+        Assert.Equal(readsBefore, _fm.CurrentManagerReads);
+
+        lifecycle.Start();
+        Run(lifecycle);
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        Run(lifecycle);
+
+        // Without a game nothing is decided: the journal waits, and nothing is reported.
+        Assert.Equal(readsBefore + 1, _fm.CurrentManagerReads);
+        Assert.Empty(_reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void BurstOfLoadEvents_IsOneResume()
+    {
+        CreationWithPendingAlex();
+        _fm.CurrentManager = CurrentManagerRead.NoGame();
+        var readsBefore = _fm.CurrentManagerReads;
+        var lifecycle = Lifecycle(Creation());
+        lifecycle.Start();
+
+        foreach (var eventId in new[] { LoadGame, LoadedSaveGame, ContinueGame, ContinueGame })
+        {
+            lifecycle.OnEvent(eventId);
+            Run(lifecycle);
+            _clock.Advance(TimeSpan.FromMilliseconds(1500));
+            Run(lifecycle);
+        }
+
+        Assert.Equal(readsBefore, _fm.CurrentManagerReads);
+
+        _clock.Advance(TimeSpan.FromMilliseconds(500));
+        Run(lifecycle);
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        Run(lifecycle);
+
+        Assert.Equal(readsBefore + 1, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void LoadEventsFurtherApart_AreSeparateResumes()
+    {
+        _fm.CurrentManager = CurrentManagerRead.NoGame();
+        CreationWithPendingAlex();
+        var readsBefore = _fm.CurrentManagerReads;
+        var lifecycle = Lifecycle(Creation());
+
+        lifecycle.OnEvent(LoadGame);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Run(lifecycle);
+        lifecycle.OnEvent(LoadedSaveGame);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Run(lifecycle);
+
+        Assert.Equal(readsBefore + 2, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void Resume_WaitsForACompletionInFlight_AndRunsAfterIt()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+
+        // A resume now would find no manager and abandon the operation FM is about to finish.
+        lifecycle.OnEvent(ContinueGame);
+        for (var second = 0; second < 5; second++)
+        {
+            _clock.Advance(Second);
+            Run(lifecycle);
+        }
+
+        Assert.Empty(_reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        _clock.Advance(Second);
+        Run(lifecycle);
+        Assert.Equal(new[] { Verified }, _reports);
+
+        Run(lifecycle);
+
+        // The resume that waited now confirms the verified identity against the loaded career.
+        Assert.Equal(new[] { Verified, Verified }, _reports);
+        Assert.Equal(OperationState.IdentityVerified, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void Operations_NeverOverlap()
+    {
+        var worker = new QueuedRunner();
+        var lifecycle = Lifecycle(CreationWithPendingAlex(), worker);
+
+        lifecycle.OnEvent(AbortAddManager);
+        lifecycle.OnEvent(AddManager);
+        lifecycle.OnEvent(ContinueGame);
+        _clock.Advance(TimeSpan.FromSeconds(3));
+        lifecycle.Tick();
+        lifecycle.Tick();
+        Assert.Equal(1, worker.Pending);
+
+        // The operation ran, but its outcome has not reached the game's thread yet.
+        worker.RunAll();
+        lifecycle.Tick();
+        Assert.Equal(0, worker.Pending);
+
+        _dispatcher.Pump();
+        Assert.Equal(new[] { CancelledUnchanged }, _reports);
+
+        lifecycle.Tick();
+        lifecycle.Tick();
+        Assert.Equal(1, worker.Pending);
+    }
+
+    [Fact]
+    public void OperationThatThrows_IsReported_AndLaterOperationsStillRun()
+    {
+        CreationWithPendingAlex();
+        var broken = true;
+        var lifecycle = Lifecycle(
+            new ExistingPersonIdentityCreation(
+                _people,
+                new BreakableManagerPort(_fm, () => broken),
+                _journal.Journal,
+                compatibility: _compatibility));
+
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { "Identity creation failed: The game's thread did not answer." }, _reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+
+        broken = false;
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+
+        Assert.Equal(2, _reports.Count);
+        Assert.Equal(CancelledNothingPending, _reports[1]);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void CompletionThatThrows_IsReported_AndStopsAsking()
+    {
+        CreationWithPendingAlex();
+        var lifecycle = Lifecycle(
+            new ExistingPersonIdentityCreation(
+                _people,
+                new BreakableManagerPort(_fm, () => true),
+                _journal.Journal,
+                compatibility: _compatibility));
+
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        Run(lifecycle);
+
+        Assert.Equal(new[] { "Identity creation failed: The game's thread did not answer." }, _reports);
+    }
+
+    [Fact]
+    public void Resume_OfAVerifiedIdentityWhoseOriginalChangedSince_DoesNotClaimItIsUnchanged()
+    {
+        var creation = CreationWithPendingAlex();
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        Assert.Equal(IdentityCreationStatus.Verified, creation.CompleteCreation().Status);
+        _people.Put(Alex with { Details = new PersonDetails(Job: "Player", Club: "Fictional United") });
+        var lifecycle = Lifecycle(creation);
+
+        lifecycle.OnEvent(ContinueGame);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Run(lifecycle);
+
+        Assert.Equal(new[] { "Manager identity verified. The operation is ready for history transfer." }, _reports);
+    }
+
+    [Theory]
+    [InlineData(IdentityCreationStatus.Verified, true, null, Verified)]
+    [InlineData(IdentityCreationStatus.Verified, false, null, "Manager identity verified. The operation is ready for history transfer.")]
+    [InlineData(
+        IdentityCreationStatus.Failed,
+        true,
+        "The new manager's name does not match the selected person. The original is unchanged. The operation is not ready for history transfer.",
+        "Identity creation failed: The new manager's name does not match the selected person. The original is unchanged. "
+        + "The operation is not ready for history transfer.")]
+    [InlineData(IdentityCreationStatus.Failed, false, null, "Identity creation failed: no reason was given.")]
+    [InlineData(IdentityCreationStatus.Cancelled, true, null, CancelledUnchanged)]
+    [InlineData(IdentityCreationStatus.Cancelled, false, null, CancelledNothingPending)]
+    [InlineData(IdentityCreationStatus.Abandoned, true, null, CancelledUnchanged)]
+    [InlineData(IdentityCreationStatus.Abandoned, false, null, CancelledNothingPending)]
+    [InlineData(IdentityCreationStatus.None, true, null, null)]
+    [InlineData(IdentityCreationStatus.AwaitingManager, false, "FM has not created the manager yet.", null)]
+    public void EveryOutcome_HasItsOwnWords(
+        IdentityCreationStatus status,
+        bool originalUnchanged,
+        string? error,
+        string? expected)
+    {
+        var outcome = new IdentityCreationOutcome(status, null, null, originalUnchanged, error);
+
+        Assert.Equal(expected, SelectionLifecycle.Describe(outcome));
+    }
+
+    private ExistingPersonIdentityCreation Creation() =>
+        new(_people, _fm, _journal.Journal, compatibility: _compatibility);
+
+    /// <summary>A creation flow that applied Álex in this session: the journal is pending and the original was captured.</summary>
+    private ExistingPersonIdentityCreation CreationWithPendingAlex()
+    {
+        var creation = Creation();
+        var applied = creation.Apply(ExistingPersonSelectionResult.ConfirmedSelection(Alex));
+        Assert.True(applied.Succeeded, applied.Error);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+        return creation;
+    }
+
+    private SelectionLifecycle Lifecycle(ExistingPersonIdentityCreation creation, IBackgroundRunner? worker = null) =>
+        new(creation, _journal.Journal, worker ?? new InlineRunner(), _dispatcher, _clock.Read, _reports.Add);
+
+    /// <summary>One game tick, and the outcome of whatever it started arriving back on the game's thread.</summary>
+    private void Run(SelectionLifecycle lifecycle)
+    {
+        lifecycle.Tick();
+        _dispatcher.Pump();
+    }
+
+    /// <summary>FM's manager creation behind a read that throws while the switch is on.</summary>
+    private sealed class BreakableManagerPort : IManagerCreationPort
+    {
+        private readonly IManagerCreationPort _inner;
+        private readonly Func<bool> _broken;
+
+        public BreakableManagerPort(IManagerCreationPort inner, Func<bool> broken)
+        {
+            _inner = inner;
+            _broken = broken;
+        }
+
+        public PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona names) =>
+            _inner.ApplyIdentity(person, names);
+
+        public CurrentManagerRead ReadCurrentManager() =>
+            _broken() ? throw new TimeoutException("The game's thread did not answer.") : _inner.ReadCurrentManager();
+    }
+}

@@ -1,0 +1,202 @@
+using System;
+using FmManagerRp.Adapter.Threading;
+using FmManagerRp.Core.Creation;
+using FmManagerRp.Core.Journal;
+using FmManagerRp.Core.Operations;
+
+namespace FmManagerRp.Adapter.Lifecycle;
+
+/// <summary>
+/// Turns what FM does into the core's identity operations. FM's events and ticks arrive on the
+/// game's main thread; each operation runs on the worker, where a live read may wait, one at a
+/// time, and its outcome is reported back on the main thread. The core decides everything about
+/// the operation; this class decides only when to ask it.
+/// </summary>
+internal sealed class SelectionLifecycle
+{
+    // FM.GamePlugin.InteropEventIDs.
+    private const uint LoadGame = 8;
+    private const uint LoadedSaveGame = 10;
+    private const uint ContinueGame = 13;
+    private const uint AddManager = 65;
+    private const uint AbortAddManager = 67;
+
+    private const string GaveUp =
+        "FM did not report the new manager within 10 minutes. The existing-person operation stays pending "
+        + "and is checked again when the career is loaded or continued.";
+
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan CompletionPatience = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ResumeQuiet = TimeSpan.FromSeconds(2);
+
+    private readonly ExistingPersonIdentityCreation _creation;
+    private readonly OperationJournal _journal;
+    private readonly IBackgroundRunner _worker;
+    private readonly IMainThreadDispatcher _dispatcher;
+    private readonly Func<TimeSpan> _clock;
+    private readonly Action<string> _report;
+    private bool _operating;
+    private bool _addManagerSeen;
+    private bool _abortSeen;
+    private TimeSpan? _resumeDue;
+    private Completion? _completion;
+
+    /// <param name="worker">The worker every identity operation runs on, shared with the apply of a selection.</param>
+    /// <param name="report">Told each outcome worth telling, on the main thread.</param>
+    public SelectionLifecycle(
+        ExistingPersonIdentityCreation creation,
+        OperationJournal journal,
+        IBackgroundRunner worker,
+        IMainThreadDispatcher dispatcher,
+        Func<TimeSpan> clock,
+        Action<string> report)
+    {
+        _creation = creation ?? throw new ArgumentNullException(nameof(creation));
+        _journal = journal ?? throw new ArgumentNullException(nameof(journal));
+        _worker = worker ?? throw new ArgumentNullException(nameof(worker));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _report = report ?? throw new ArgumentNullException(nameof(report));
+    }
+
+    /// <summary>The words for an outcome, or null when there is nothing to tell.</summary>
+    public static string? Describe(IdentityCreationOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        return outcome.Status switch
+        {
+            // The core says "unchanged" only when a live read in this session supports it.
+            IdentityCreationStatus.Verified => outcome.OriginalUnchanged
+                ? "Manager identity verified. The original person is unchanged and the operation is ready for history transfer."
+                : "Manager identity verified. The operation is ready for history transfer.",
+            IdentityCreationStatus.Failed => "Identity creation failed: " + (outcome.Error ?? "no reason was given."),
+            IdentityCreationStatus.Cancelled or IdentityCreationStatus.Abandoned => outcome.OriginalUnchanged
+                ? "Manager creation was cancelled; the original person is unchanged."
+                : "Manager creation was cancelled; no existing-person operation is pending.",
+
+            // FM also adds and aborts managers this plugin has no part in.
+            _ => null,
+        };
+    }
+
+    /// <summary>Asks for the resume a start-up owes the journal.</summary>
+    public void Start() => _resumeDue = _clock();
+
+    /// <summary>Notes an event FM's UI sent. Called inside FM's own send, so it only takes note.</summary>
+    public void OnEvent(uint eventId)
+    {
+        switch (eventId)
+        {
+            case AddManager:
+                _addManagerSeen = true;
+                break;
+            case AbortAddManager:
+                _abortSeen = true;
+                break;
+            case LoadGame:
+            case LoadedSaveGame:
+            case ContinueGame:
+                // A load sends several of these in a row; the resume waits until they went quiet.
+                _resumeDue = _clock() + ResumeQuiet;
+                break;
+        }
+    }
+
+    /// <summary>Called every game tick: starts the next operation once the one before has ended.</summary>
+    public void Tick()
+    {
+        if (_operating)
+        {
+            return;
+        }
+
+        var now = _clock();
+        if (_abortSeen)
+        {
+            _abortSeen = false;
+            _completion = null;
+            Run(_creation.CancelCreation, Tell);
+        }
+        else if (_addManagerSeen && _completion is null)
+        {
+            _addManagerSeen = false;
+            Run(CompleteIfPending, outcome => OnCompletionAttempt(outcome, since: now));
+        }
+        else if (_completion is { } completion)
+        {
+            _addManagerSeen = false;
+            if (now >= completion.NextAttempt)
+            {
+                Run(_creation.CompleteCreation, outcome => OnCompletionAttempt(outcome, completion.Since));
+            }
+        }
+        else if (_resumeDue <= now)
+        {
+            // Never while a completion is under way: a resume would abandon the operation FM is finishing.
+            _resumeDue = null;
+            Run(_creation.Resume, Tell);
+        }
+    }
+
+    /// <summary>The journal says whether an added manager concerns this plugin; the core does the rest.</summary>
+    private IdentityCreationOutcome CompleteIfPending() =>
+        _journal.Read().Record is { State: OperationState.IdentityPending }
+            ? _creation.CompleteCreation()
+            : IdentityCreationOutcome.None();
+
+    private void OnCompletionAttempt(IdentityCreationOutcome outcome, TimeSpan since)
+    {
+        if (outcome.Status != IdentityCreationStatus.AwaitingManager)
+        {
+            _completion = null;
+            Tell(outcome);
+            return;
+        }
+
+        var now = _clock();
+        if (now - since >= CompletionPatience)
+        {
+            // The journal is untouched, so a later load or continue still decides the operation.
+            _completion = null;
+            _report(GaveUp);
+            return;
+        }
+
+        _completion = new Completion(since, now + RetryInterval);
+    }
+
+    private void Tell(IdentityCreationOutcome outcome)
+    {
+        if (Describe(outcome) is { } words)
+        {
+            _report(words);
+        }
+    }
+
+    private void Run(Func<IdentityCreationOutcome> operation, Action<IdentityCreationOutcome> then)
+    {
+        _operating = true;
+        _worker.Run(() =>
+        {
+            IdentityCreationOutcome outcome;
+            try
+            {
+                outcome = operation();
+            }
+            catch (Exception exception)
+            {
+                // An operation that broke is a failed one; the next event gets its turn all the same.
+                outcome = new IdentityCreationOutcome(IdentityCreationStatus.Failed, null, null, false, exception.Message);
+            }
+
+            _dispatcher.Post(() =>
+            {
+                _operating = false;
+                then(outcome);
+            });
+        });
+    }
+
+    /// <summary>A completion that waits for FM to say who the manager is.</summary>
+    private readonly record struct Completion(TimeSpan Since, TimeSpan NextAttempt);
+}
