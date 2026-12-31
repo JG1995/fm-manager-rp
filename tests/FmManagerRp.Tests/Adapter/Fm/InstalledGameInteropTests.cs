@@ -48,6 +48,27 @@ public sealed class InstalledGameInteropTests
         Assert.True(types.KeyCode.ReturnType.IsEnum);
         Assert.Equal(types.Document, types.AsDocument.ReturnType);
         Assert.Equal(types.VisualElement, types.DocumentRoot.ReturnType);
+
+        // FM's controls of the manager-creation Name step.
+        Assert.Equal("SI.Bindable.BindableTextEditBox", types.AsTextBox.ReturnType.FullName);
+        Assert.Equal(types.AsTextBox.ReturnType, types.TextBoxSetValue.DeclaringType);
+        Assert.Equal(new[] { typeof(string) }, types.TextBoxSetValue.GetParameters().Select(parameter => parameter.ParameterType));
+        Assert.Equal(types.TextFieldValue.DeclaringType, types.TextBoxField.ReturnType);
+        Assert.Equal("SI.Bindable.SIRadioGroup", types.AsRadioGroup.ReturnType.FullName);
+        Assert.Equal(
+            new[] { "index", "notify", "isInitialSelection", "forceBinding" },
+            types.RadioGroupSelect.GetParameters().Select(parameter => parameter.Name));
+        Assert.Equal(
+            new[] { typeof(int), typeof(bool), typeof(bool), typeof(bool) },
+            types.RadioGroupSelect.GetParameters().Select(parameter => parameter.ParameterType));
+        Assert.Equal("FM.UI.Widgets.DateSelectorWidget", types.AsDateSelector.ReturnType.FullName);
+        Assert.Equal("SI.Bindable.BindingSubsystem", types.DateSelectorBindings.ReturnType.FullName);
+        Assert.Equal("SI.Bindable.Bindings", types.BindingsSet.DeclaringType!.FullName);
+        Assert.Equal(
+            new[] { types.DateSelectorKey.ReturnType.MakeByRefType(), types.TypedValue, types.UpdateHandler.GetType() },
+            types.BindingsSet.GetParameters().Select(parameter => parameter.ParameterType));
+        Assert.Equal("SI.Core.TypedValue", types.TypedValue.FullName);
+        Assert.Equal(1, Convert.ToInt32(types.UpdateHandler, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [GameInteropFact]

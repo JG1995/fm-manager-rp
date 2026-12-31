@@ -142,6 +142,34 @@ internal sealed class FmUiTypes
 
     public MethodInfo DocumentRoot { get; private set; } = null!;
 
+    // FM's controls of the manager-creation Name step, which the plugin drives as the user does.
+    // Each As… member is Il2CppObjectBase.TryCast to the control's type: null for anything else.
+    public MethodInfo AsTextBox { get; private set; } = null!;
+
+    /// <summary>BindableTextEditBox.SetValue(string).</summary>
+    public MethodInfo TextBoxSetValue { get; private set; } = null!;
+
+    /// <summary>The text field a BindableTextEditBox shows its value in (m_textField).</summary>
+    public MethodInfo TextBoxField { get; private set; } = null!;
+
+    public MethodInfo AsRadioGroup { get; private set; } = null!;
+
+    /// <summary>SIRadioGroup.SelectValue(index, notify, isInitialSelection, forceBinding).</summary>
+    public MethodInfo RadioGroupSelect { get; private set; } = null!;
+
+    public MethodInfo AsDateSelector { get; private set; } = null!;
+
+    public MethodInfo DateSelectorBindings { get; private set; } = null!;
+
+    public MethodInfo DateSelectorKey { get; private set; } = null!;
+
+    /// <summary>Bindings.Set(ref Key, TypedValue, SetFlags).</summary>
+    public MethodInfo BindingsSet { get; private set; } = null!;
+
+    public object UpdateHandler { get; private set; } = null!;
+
+    public Type TypedValue { get; private set; } = null!;
+
     public static FmUiTypes Resolve()
     {
         var element = Ui("VisualElement");
@@ -188,6 +216,13 @@ internal sealed class FmUiTypes
             eventType,
             registerCallback.MakeGenericMethod(eventType),
             convertDelegate.MakeGenericMethod(eventCallback.MakeGenericType(eventType)));
+        var textBox = FmAssemblies.Find("SI.Bindable", "SI.Bindable.BindableTextEditBox");
+        var radioGroup = FmAssemblies.Find("SI.Bindable", "SI.Bindable.SIRadioGroup");
+        var dateSelector = FmAssemblies.Find("FM.UI", "FM.UI.Widgets.DateSelectorWidget");
+        var bindings = FmAssemblies.Find("SI.Bindable", "SI.Bindable.Bindings");
+        var bindingKey = FmAssemblies.Find("SI.Bindable", "SI.Bindable.Bindings+Key");
+        var setFlags = FmAssemblies.Find("SI.Bindable", "SI.Bindable.Bindings+SetFlags");
+        var typedValue = FmAssemblies.Find("SI.Core", "SI.Core.TypedValue");
 
         return new FmUiTypes
         {
@@ -250,6 +285,17 @@ internal sealed class FmUiTypes
             FindObjectsOfType = Method(unityObject, "FindObjectsOfType", il2CppType),
             AsDocument = tryCast.MakeGenericMethod(document),
             DocumentRoot = Getter(document, "rootVisualElement"),
+            AsTextBox = tryCast.MakeGenericMethod(textBox),
+            TextBoxSetValue = Method(textBox, "SetValue", typeof(string)),
+            TextBoxField = Returning(textField, Getter(textBox, "m_textField")),
+            AsRadioGroup = tryCast.MakeGenericMethod(radioGroup),
+            RadioGroupSelect = Method(radioGroup, "SelectValue", typeof(int), typeof(bool), typeof(bool), typeof(bool)),
+            AsDateSelector = tryCast.MakeGenericMethod(dateSelector),
+            DateSelectorBindings = Returning(bindings, Getter(dateSelector, "m_bindings")),
+            DateSelectorKey = Returning(bindingKey, Getter(dateSelector, "m_bindingKey")),
+            BindingsSet = Method(bindings, "Set", bindingKey.MakeByRefType(), typedValue, setFlags),
+            UpdateHandler = Enum.Parse(setFlags, "UpdateHandler"),
+            TypedValue = typedValue,
         };
     }
 
@@ -316,6 +362,12 @@ internal sealed class FmUiTypes
 
     private static MethodInfo Getter(Type type, string property) =>
         Member(Find(type, "get_" + property, Type.EmptyTypes), type.Name + "." + property);
+
+    /// <summary>The getter, when what it returns can be used as <paramref name="expected"/>.</summary>
+    private static MethodInfo Returning(Type expected, MethodInfo getter) =>
+        Member(
+            expected.IsAssignableFrom(getter.ReturnType) ? getter : null,
+            $"{getter.DeclaringType?.Name}.{getter.Name} returning {expected.Name}");
 
     private static MethodInfo Setter(Type type, string property) =>
         Member(Find(type, "set_" + property, parameters: null), type.Name + "." + property + " (set)");
