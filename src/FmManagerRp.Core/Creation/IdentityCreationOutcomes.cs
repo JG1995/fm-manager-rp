@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
 
@@ -39,6 +40,24 @@ public sealed record SelectionApplyOutcome(
         ManagerPersona? persona = null,
         OperationRecord? operation = null) =>
         new(SelectionApplyStatus.Failed, persona, operation, Array.Empty<string>(), error);
+
+    /// <summary>The words for what applying the selection of <paramref name="name"/> did.</summary>
+    public string Describe(string name)
+    {
+        if (!Succeeded)
+        {
+            return Error ?? "The selection could not be applied.";
+        }
+
+        return UnfilledFields.Count == 0
+            ? $"Filled from {name}. Review the fields and continue as usual."
+            : $"Filled from {name}. Pick {Listed(UnfilledFields)} yourself, review the rest, and continue as usual.";
+    }
+
+    private static string Listed(IReadOnlyList<string> items) =>
+        items.Count == 1
+            ? items[0]
+            : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
 }
 
 public enum IdentityCreationStatus
@@ -75,4 +94,32 @@ public sealed record IdentityCreationOutcome(
 
     public static IdentityCreationOutcome None() =>
         new(IdentityCreationStatus.None, null, null, true, null);
+
+    /// <summary>The words for this outcome, or null when there is nothing to tell.</summary>
+    public string? Describe() => Status switch
+    {
+        // "Unchanged" is said only when a live read in this session supports it.
+        IdentityCreationStatus.Verified => OriginalUnchanged
+            ? "Manager identity verified. The original person is unchanged and the operation is ready for history transfer."
+            : "Manager identity verified. The operation is ready for history transfer.",
+        IdentityCreationStatus.Failed => "Identity creation failed: " + (Error ?? "no reason was given."),
+        IdentityCreationStatus.Cancelled => OriginalUnchanged
+            ? "Manager creation was cancelled; the original person is unchanged."
+            : "Manager creation was cancelled; no existing-person operation is pending.",
+
+        // Nothing was cancelled just now: FM closed before it created the manager, or the
+        // manager it has was created without the selection.
+        IdentityCreationStatus.Abandoned => OriginalUnchanged
+            ? "The existing-person selection was not used for a manager and is no longer pending; the original person is unchanged."
+            : "An earlier existing-person selection was not used for a manager and is no longer pending.",
+
+        // Nothing was decided, so this is no failure of the operation and is not worded as one.
+        IdentityCreationStatus.Unreadable =>
+            "The new manager could not be checked yet: "
+            + (string.IsNullOrWhiteSpace(Error) ? "FM could not be read" : Error.TrimEnd('.', ' '))
+            + ". It is checked again when the career is loaded or continued.",
+
+        // FM also adds and aborts managers this plugin has no part in.
+        _ => null,
+    };
 }

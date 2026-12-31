@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
@@ -277,27 +275,9 @@ internal sealed class ManagerCreationUiHost : IDisposable
         // The apply is handed over before anything is shown: the selection the user confirmed must
         // not depend on a status line that can be written.
         var name = selection.SelectedPerson.Identity.Name;
-        _apply(selection, outcome => ShowStatus(Describe(outcome, name)));
+        _apply(selection, outcome => ShowStatus(outcome.Describe(name)));
         ShowStatus("Applying " + name + "…");
     }
-
-    /// <summary>The words for what applying the selection of <paramref name="name"/> did.</summary>
-    internal static string Describe(SelectionApplyOutcome outcome, string name)
-    {
-        if (!outcome.Succeeded)
-        {
-            return outcome.Error ?? "The selection could not be applied.";
-        }
-
-        return outcome.UnfilledFields.Count == 0
-            ? $"Filled from {name}. Review the fields and continue as usual."
-            : $"Filled from {name}. Pick {Listed(outcome.UnfilledFields)} yourself, review the rest, and continue as usual.";
-    }
-
-    private static string Listed(IReadOnlyList<string> items) =>
-        items.Count == 1
-            ? items[0]
-            : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
 
     /// <summary>The search of a selector that cannot be used.</summary>
     private sealed class NoSearch : IPersonSearchPort

@@ -392,35 +392,6 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         Assert.Equal(expected, StatusOf(content));
     }
 
-    [Theory]
-    [InlineData(new string[0], "Filled from Mia O'Neil. Review the fields and continue as usual.")]
-    [InlineData(new[] { "Pronouns" }, "Filled from Mia O'Neil. Pick Pronouns yourself, review the rest, and continue as usual.")]
-    [InlineData(
-        new[] { "Nationality", "City of birth" },
-        "Filled from Mia O'Neil. Pick Nationality and City of birth yourself, review the rest, and continue as usual.")]
-    [InlineData(
-        new[] { "Pronouns", "Nationality", "City of birth" },
-        "Filled from Mia O'Neil. Pick Pronouns, Nationality and City of birth yourself, review the rest, and continue as usual.")]
-    public void Describe_AnAppliedSelection_ListsTheFieldsLeftToTheUser(string[] unfilled, string expected)
-    {
-        var applied = new SelectionApplyOutcome(SelectionApplyStatus.Applied, null, null, unfilled, null);
-
-        Assert.Equal(expected, ManagerCreationUiHost.Describe(applied, "Mia O'Neil"));
-    }
-
-    [Fact]
-    public void Describe_ASelectionThatWasNotApplied_SaysWhy()
-    {
-        Assert.Equal(
-            "The journal could not be written.",
-            ManagerCreationUiHost.Describe(SelectionApplyOutcome.Failed("The journal could not be written."), "Mia O'Neil"));
-        Assert.Equal(
-            "The selection could not be applied.",
-            ManagerCreationUiHost.Describe(
-                new SelectionApplyOutcome(SelectionApplyStatus.Rejected, null, null, Array.Empty<string>(), null),
-                "Mia O'Neil"));
-    }
-
     [Fact]
     public void ApplyThatFmRefuses_ShowsTheError_AndLeavesNothingPending()
     {

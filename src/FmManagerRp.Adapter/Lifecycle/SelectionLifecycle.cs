@@ -61,38 +61,6 @@ internal sealed class SelectionLifecycle
         _gameReplaced = gameReplaced ?? throw new ArgumentNullException(nameof(gameReplaced));
     }
 
-    /// <summary>The words for an outcome, or null when there is nothing to tell.</summary>
-    public static string? Describe(IdentityCreationOutcome outcome)
-    {
-        ArgumentNullException.ThrowIfNull(outcome);
-        return outcome.Status switch
-        {
-            // The core says "unchanged" only when a live read in this session supports it.
-            IdentityCreationStatus.Verified => outcome.OriginalUnchanged
-                ? "Manager identity verified. The original person is unchanged and the operation is ready for history transfer."
-                : "Manager identity verified. The operation is ready for history transfer.",
-            IdentityCreationStatus.Failed => "Identity creation failed: " + (outcome.Error ?? "no reason was given."),
-            IdentityCreationStatus.Cancelled => outcome.OriginalUnchanged
-                ? "Manager creation was cancelled; the original person is unchanged."
-                : "Manager creation was cancelled; no existing-person operation is pending.",
-
-            // Nothing was cancelled just now: FM closed before it created the manager, or the
-            // manager it has was created without the selection.
-            IdentityCreationStatus.Abandoned => outcome.OriginalUnchanged
-                ? "The existing-person selection was not used for a manager and is no longer pending; the original person is unchanged."
-                : "An earlier existing-person selection was not used for a manager and is no longer pending.",
-
-            // Nothing was decided, so this is no failure of the operation and is not worded as one.
-            IdentityCreationStatus.Unreadable =>
-                "The new manager could not be checked yet: "
-                + (string.IsNullOrWhiteSpace(outcome.Error) ? "FM could not be read" : outcome.Error.TrimEnd('.', ' '))
-                + ". It is checked again when the career is loaded or continued.",
-
-            // FM also adds and aborts managers this plugin has no part in.
-            _ => null,
-        };
-    }
-
     /// <summary>Asks for the resume a start-up owes the journal.</summary>
     public void Start() => _resumeDue = _clock();
 
@@ -232,7 +200,7 @@ internal sealed class SelectionLifecycle
         {
             TellNews(outcome);
         }
-        else if (Describe(outcome) is { } words)
+        else if (outcome.Describe() is { } words)
         {
             Report(words);
         }
@@ -244,7 +212,7 @@ internal sealed class SelectionLifecycle
     /// </summary>
     private void TellNews(IdentityCreationOutcome outcome)
     {
-        if (Describe(outcome) is { } words && words != _lastTold)
+        if (outcome.Describe() is { } words && words != _lastTold)
         {
             Report(words);
         }

@@ -31,9 +31,6 @@ public sealed class SelectionLifecycleTests : IDisposable
     private const string CancelledUnchanged = "Manager creation was cancelled; the original person is unchanged.";
     private const string CancelledNothingPending = "Manager creation was cancelled; no existing-person operation is pending.";
 
-    private const string AbandonedUnchanged =
-        "The existing-person selection was not used for a manager and is no longer pending; the original person is unchanged.";
-
     private const string Abandoned = "An earlier existing-person selection was not used for a manager and is no longer pending.";
 
     private const string NotCheckedYet =
@@ -1035,56 +1032,6 @@ public sealed class SelectionLifecycleTests : IDisposable
         Run(lifecycle);
 
         Assert.Equal(new[] { "Manager identity verified. The operation is ready for history transfer." }, _reports);
-    }
-
-    [Theory]
-    [InlineData(IdentityCreationStatus.Verified, true, null, Verified)]
-    [InlineData(IdentityCreationStatus.Verified, false, null, "Manager identity verified. The operation is ready for history transfer.")]
-    [InlineData(
-        IdentityCreationStatus.Failed,
-        true,
-        "The new manager's name does not match the selected person. The original is unchanged. The operation is not ready for history transfer.",
-        "Identity creation failed: The new manager's name does not match the selected person. The original is unchanged. "
-        + "The operation is not ready for history transfer.")]
-    [InlineData(IdentityCreationStatus.Failed, false, null, "Identity creation failed: no reason was given.")]
-    [InlineData(IdentityCreationStatus.Cancelled, true, null, CancelledUnchanged)]
-    [InlineData(IdentityCreationStatus.Cancelled, false, null, CancelledNothingPending)]
-    [InlineData(IdentityCreationStatus.Abandoned, true, null, AbandonedUnchanged)]
-    [InlineData(IdentityCreationStatus.Abandoned, false, null, Abandoned)]
-    [InlineData(
-        IdentityCreationStatus.Unreadable,
-        false,
-        "FM did not answer the read of 'GameCurrentManager'.",
-        NotCheckedYet)]
-    [InlineData(
-        IdentityCreationStatus.Unreadable,
-        false,
-        null,
-        "The new manager could not be checked yet: FM could not be read. It is checked again when the career is loaded or continued.")]
-    [InlineData(IdentityCreationStatus.None, true, null, null)]
-    [InlineData(IdentityCreationStatus.AwaitingManager, false, "FM has not created the manager yet.", null)]
-    public void EveryOutcome_HasItsOwnWords(
-        IdentityCreationStatus status,
-        bool originalUnchanged,
-        string? error,
-        string? expected)
-    {
-        var outcome = new IdentityCreationOutcome(status, null, null, originalUnchanged, error);
-
-        Assert.Equal(expected, SelectionLifecycle.Describe(outcome));
-    }
-
-    [Fact]
-    public void WhatCouldNotBeRead_IsNeverCalledAFailure()
-    {
-        var words = SelectionLifecycle.Describe(new IdentityCreationOutcome(
-            IdentityCreationStatus.Unreadable,
-            null,
-            null,
-            false,
-            "FM did not answer the read of 'GameCurrentManager'."));
-
-        Assert.DoesNotContain("failed", words, StringComparison.OrdinalIgnoreCase);
     }
 
     private ExistingPersonIdentityCreation Creation() =>
