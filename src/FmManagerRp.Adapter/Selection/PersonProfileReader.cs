@@ -157,7 +157,7 @@ internal sealed class PersonProfileReader : IPersonProfilePort
                     row.Goals)).ToArray(),
                 nonPlaying.Select(row => new NonPlayingHistoryEntry(
                     row.Period,
-                    JobOf(names, row.Job) ?? string.Empty,
+                    NonEmpty(row.JobText) ?? JobOf(names, row.Job) ?? string.Empty,
                     NameOf(names, row.Team) ?? string.Empty)).ToArray()),
             traits,
             ReadDetails(pointers, names),
@@ -247,8 +247,13 @@ internal sealed class PersonProfileReader : IPersonProfilePort
             SecondNation = LiveValue.Reference(profile.Of(person, SelectionContract.Person.SecondNationalityReference));
             CityOfBirth = LiveValue.Reference(profile.Of(person, SelectionContract.Person.CityOfBirth));
             Club = LiveValue.Reference(profile.Of(person, SelectionContract.Person.Club));
-            JobText = NonEmpty(LiveValue.Text(profile.Of(person, SelectionContract.Person.JobString)));
-            Job = LiveValue.Reference(profile.Of(person, SelectionContract.Person.ContextJob));
+
+            // FM's job class is no interop reference, so the job may arrive as a record that
+            // already holds its text instead of as an object to ask.
+            var job = profile.Of(person, SelectionContract.Person.ContextJob);
+            JobText = NonEmpty(LiveValue.Text(profile.Of(person, SelectionContract.Person.JobString)))
+                ?? NonEmpty(LiveValue.MemberText(LiveValue.ValueOf(job), SelectionContract.Job.JobString));
+            Job = LiveValue.Reference(job);
         }
 
         public ChannelAnswer IsFemale { get; }

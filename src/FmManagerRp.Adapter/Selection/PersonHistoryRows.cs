@@ -11,7 +11,9 @@ namespace FmManagerRp.Adapter.Selection;
 internal sealed record PlayingHistoryRow(string Season, FmReference? Team, string RowName, FmReference? Division, int Appearances, int Goals);
 
 /// <summary>A job of a non-playing history, before the names of its team and job are read.</summary>
-internal sealed record NonPlayingHistoryRow(string Period, FmReference? Team, FmReference? Job);
+/// <param name="Job">The job as an object to ask for its text.</param>
+/// <param name="JobText">The job's text, when the job arrived as a record that already holds it.</param>
+internal sealed record NonPlayingHistoryRow(string Period, FmReference? Team, FmReference? Job, string? JobText);
 
 /// <summary>
 /// Takes a person's two history lists apart. An empty answer is an empty history, which is valid.
@@ -87,10 +89,12 @@ internal static class PersonHistoryRows
                 return false;
             }
 
+            var job = Member(row, SelectionContract.NonPlayingRow.ContextJob);
             read.Add(new NonPlayingHistoryRow(
                 period,
                 LiveValue.Reference(Member(row, SelectionContract.NonPlayingRow.Team)),
-                LiveValue.Reference(Member(row, SelectionContract.NonPlayingRow.ContextJob))));
+                LiveValue.Reference(job),
+                LiveValue.MemberText(job, SelectionContract.Job.JobString)));
         }
 
         rows = read;

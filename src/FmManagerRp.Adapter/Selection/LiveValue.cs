@@ -28,6 +28,10 @@ internal static class LiveValue
             _ => null,
         };
 
+    /// <summary>The text of one member of a record; null when the value is no record or the member holds no text.</summary>
+    public static string? MemberText(InteropValue? value, string member) =>
+        value is InteropRecordValue record && record.Members.TryGetValue(member, out var held) ? Text(held) : null;
+
     public static bool? Boolean(ChannelAnswer answer) => (ValueOf(answer) as InteropBooleanValue)?.Value;
 
     public static FmReference? Reference(ChannelAnswer answer) => Reference(ValueOf(answer));

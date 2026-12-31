@@ -559,6 +559,37 @@ public sealed class PersonProfileReaderTests
     }
 
     [Fact]
+    public void Job_ThatArrivesAsARecord_IsReadFromTheRecord_WithoutAskingFmAgain()
+    {
+        // FM's job class is no interop reference, so a job can reach the adapter as a record of its properties.
+        var person = AddAda();
+        _career.Set(person, "ContextJob", FakeCareer.Row(
+            ("JobString", InteropValue.FromString("Sporting Director")),
+            ("SortValue", InteropValue.FromInteger(3))));
+        _career.Set(person, "StaffHistory", new InteropListValue(new InteropValue[]
+        {
+            FakeCareer.Row(
+                ("DateYearsRange", InteropValue.FromString("2019 - 2022")),
+                ("ContextJob", FakeCareer.Row(("JobString", InteropValue.FromString("Entraîneur adjoint"))))),
+            FakeCareer.Row(
+                ("DateYearsRange", InteropValue.FromString("2022 - ")),
+                ("ContextJob", FakeCareer.Row(("SortValue", InteropValue.FromInteger(1))))),
+        }));
+
+        var read = NewReader().ReadPerson(Uid, Index);
+
+        Assert.Equal("Sporting Director", read.Value!.Details!.Job);
+        Assert.Equal(
+            new[]
+            {
+                new NonPlayingHistoryEntry("2019 - 2022", "Entraîneur adjoint", string.Empty),
+                new NonPlayingHistoryEntry("2022 - ", string.Empty, string.Empty),
+            },
+            read.Value.History!.NonPlaying);
+        Assert.Single(Interop.Reads);
+    }
+
+    [Fact]
     public void ReadPerson_RemembersThePersonaSource_WithFmsOwnDate()
     {
         var person = AddAda();
