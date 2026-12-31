@@ -44,6 +44,9 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
         _root = root ?? throw new ArgumentNullException(nameof(root));
     }
 
+    /// <summary>Whether the dialog is still in FM's tree; FM can take down what is on its modal layer.</summary>
+    public bool IsOnScreen => !_closed && _backdrop is not null && _ui.IsAttached(_backdrop);
+
     /// <summary>Names the controller the user's input goes to.</summary>
     public void Bind(ExistingPersonSelectorController controller) =>
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));

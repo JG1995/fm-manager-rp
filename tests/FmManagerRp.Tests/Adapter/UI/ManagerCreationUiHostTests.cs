@@ -295,6 +295,28 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     }
 
     [Fact]
+    public void SelectorWhoseDialogFmTookDown_IsClosed_SoTheActionWorksAgain()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        content.Button("Use Existing Person").Press();
+
+        // FM clears its modal layer, and the dialog goes with it.
+        _ui.Remove(Assert.Single(_modalLayer.Children));
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+
+        Assert.True(_searches[0].Disposed);
+
+        content.Button("Use Existing Person").Press();
+
+        Assert.Single(_modalLayer.Children);
+        Assert.Equal(2, _searches.Count);
+        Assert.Empty(_fm.Applied);
+    }
+
+    [Fact]
     public void ConfirmingAPerson_WhenTheStatusLineCannotBeWritten_StillAppliesThem_AndTellsIt()
     {
         var content = OpenNameStep();

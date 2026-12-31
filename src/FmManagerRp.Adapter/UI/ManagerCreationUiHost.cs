@@ -39,6 +39,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private string _status = string.Empty;
     private string? _lookFailure;
     private ExistingPersonSelectorController? _selector;
+    private NativeExistingPersonSelectorView? _selectorView;
     private volatile bool _disposed;
 
     /// <param name="openSearch">Opens the person search of one selector; the selector disposes it when it closes.</param>
@@ -78,6 +79,13 @@ internal sealed class ManagerCreationUiHost : IDisposable
         _lastLook = now;
         try
         {
+            if (_selector is not null && _selectorView is { IsOnScreen: false })
+            {
+                // FM took the dialog down with its layer. The selector it showed is over, and the
+                // next click must be able to open another.
+                _selector.Execute(SelectorCommand.Cancel);
+            }
+
             if (FindNameStepContent() is { } content && _ui.Find(content, ActionRowName) is null)
             {
                 Attach(content);
@@ -183,6 +191,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
                 _worker,
                 _dispatcher,
                 OnSelectorClosed);
+            _selectorView = view;
             view.Bind(_selector);
             _selector.Open();
         }
@@ -192,6 +201,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
             // whatever closing it runs into.
             var broken = _selector;
             _selector = null;
+            _selectorView = null;
             try
             {
                 broken?.Execute(SelectorCommand.Cancel);
@@ -209,6 +219,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private void OnSelectorClosed(ExistingPersonSelectionResult selection)
     {
         _selector = null;
+        _selectorView = null;
         if (!selection.Confirmed || selection.SelectedPerson is null)
         {
             ShowStatus(string.Empty);

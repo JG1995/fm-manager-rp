@@ -552,12 +552,24 @@ public sealed class NativeExistingPersonSelectorViewTests
         dialog.Ui.Failures["Remove"] = new InvalidOperationException("The game refused the removal.");
 
         Assert.Throws<InvalidOperationException>(() => dialog.View.Close());
-        Assert.Single(dialog.ModalLayer.Children);
+        Assert.True(dialog.View.IsOnScreen);
 
         dialog.Ui.Failures.Clear();
         dialog.View.Close();
 
         Assert.Empty(dialog.ModalLayer.Children);
+        Assert.False(dialog.View.IsOnScreen);
+    }
+
+    [Fact]
+    public void IsOnScreen_SaysWhetherTheDialogIsStillInFmsTree()
+    {
+        var dialog = new Dialog();
+        Assert.True(dialog.View.IsOnScreen);
+
+        dialog.Ui.Remove(Assert.Single(dialog.ModalLayer.Children));
+
+        Assert.False(dialog.View.IsOnScreen);
     }
 
     private static Dialog DialogWithResults(params PersonRecord[] people)

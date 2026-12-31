@@ -42,6 +42,9 @@ internal sealed class FmUiTypes
 
     public MethodInfo ChildAt { get; private set; } = null!;
 
+    /// <summary>VisualElement.panel: null for an element that is in no tree that is drawn.</summary>
+    public MethodInfo Panel { get; private set; } = null!;
+
     public MethodInfo GetName { get; private set; } = null!;
 
     public MethodInfo SetName { get; private set; } = null!;
@@ -234,6 +237,7 @@ internal sealed class FmUiTypes
             Parent = Getter(element, "parent"),
             ChildCount = Getter(element, "childCount"),
             ChildAt = Method(element, "get_Item", typeof(int)),
+            Panel = Getter(element, "panel"),
             GetName = Getter(element, "name"),
             SetName = Setter(element, "name"),
             Query = Method(Ui("UQueryExtensions"), "Q", element, typeof(string), typeof(string)),
