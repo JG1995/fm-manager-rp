@@ -17,7 +17,8 @@ namespace FmManagerRp.Adapter.Selection;
 /// <remarks>
 /// Three answers are kept apart. A person is read; the career holds no such person at the places
 /// known ("not found"); or FM could not be read, which says nothing about the career and is never
-/// reported as "not found".
+/// reported as "not found". The same holds for every name the record shows: a club, division or
+/// job FM has no name for is blank, and one whose name FM did not answer makes the read fail.
 /// </remarks>
 internal sealed class PersonProfileReader : IPersonProfilePort
 {
@@ -145,22 +146,38 @@ internal sealed class PersonProfileReader : IPersonProfilePort
         }
 
         var pointers = new ProfilePointers(person, profile);
-        var names = AskNames(pointers, playing, nonPlaying).Read(_interop);
+        var names = new NameAnswers(AskNames(pointers, playing, nonPlaying).Read(_interop));
+        var playingEntries = playing.Select(row => new PlayingHistoryEntry(
+            row.Season,
+            names.NameOf(row.Team) ?? NonEmpty(row.RowName) ?? string.Empty,
+            names.NameOf(row.Division) ?? string.Empty,
+            row.Appearances,
+            row.Goals)).ToArray();
+        if (names.Problem is not null)
+        {
+            return UnreadableHistory(uid, "playing", SelectionContract.Person.CareerStatsPerSeason, names.Problem);
+        }
+
+        var nonPlayingEntries = nonPlaying.Select(row => new NonPlayingHistoryEntry(
+            row.Period,
+            NonEmpty(row.JobText) ?? names.JobOf(row.Job) ?? string.Empty,
+            names.NameOf(row.Team) ?? string.Empty)).ToArray();
+        if (names.Problem is not null)
+        {
+            return UnreadableHistory(uid, "non-playing", SelectionContract.Person.StaffHistory, names.Problem);
+        }
+
+        var details = ReadDetails(pointers, names);
+        if (names.Problem is not null)
+        {
+            return Unreadable(uid, names.Problem);
+        }
+
         var record = new PersonRecord(
             identity,
-            new PersonHistory(
-                playing.Select(row => new PlayingHistoryEntry(
-                    row.Season,
-                    NameOf(names, row.Team) ?? NonEmpty(row.RowName) ?? string.Empty,
-                    NameOf(names, row.Division) ?? string.Empty,
-                    row.Appearances,
-                    row.Goals)).ToArray(),
-                nonPlaying.Select(row => new NonPlayingHistoryEntry(
-                    row.Period,
-                    NonEmpty(row.JobText) ?? JobOf(names, row.Job) ?? string.Empty,
-                    NameOf(names, row.Team) ?? string.Empty)).ToArray()),
+            new PersonHistory(playingEntries, nonPlayingEntries),
             traits,
-            ReadDetails(pointers, names),
+            details,
             PersonDirectory.TryGetRecordHint(person, out var recordHint) ? recordHint : null);
 
         _directory.Remember(uid, person);
@@ -202,22 +219,17 @@ internal sealed class PersonProfileReader : IPersonProfilePort
         return stage;
     }
 
-    // Details only describe the person: one FM does not supply is null, never an error.
-    private static PersonDetails ReadDetails(ProfilePointers pointers, StageAnswers names) =>
+    // Details only describe the person: one FM does not point at, or has no name for, is null and
+    // never an error. One it points at and did not name is recorded as the names' problem.
+    private static PersonDetails ReadDetails(ProfilePointers pointers, NameAnswers names) =>
         new(
             DateOfBirth: NonEmpty(LiveValue.DisplayText(LiveValue.ValueOf(pointers.DateOfBirth))),
-            Nationality: NameOf(names, pointers.Nation),
-            SecondNationality: NameOf(names, pointers.SecondNation),
-            CityOfBirth: NameOf(names, pointers.CityOfBirth),
+            Nationality: names.NameOf(pointers.Nation),
+            SecondNationality: names.NameOf(pointers.SecondNation),
+            CityOfBirth: names.NameOf(pointers.CityOfBirth),
             IsFemale: LiveValue.Boolean(pointers.IsFemale),
-            Job: pointers.JobText ?? JobOf(names, pointers.Job),
-            Club: NameOf(names, pointers.Club));
-
-    private static string? NameOf(StageAnswers names, FmReference? named) =>
-        named is null ? null : NonEmpty(LiveValue.Text(names.Of(named, SelectionContract.Named.Name)));
-
-    private static string? JobOf(StageAnswers names, FmReference? job) =>
-        job is null ? null : NonEmpty(LiveValue.Text(names.Of(job, SelectionContract.Job.JobString)));
+            Job: pointers.JobText ?? names.JobOf(pointers.Job),
+            Club: names.NameOf(pointers.Club));
 
     private static string? NonEmpty(string? text) => string.IsNullOrEmpty(text) ? null : text;
 
@@ -229,6 +241,50 @@ internal sealed class PersonProfileReader : IPersonProfilePort
             $"The {history} history of person {Text(uid)} ('{member}') could not be read: {problem}");
 
     private static string Text(int uid) => uid.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The names the second batch read. A name FM holds none of is null. A name FM did not answer,
+    /// or answered with something that is no text, is unknown, not empty: the first such name is
+    /// kept as <see cref="Problem"/>, and the record that asked for it must not be used.
+    /// </summary>
+    private sealed class NameAnswers
+    {
+        private readonly StageAnswers _answers;
+
+        public NameAnswers(StageAnswers answers)
+        {
+            _answers = answers;
+        }
+
+        /// <summary>Why a name is unknown, for the first one that is; null while every name asked for was read.</summary>
+        public string? Problem { get; private set; }
+
+        public string? NameOf(FmReference? named) => TextOf(named, SelectionContract.Named.Name);
+
+        public string? JobOf(FmReference? job) => TextOf(job, SelectionContract.Job.JobString);
+
+        private string? TextOf(FmReference? target, string property)
+        {
+            if (target is null)
+            {
+                return null;
+            }
+
+            var answer = _answers.Of(target, property);
+            if (LiveValue.IsEmpty(answer))
+            {
+                return null;
+            }
+
+            if (LiveValue.Text(answer) is { } text)
+            {
+                return NonEmpty(text);
+            }
+
+            Problem ??= $"'{property}' of a {target.TypeName} could not be read: {LiveValue.Problem(answer, "text")}";
+            return null;
+        }
+    }
 
     /// <summary>What the first batch says about the person besides identity and history.</summary>
     private sealed class ProfilePointers

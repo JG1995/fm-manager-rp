@@ -429,6 +429,9 @@ public sealed class PersonProfileReaderTests
     {
         var person = AddAda();
         var unnamedTeam = FakeCareer.Record("FM.UI.TeamReference", 24, 555);
+        var unnamedDivision = FakeCareer.Record("FM.UI.CompReference", 25, 556);
+        _career.Set(unnamedTeam, "Name", InteropValue.Null);
+        _career.Set(unnamedDivision, "Name", InteropValue.FromString(string.Empty));
         _career.Set(person, "CareerStatsPerSeason", new InteropListValue(new InteropValue[]
         {
             // No long season: the year stands in, as its plain number.
@@ -447,7 +450,7 @@ public sealed class PersonProfileReaderTests
                 ("Appearances", InteropValue.FromInteger(3)),
                 ("Goals", InteropValue.FromInteger(1))),
 
-            // A team whose name cannot be read: the row's own text stands in here too.
+            // A team FM has no name for: the row's own text stands in here too.
             FakeCareer.Row(
                 ("SeasonYearLong", InteropValue.FromString("2013/14")),
                 ("Team", InteropValue.FromReference(unnamedTeam)),
@@ -459,7 +462,7 @@ public sealed class PersonProfileReaderTests
             FakeCareer.Row(
                 ("SeasonYearLong", InteropValue.FromString("2014/15")),
                 ("Team", InteropValue.FromReference(unnamedTeam)),
-                ("Division", InteropValue.FromReference(FakeCareer.Record("FM.UI.CompReference", 25, 556))),
+                ("Division", InteropValue.FromReference(unnamedDivision)),
                 ("Appearances", InteropValue.FromInteger(4)),
                 ("Goals", InteropValue.FromInteger(0))),
         }));
@@ -482,6 +485,9 @@ public sealed class PersonProfileReaderTests
     {
         var person = AddAda();
         var silentJob = FmReference.Create("FM.UI.JobReference", (FourCharacterCode.Of("110 "), 60));
+        var unnamedTeam = FakeCareer.Record("FM.UI.TeamReference", 24, 555);
+        _career.Set(silentJob, "JobString", InteropValue.Null);
+        _career.Set(unnamedTeam, "Name", InteropValue.Null);
         _career.Set(person, "StaffHistory", new InteropListValue(new InteropValue[]
         {
             FakeCareer.Row(("DateYearsRange", InteropValue.FromString("2015 - 2016"))),
@@ -489,6 +495,9 @@ public sealed class PersonProfileReaderTests
                 ("DateYearsRange", InteropValue.FromString("2016 - 2018")),
                 ("Team", InteropValue.Null),
                 ("ContextJob", InteropValue.FromReference(silentJob))),
+            FakeCareer.Row(
+                ("DateYearsRange", InteropValue.FromString("2018 - 2019")),
+                ("Team", InteropValue.FromReference(unnamedTeam))),
         }));
 
         var read = NewReader().ReadPerson(Uid, Index);
@@ -498,15 +507,128 @@ public sealed class PersonProfileReaderTests
             {
                 new NonPlayingHistoryEntry("2015 - 2016", string.Empty, string.Empty),
                 new NonPlayingHistoryEntry("2016 - 2018", string.Empty, string.Empty),
+                new NonPlayingHistoryEntry("2018 - 2019", string.Empty, string.Empty),
             },
             read.Value!.History!.NonPlaying);
+    }
+
+    [Theory]
+    [InlineData("Team", "unanswered")]
+    [InlineData("Team", "failed")]
+    [InlineData("Team", "invalid")]
+    [InlineData("Division", "unanswered")]
+    [InlineData("Division", "failed")]
+    public void PlayingRow_WhoseTeamOrDivisionNameWasNotAnswered_MakesThePlayingHistoryUnreadable_NotBlank(
+        string member,
+        string shape)
+    {
+        // A blank club read where the capture had a name would count as a changed original.
+        var person = AddAda();
+        var named = member == "Team"
+            ? FakeCareer.Record("FM.UI.TeamReference", 24, 555)
+            : FakeCareer.Record("FM.UI.CompReference", 25, 556);
+        var reason = AnswerWithout(named, "Name", shape);
+        _career.Set(person, "CareerStatsPerSeason", new InteropListValue(new InteropValue[]
+        {
+            FakeCareer.Row(
+                ("SeasonYearLong", InteropValue.FromString("2013/14")),
+                (member, InteropValue.FromReference(named)),
+                ("Name", InteropValue.FromString("Cray Athletic")),
+                ("Appearances", InteropValue.FromInteger(9)),
+                ("Goals", InteropValue.FromInteger(2))),
+        }));
+
+        var read = NewReader().ReadPerson(Uid, Index);
+
+        Assert.False(read.Succeeded);
+        Assert.Null(read.Value);
+        Assert.Equal(
+            $"The playing history of person 9001 ('CareerStatsPerSeason') could not be read: "
+            + $"'Name' of a {named.TypeName} could not be read: {reason}",
+            read.Error);
+        Assert.False(_directory.TryGet(Uid, out _));
+    }
+
+    [Theory]
+    [InlineData("Team", "unanswered")]
+    [InlineData("Team", "failed")]
+    [InlineData("ContextJob", "unanswered")]
+    [InlineData("ContextJob", "failed")]
+    [InlineData("ContextJob", "invalid")]
+    public void NonPlayingRow_WhoseTeamOrJobNameWasNotAnswered_MakesTheNonPlayingHistoryUnreadable_NotBlank(
+        string member,
+        string shape)
+    {
+        var person = AddAda();
+        var named = member == "Team"
+            ? FakeCareer.Record("FM.UI.TeamReference", 24, 555)
+            : FmReference.Create("FM.UI.JobReference", (FourCharacterCode.Of("110 "), 60));
+        var property = member == "Team" ? "Name" : "JobString";
+        var reason = AnswerWithout(named, property, shape);
+        _career.Set(person, "StaffHistory", new InteropListValue(new InteropValue[]
+        {
+            FakeCareer.Row(
+                ("DateYearsRange", InteropValue.FromString("2016 - 2018")),
+                (member, InteropValue.FromReference(named))),
+        }));
+
+        var read = NewReader().ReadPerson(Uid, Index);
+
+        Assert.False(read.Succeeded);
+        Assert.Null(read.Value);
+        Assert.Equal(
+            $"The non-playing history of person 9001 ('StaffHistory') could not be read: "
+            + $"'{property}' of a {named.TypeName} could not be read: {reason}",
+            read.Error);
+    }
+
+    [Theory]
+    [InlineData("Nation", "FM.UI.NationReference", "unanswered")]
+    [InlineData("Nation", "FM.UI.NationReference", "failed")]
+    [InlineData("SecondNationalityReference", "FM.UI.NationReference", "unanswered")]
+    [InlineData("SecondNationalityReference", "FM.UI.NationReference", "failed")]
+    [InlineData("CityOfBirth", "FM.UI.CityReference", "unanswered")]
+    [InlineData("CityOfBirth", "FM.UI.CityReference", "failed")]
+    [InlineData("Club", "FM.UI.ClubReference", "unanswered")]
+    [InlineData("Club", "FM.UI.ClubReference", "failed")]
+    [InlineData("Club", "FM.UI.ClubReference", "invalid")]
+    public void Detail_WhoseNameWasNotAnswered_MakesThePersonUnreadable_NotBlank(string member, string typeName, string shape)
+    {
+        var person = AddAda();
+        var named = FakeCareer.Record(typeName, 10, 99);
+        var reason = AnswerWithout(named, "Name", shape);
+        _career.Set(person, member, InteropValue.FromReference(named));
+
+        var read = NewReader().ReadPerson(Uid, Index);
+
+        Assert.False(read.Succeeded);
+        Assert.Null(read.Value);
+        Assert.Equal($"Person 9001 could not be read. 'Name' of a {typeName} could not be read: {reason}", read.Error);
+    }
+
+    [Theory]
+    [InlineData("unanswered")]
+    [InlineData("failed")]
+    public void Job_WhoseTextWasNotAnswered_MakesThePersonUnreadable_NotBlank(string shape)
+    {
+        var person = AddAda();
+        var job = FmReference.Create("FM.UI.JobReference", (FourCharacterCode.Of("110 "), 60));
+        var reason = AnswerWithout(job, "JobString", shape);
+        _career.Set(person, "ContextJob", InteropValue.FromReference(job));
+
+        var read = NewReader().ReadPerson(Uid, Index);
+
+        Assert.False(read.Succeeded);
+        Assert.Equal($"Person 9001 could not be read. 'JobString' of a FM.UI.JobReference could not be read: {reason}", read.Error);
     }
 
     [Fact]
     public void Details_ThatFmDoesNotSupply_AreNull_AndNeverAnError()
     {
         var person = AddAda();
-        _career.Set(person, "Nation", InteropValue.FromReference(FakeCareer.Record("FM.UI.NationReference", 10, 99)));
+        var unnamedNation = FakeCareer.Record("FM.UI.NationReference", 10, 99);
+        _career.Set(unnamedNation, "Name", InteropValue.Null);
+        _career.Set(person, "Nation", InteropValue.FromReference(unnamedNation));
         _career.Set(person, "CityOfBirth", ChannelAnswer.Unanswered("CityOfBirth"));
         _career.Set(person, "IsPersonFemale", ChannelAnswer.Failed("FM did not answer in time."));
         _career.Set(person, "DateOfBirth", new InteropInvalidValue("FM's value could not be read: boom"));
@@ -699,6 +821,25 @@ public sealed class PersonProfileReaderTests
     }
 
     private PersonProfileReader NewReader() => new(Interop, _directory, _personaSources);
+
+    /// <summary>Makes FM not answer a property in the given way, and returns the reason the reader should give.</summary>
+    private string AnswerWithout(FmReference target, string property, string shape)
+    {
+        switch (shape)
+        {
+            case "unanswered":
+                _career.Set(target, property, ChannelAnswer.Unanswered(property));
+                return $"FM did not answer the read of '{property}'.";
+            case "failed":
+                _career.Set(target, property, ChannelAnswer.Failed("FM did not answer in time."));
+                return "FM did not answer in time.";
+            case "invalid":
+                _career.Set(target, property, new InteropInvalidValue("FM's value could not be read: boom"));
+                return "FM's value could not be read: boom";
+            default:
+                throw new ArgumentOutOfRangeException(nameof(shape), shape, "Unknown way of not answering.");
+        }
+    }
 
     /// <summary>A readable person at the record index, with every history and detail empty.</summary>
     private FmReference AddAda()
