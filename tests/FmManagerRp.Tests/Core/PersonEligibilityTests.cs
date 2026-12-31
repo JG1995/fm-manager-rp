@@ -86,6 +86,7 @@ public sealed class PersonEligibilityTests
         "Neymar",
         "Neymar",
         "FM supplies only a single name for this person, so the first and second name cannot be filled.")]
+    [InlineData("Pelé", "Nascimento", "FM's names for this person cannot be split into a first and a second name.")]
     public void NameThatCannotFillTheManagerNames_IsIneligibleWithTheNamingReason(
         string name,
         string surname,

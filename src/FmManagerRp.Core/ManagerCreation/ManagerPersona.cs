@@ -8,8 +8,9 @@ namespace FmManagerRp.Core.ManagerCreation;
 /// <summary>
 /// What goes into FM's manager creation for a selected person: the two name fields, the optional
 /// fields that are filled as well, and the fields that are left to the user. FM exposes a person's
-/// display name and surname only, so the names are derived from those two and compared as FM
-/// supplies them: no case folding and no Unicode normalisation.
+/// display name and surname only, so the first name is the display name without the surname at its
+/// end or its start. Text is compared as FM supplies it: no case folding and no Unicode
+/// normalisation. Names that cannot be split that way are not guessed at.
 /// </summary>
 /// <param name="IsFemale">The pronouns to select, she/her or he/him; null leaves them to the user.</param>
 /// <param name="FillsDateOfBirth">Whether the person's date of birth is filled in.</param>
@@ -25,6 +26,8 @@ public sealed record ManagerPersona(
 
     private const string SingleName =
         "FM supplies only a single name for this person, so the first and second name cannot be filled.";
+
+    private const string CannotBeSplit = "FM's names for this person cannot be split into a first and a second name.";
 
     public string DisplayName => FirstName + " " + SecondName;
 
@@ -103,35 +106,25 @@ public sealed record ManagerPersona(
             return false;
         }
 
+        // "First Surname": the usual order.
         if (name.EndsWith(" " + surname, StringComparison.Ordinal))
         {
-            var beforeSurname = name[..^surname.Length].TrimEnd();
-            if (beforeSurname.Length > 0)
-            {
-                firstName = beforeSurname;
-                secondName = surname;
-                return true;
-            }
-        }
-
-        if (!string.Equals(name, surname, StringComparison.Ordinal))
-        {
-            // A person known by another name than the surname.
-            firstName = name;
+            firstName = name[..^surname.Length].TrimEnd();
             secondName = surname;
             return true;
         }
 
-        var lastSpace = name.LastIndexOf(' ');
-        if (lastSpace < 0)
+        // "Surname First": FM shows some people surname first.
+        if (name.StartsWith(surname + " ", StringComparison.Ordinal))
         {
-            reason = SingleName;
-            return false;
+            firstName = name[surname.Length..].TrimStart();
+            secondName = surname;
+            return true;
         }
 
-        // The surname holds the whole name.
-        firstName = name[..lastSpace].TrimEnd();
-        secondName = name[(lastSpace + 1)..];
-        return true;
+        // The surname is the whole name, or is at neither end of it. What FM holds for a person known
+        // by another name is not established, and a first name FM never supplied is not invented.
+        reason = string.Equals(name, surname, StringComparison.Ordinal) ? SingleName : CannotBeSplit;
+        return false;
     }
 }

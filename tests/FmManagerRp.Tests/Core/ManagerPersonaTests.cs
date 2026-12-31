@@ -13,6 +13,8 @@ public sealed class ManagerPersonaTests
     private const string SingleName =
         "FM supplies only a single name for this person, so the first and second name cannot be filled.";
 
+    private const string CannotBeSplit = "FM's names for this person cannot be split into a first and a second name.";
+
     [Theory]
     [InlineData("Alex Morgan", "Morgan", "Alex", "Morgan")]
     [InlineData("Ádám Sebestyén", "Sebestyén", "Ádám", "Sebestyén")]
@@ -35,44 +37,58 @@ public sealed class ManagerPersonaTests
     }
 
     [Theory]
-    [InlineData("Pelé", "Nascimento")]
-    [InlineData("Ronaldinho", "de Assis Moreira")]
-    [InlineData("McSmith", "Smith")]
-    [InlineData("john SMITH", "Smith")]
-    [InlineData("孫興慜", "孫")]
-    public void TryFromIdentity_NameKnownByAnotherNameThanTheSurname_UsesBothAsSupplied(string name, string surname)
+    [InlineData("Son Heung-Min", "Son", "Heung-Min")]
+    [InlineData("孫 興慜", "孫", "興慜")]
+    [InlineData("Nagy Ádám László", "Nagy", "Ádám László")]
+    [InlineData("de Assis Moreira Ronaldo", "de Assis Moreira", "Ronaldo")]
+    public void TryFromIdentity_NameStartingWithTheSurname_TakesWhatFollowsAsTheFirstName(
+        string name,
+        string surname,
+        string expectedFirstName)
     {
+        // FM shows some people surname first.
         var succeeded = ManagerPersona.TryFromIdentity(new PersonIdentity(7, name, surname), out var persona, out var reason);
 
         Assert.True(succeeded);
         Assert.Null(reason);
-        Assert.Equal((name, surname), Names(persona));
+        Assert.Equal((expectedFirstName, surname), Names(persona));
+    }
+
+    [Fact]
+    public void TryFromIdentity_NameThatBothStartsAndEndsWithTheSurname_SplitsOffTheSurnameAtTheEnd()
+    {
+        Assert.True(ManagerPersona.TryFromIdentity(new PersonIdentity(7, "Li Li", "Li"), out var twice, out _));
+        Assert.True(ManagerPersona.TryFromIdentity(new PersonIdentity(7, "Li Na Li", "Li"), out var around, out _));
+
+        Assert.Equal(("Li", "Li"), Names(twice));
+        Assert.Equal(("Li Na", "Li"), Names(around));
     }
 
     [Theory]
-    [InlineData("Ærø Ødegård", "Ærø", "Ødegård")]
-    [InlineData("Jan Vennegoor of Hesselink", "Jan Vennegoor of", "Hesselink")]
-    [InlineData("孫 興慜", "孫", "興慜")]
-    public void TryFromIdentity_SurnameHoldingTheWholeName_SplitsAtTheLastSpace(
-        string wholeName,
-        string expectedFirstName,
-        string expectedSecondName)
+    [InlineData("Pelé", "Nascimento")]
+    [InlineData("Ronaldinho", "de Assis Moreira")]
+    [InlineData("McSmith", "Smith")]
+    [InlineData("Smithson", "Smith")]
+    [InlineData("john SMITH", "Smith")]
+    [InlineData("孫興慜", "孫")]
+    [InlineData("Jan Smith Jones", "Smith")]
+    public void TryFromIdentity_NameThatDoesNotHoldTheSurnameAtEitherEnd_FailsInsteadOfInventingAFirstName(
+        string name,
+        string surname)
     {
-        var succeeded = ManagerPersona.TryFromIdentity(
-            new PersonIdentity(7, wholeName, wholeName),
-            out var persona,
-            out var reason);
+        var succeeded = ManagerPersona.TryFromIdentity(new PersonIdentity(7, name, surname), out var persona, out var reason);
 
-        Assert.True(succeeded);
-        Assert.Null(reason);
-        Assert.Equal((expectedFirstName, expectedSecondName), Names(persona));
-        Assert.Equal(wholeName, persona!.DisplayName);
+        Assert.False(succeeded);
+        Assert.Null(persona);
+        Assert.Equal(CannotBeSplit, reason);
     }
 
     [Theory]
     [InlineData("Neymar")]
     [InlineData("若林")]
-    public void TryFromIdentity_SingleName_FailsWithTheReason(string singleName)
+    [InlineData("Ærø Ødegård")]
+    [InlineData("Jan Vennegoor of Hesselink")]
+    public void TryFromIdentity_NameThatIsTheSurname_FailsWithTheReason(string singleName)
     {
         var succeeded = ManagerPersona.TryFromIdentity(
             new PersonIdentity(7, singleName, singleName),
@@ -106,11 +122,11 @@ public sealed class ManagerPersonaTests
     {
         Assert.True(ManagerPersona.TryFromIdentity(new PersonIdentity(7, "  Alex Morgan ", " Morgan  "), out var split, out _));
         Assert.True(ManagerPersona.TryFromIdentity(new PersonIdentity(7, "João  Silva", "Silva"), out var doubleSpace, out _));
-        Assert.True(ManagerPersona.TryFromIdentity(new PersonIdentity(7, " Ærø  Ødegård ", "Ærø  Ødegård"), out var whole, out _));
+        Assert.True(ManagerPersona.TryFromIdentity(new PersonIdentity(7, " Son  Heung-Min ", "Son "), out var surnameFirst, out _));
 
         Assert.Equal(("Alex", "Morgan"), Names(split));
         Assert.Equal(("João", "Silva"), Names(doubleSpace));
-        Assert.Equal(("Ærø", "Ødegård"), Names(whole));
+        Assert.Equal(("Heung-Min", "Son"), Names(surnameFirst));
     }
 
     [Fact]
@@ -124,15 +140,18 @@ public sealed class ManagerPersonaTests
             new PersonIdentity(7, decomposedFirstName + " " + composedSurname, composedSurname),
             out var preserved,
             out _));
-        Assert.True(ManagerPersona.TryFromIdentity(
+        var differentFormsSplit = ManagerPersona.TryFromIdentity(
             new PersonIdentity(7, "José " + decomposedSurname, composedSurname),
-            out var differentForms,
-            out _));
+            out _,
+            out var differentFormsReason);
 
         Assert.Equal(decomposedFirstName, preserved!.FirstName);
         Assert.NotEqual("Jos\u00E9", preserved.FirstName);
         Assert.Equal(composedSurname, preserved.SecondName);
-        Assert.Equal(("José " + decomposedSurname, composedSurname), Names(differentForms));
+
+        // The same letters in another Unicode form are another text: the surname is not found in the name.
+        Assert.False(differentFormsSplit);
+        Assert.Equal(CannotBeSplit, differentFormsReason);
     }
 
     [Fact]

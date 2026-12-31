@@ -664,7 +664,7 @@ public sealed class PersonSelectorSessionTests
         session.Execute(SelectorCommand.Confirm);
         var request = session.TakeRequest()!;
 
-        session.CompleteConfirmation(request.Id, Alex with { Identity = Alex.Identity with { Surname = "Sorensen" } });
+        session.CompleteConfirmation(request.Id, Alex with { Identity = Alex.Identity with { Name = "Álex Sorensen", Surname = "Sorensen" } });
 
         Assert.Null(session.Outcome);
         Assert.Equal(SelectorMode.Preview, session.Snapshot.Mode);

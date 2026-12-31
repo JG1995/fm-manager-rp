@@ -14,7 +14,8 @@ public sealed record IdentityVerificationResult(bool Matches, string? Error)
 /// <summary>
 /// Checks that the manager FM created is a separate person who carries the names derived from the
 /// original and, where both are known, its pronouns. Names are compared trimmed and otherwise
-/// exactly as FM supplies them.
+/// exactly as FM supplies them. FM orders a manager's display name by its own rules, so the two
+/// names may stand in either order there.
 /// </summary>
 public static class IdentityVerifier
 {
@@ -47,7 +48,8 @@ public static class IdentityVerifier
         if (string.IsNullOrWhiteSpace(expected.FirstName)
             || string.IsNullOrWhiteSpace(expected.SecondName)
             || !SameText(manager.Surname, expected.SecondName)
-            || !SameText(manager.Name, expected.DisplayName))
+            || !(SameText(manager.Name, expected.FirstName.Trim() + " " + expected.SecondName.Trim())
+                || SameText(manager.Name, expected.SecondName.Trim() + " " + expected.FirstName.Trim())))
         {
             return IdentityVerificationResult.Failure(NameMismatch);
         }

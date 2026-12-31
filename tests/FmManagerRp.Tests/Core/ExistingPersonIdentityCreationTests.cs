@@ -218,7 +218,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     [InlineData("Søren Ærø Ødegård", "Ærø Ødegård", "Søren", "Ærø Ødegård")]
     [InlineData("若林 蓮", "蓮", "若林", "蓮")]
     [InlineData("Jose\u0301 Mu\u0308ller", "Mu\u0308ller", "Jose\u0301", "Mu\u0308ller")]
-    [InlineData("Pelé", "Nascimento", "Pelé", "Nascimento")]
+    [InlineData("손 흥민", "손", "흥민", "손")]
     public void Apply_UnicodeNames_AreHandedToFmWithoutLoss(
         string name,
         string surname,
@@ -233,6 +233,34 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.True(outcome.Succeeded);
         Assert.Equal((expectedFirstName, expectedSecondName), (_fm.Applied[0].Plan.FirstName, _fm.Applied[0].Plan.SecondName));
         Assert.Equal(name, _fm.Applied[0].Person.Identity.Name);
+    }
+
+    [Fact]
+    public void Apply_PersonFmShowsSurnameFirst_IsVerifiedInWhicheverOrderFmNamesTheManager()
+    {
+        var person = TestPeople.Record(1050, "Son Heung-Min", "Son", recordHint: 48250);
+        _people.Put(person);
+
+        Assert.True(_creation.Apply(Select(person)).Succeeded);
+        Assert.Equal(("Heung-Min", "Son"), (_fm.Applied[0].Plan.FirstName, _fm.Applied[0].Plan.SecondName));
+
+        // FM orders a manager's display name by its own rules.
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Son Heung-Min", "Son"), ManagerRecordHint);
+        Assert.Equal(IdentityCreationStatus.Verified, _creation.CompleteCreation().Status);
+    }
+
+    [Fact]
+    public void Apply_PersonWhoseNamesCannotBeSplit_IsRejectedBeforeAnyChange()
+    {
+        var person = TestPeople.Record(1051, "Pelé", "Nascimento");
+        _people.Put(person);
+
+        var outcome = _creation.Apply(Select(person));
+
+        Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
+        Assert.Equal("FM's names for this person cannot be split into a first and a second name.", outcome.Error);
+        Assert.Empty(_fm.Applied);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
     }
 
     [Fact]
@@ -408,7 +436,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     [Fact]
     public void Apply_PersonChangedOrNoLongerEligibleLive_IsRejectedBeforeAnyChange()
     {
-        _people.Put(Player with { Identity = Player.Identity with { Surname = "Sorensen" } });
+        _people.Put(Player with { Identity = Player.Identity with { Name = "Álex Sorensen", Surname = "Sorensen" } });
         var changed = _creation.Apply(Select(Player));
         _people.Put(Player with { Traits = new PersonTraits(false, false, true, false) });
         var humanManaged = _creation.Apply(Select(Player));

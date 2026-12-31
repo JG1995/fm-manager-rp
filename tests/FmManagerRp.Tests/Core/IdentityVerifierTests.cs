@@ -82,16 +82,34 @@ public sealed class IdentityVerifierTests
     }
 
     [Fact]
-    public void VerifyManager_ManagerOfAPersonKnownByAnotherName_MatchesTheComposedDisplayName()
+    public void VerifyManager_DisplayNameInEitherOrder_Matches_BecauseFmOrdersItByItsOwnRules()
     {
-        var original = new PersonIdentity(100, "Pelé", "Nascimento");
-        var expected = TestPeople.Persona("Pelé", "Nascimento");
+        var original = new PersonIdentity(100, "Son Heung-Min", "Son");
+        var expected = TestPeople.Persona("Heung-Min", "Son");
 
-        var composed = Verify(original, expected, new PersonIdentity(200, "Pelé Nascimento", "Nascimento"));
-        var copiedFromOriginal = Verify(original, expected, new PersonIdentity(200, "Pelé", "Nascimento"));
+        var firstNameFirst = Verify(original, expected, new PersonIdentity(200, "Heung-Min Son", "Son"));
+        var surnameFirst = Verify(original, expected, new PersonIdentity(200, "Son Heung-Min", "Son"));
 
-        Assert.True(composed.Matches);
-        Assert.False(copiedFromOriginal.Matches);
+        Assert.True(firstNameFirst.Matches);
+        Assert.True(surnameFirst.Matches);
+    }
+
+    [Theory]
+    [InlineData("Son Heung-Min Son", "Son")]
+    [InlineData("Heung-Min", "Son")]
+    [InlineData("Son", "Son")]
+    [InlineData("Son  Heung-Min", "Son")]
+    [InlineData("Heung-Min Son", "Heung-Min")]
+    [InlineData("Son Heung-Min", "Heung-Min")]
+    public void VerifyManager_AnythingButTheTwoNamesInEitherOrder_Fails(string managerName, string managerSurname)
+    {
+        var result = Verify(
+            new PersonIdentity(100, "Son Heung-Min", "Son"),
+            TestPeople.Persona("Heung-Min", "Son"),
+            new PersonIdentity(200, managerName, managerSurname));
+
+        Assert.False(result.Matches);
+        Assert.Equal(NameMismatch, result.Error);
     }
 
     [Fact]
