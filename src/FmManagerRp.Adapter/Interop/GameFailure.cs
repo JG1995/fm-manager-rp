@@ -1,6 +1,6 @@
 using System;
 
-namespace FmManagerRp.Adapter.UI;
+namespace FmManagerRp.Adapter.Interop;
 
 /// <summary>Why a call into the game failed, fit to show to the user.</summary>
 internal static class GameFailure

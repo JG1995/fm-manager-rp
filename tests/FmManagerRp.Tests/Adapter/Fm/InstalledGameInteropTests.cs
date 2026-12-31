@@ -18,7 +18,7 @@ public sealed class InstalledGameInteropTests
     {
         GameInstall.UseInteropAssemblies();
 
-        var types = FmManagerRp.Adapter.UI.FmUiTypes.Resolve();
+        var types = FmUiTypes.Resolve();
 
         Assert.StartsWith(GameInstall.InteropDirectory!, types.VisualElement.Assembly.Location, StringComparison.Ordinal);
 

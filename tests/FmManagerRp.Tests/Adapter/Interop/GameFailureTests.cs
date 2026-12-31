@@ -1,9 +1,9 @@
 using System;
 using System.Reflection;
-using FmManagerRp.Adapter.UI;
+using FmManagerRp.Adapter.Interop;
 using Xunit;
 
-namespace FmManagerRp.Tests.Adapter.UI;
+namespace FmManagerRp.Tests.Adapter.Interop;
 
 public sealed class GameFailureTests
 {

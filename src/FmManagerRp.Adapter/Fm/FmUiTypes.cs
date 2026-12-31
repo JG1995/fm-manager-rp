@@ -1,9 +1,8 @@
 using System;
 using System.Linq;
 using System.Reflection;
-using FmManagerRp.Adapter.Fm;
 
-namespace FmManagerRp.Adapter.UI;
+namespace FmManagerRp.Adapter.Fm;
 
 /// <summary>
 /// The UI Toolkit types and members the adapter calls, found by name in the interop assemblies
