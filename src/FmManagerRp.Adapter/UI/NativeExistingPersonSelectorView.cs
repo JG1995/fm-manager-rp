@@ -140,7 +140,7 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
         _ui.Add(actions, _confirm);
         _ui.Add(card, actions);
 
-        _ui.Add(_ui.Find(_root, FmClasses.ModalLayerName) ?? _root, backdrop);
+        _ui.Add(_ui.Find(_root, SelectionContract.ManagerCreation.ModalLayer) ?? _root, backdrop);
         return backdrop;
     }
 

@@ -12,9 +12,10 @@ internal sealed record RequiredMember(string TypeName, string Member)
 
 /// <summary>
 /// Every FM name the existing-person selection depends on, in one place: the reference classes,
-/// their properties, the members of history rows, the pairs that address a database record, and
-/// the one event it sends. How each fact was established is in .wiki/GAME-INTERNALS.md. The
-/// compatibility guard looks the classes and properties up in the running game before any is used.
+/// their properties, the members of history rows, the pairs that address a database record, the
+/// events it watches for and the one it sends, and the elements and values of manager creation.
+/// How each fact was established is in .wiki/GAME-INTERNALS.md. The compatibility guard looks the
+/// classes and properties up in the running game before any is used.
 /// </summary>
 internal static class SelectionContract
 {
@@ -207,5 +208,65 @@ internal static class SelectionContract
 
         /// <summary>The table in the top byte and the record's index in the career below it.</summary>
         public static uint DatabaseRecordKey { get; } = FourCharacterCode.Of("dref");
+    }
+
+    /// <summary>The events of FM's own UI the plugin takes note of (<c>FM.GamePlugin.InteropEventIDs</c>).</summary>
+    public static class Events
+    {
+        /// <summary><c>EventFmxCreateGame</c>.</summary>
+        public const uint CreateGame = 5;
+
+        /// <summary><c>EventFmxLoadGame</c>.</summary>
+        public const uint LoadGame = 8;
+
+        /// <summary><c>EventFmxLoadedSaveGame</c>.</summary>
+        public const uint LoadedSaveGame = 10;
+
+        /// <summary><c>EventFmxContinueGame</c>.</summary>
+        public const uint ContinueGame = 13;
+
+        /// <summary><c>EventFmxAddManager</c>: FM adds the manager its creation screens described.</summary>
+        public const uint AddManager = 65;
+
+        /// <summary><c>EventFmxAbortAddManager</c>.</summary>
+        public const uint AbortAddManager = 67;
+    }
+
+    /// <summary>FM's manager creation: the names FM gives its UI elements, and the values its controls take.</summary>
+    public static class ManagerCreation
+    {
+        /// <summary>The first-name field. Only the Name step has it, so it also tells that the step is on screen.</summary>
+        public const string FirstNameTemplate = "first-name-template";
+
+        public const string LastNameTemplate = "last-name-template";
+
+        /// <summary>The text box inside a name field.</summary>
+        public const string NameBox = "Box";
+
+        /// <summary>The area that holds the pronoun options.</summary>
+        public const string Pronouns = "pronouns";
+
+        public const string Calendar = "CalendarWidget";
+
+        /// <summary>The date-of-birth control inside the calendar.</summary>
+        public const string DateSelector = "DateSelectorWidget";
+
+        /// <summary>The element whose children are the step's blocks.</summary>
+        public const string StepContent = "Content";
+
+        /// <summary>The step's heading, the first of those blocks.</summary>
+        public const string StepHeader = "Header";
+
+        /// <summary>The layer of a UI document that FM's modal dialogs are children of.</summary>
+        public const string ModalLayer = "ModalDialog";
+
+        /// <summary>The position of He/Him among FM's pronoun options; <c>manager.Gender</c> holds the same number.</summary>
+        public const int HeHimIndex = 0;
+
+        /// <summary>The position of She/Her.</summary>
+        public const int SheHerIndex = 1;
+
+        /// <summary>The type of FM's own date value, the only one its date control takes.</summary>
+        public const string GameDateType = "FM.GamePlugin.GameDate";
     }
 }

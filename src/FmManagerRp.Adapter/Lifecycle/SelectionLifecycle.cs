@@ -1,5 +1,6 @@
 using System;
 using FmManagerRp.Adapter.Interop;
+using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;
 using FmManagerRp.Core.Journal;
@@ -15,13 +16,6 @@ namespace FmManagerRp.Adapter.Lifecycle;
 /// </summary>
 internal sealed class SelectionLifecycle
 {
-    // FM.GamePlugin.InteropEventIDs.
-    private const uint LoadGame = 8;
-    private const uint LoadedSaveGame = 10;
-    private const uint ContinueGame = 13;
-    private const uint AddManager = 65;
-    private const uint AbortAddManager = 67;
-
     private const string GaveUp =
         "FM did not report the new manager within 10 minutes. The existing-person operation stays pending "
         + "and is checked again when the career is loaded or continued.";
@@ -89,15 +83,15 @@ internal sealed class SelectionLifecycle
     {
         switch (eventId)
         {
-            case AddManager:
+            case SelectionContract.Events.AddManager:
                 _addManagerSeen = true;
                 break;
-            case AbortAddManager:
+            case SelectionContract.Events.AbortAddManager:
                 _abortSeen = true;
                 break;
-            case LoadGame:
-            case LoadedSaveGame:
-            case ContinueGame:
+            case SelectionContract.Events.LoadGame:
+            case SelectionContract.Events.LoadedSaveGame:
+            case SelectionContract.Events.ContinueGame:
                 // A load sends several of these in a row; the resume waits until they went quiet.
                 _resumeDue = _clock() + ResumeQuiet;
                 break;

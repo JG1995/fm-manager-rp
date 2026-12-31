@@ -20,10 +20,6 @@ internal sealed class ManagerCreationUiHost : IDisposable
 {
     public const string ActionRowName = "fmrp-existing-person-action";
 
-    // The Name step's own elements: the action goes right after the step's heading.
-    private const string StepContent = "Content";
-    private const string StepHeader = "Header";
-
     private static readonly TimeSpan LookInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly IFmUi _ui;
@@ -145,8 +141,8 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private object? FindNameStepContent()
     {
         var root = ManagerCreationScreen.FindNameStepDocument(_ui);
-        var element = root is null ? null : _ui.Find(root, ManagerCreationScreen.NameStepAnchor);
-        while (element is not null && _ui.Name(element) != StepContent)
+        var element = root is null ? null : _ui.Find(root, SelectionContract.ManagerCreation.FirstNameTemplate);
+        while (element is not null && _ui.Name(element) != SelectionContract.ManagerCreation.StepContent)
         {
             element = _ui.Parent(element);
         }
@@ -166,8 +162,8 @@ internal sealed class ManagerCreationUiHost : IDisposable
         _statusText = _ui.Styled(_ui.CreateText(_status), FmClasses.Body, FmClasses.SecondaryText);
         _ui.Add(_row, _statusText);
 
-        // Without a heading among the step's children the action goes first.
-        var header = _ui.Find(content, StepHeader);
+        // The action goes right after the step's heading; without one among the step's children it goes first.
+        var header = _ui.Find(content, SelectionContract.ManagerCreation.StepHeader);
         _ui.Insert(content, header is null ? 0 : _ui.IndexOf(content, header) + 1, _row);
     }
 

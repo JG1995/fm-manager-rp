@@ -18,8 +18,6 @@ namespace FmManagerRp.Adapter.Selection;
 /// </summary>
 internal sealed class LiveManagerCreationPort : IManagerCreationPort
 {
-    private const string GameDateType = "FM.GamePlugin.GameDate";
-
     private const string NameStepClosed =
         "Open the name step of manager creation before applying an existing person.";
 
@@ -122,7 +120,9 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
 
     /// <summary>FM's own date value of the person, when it is of the type FM's date control takes.</summary>
     private static object? GameDateOf(PersonaSource? source) =>
-        source?.DateOfBirth is InteropOpaqueValue { TypeName: GameDateType } ? source.DateOfBirthNative : null;
+        source?.DateOfBirth is InteropOpaqueValue { TypeName: SelectionContract.ManagerCreation.GameDateType }
+            ? source.DateOfBirthNative
+            : null;
 
     private ManagerNamesRead ReadNames() => OnMainThread(_screen.ReadNames, ManagerNamesRead.Failed);
 

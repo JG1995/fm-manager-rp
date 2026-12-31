@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using FmManagerRp.Adapter.Interop;
+using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.UI;
 
 namespace FmManagerRp.Adapter.Fm;
@@ -35,19 +36,6 @@ internal interface IManagerCreationScreen
 /// <summary>FM's controls of the Name step, found by the names FM gives them and called by reflection.</summary>
 internal sealed class ManagerCreationScreen : IManagerCreationScreen
 {
-    /// <summary>The element only the Name step has, so it also tells that the step is on screen.</summary>
-    public const string NameStepAnchor = "first-name-template";
-
-    private const string SecondNameTemplate = "last-name-template";
-    private const string NameBox = "Box";
-    private const string Pronouns = "pronouns";
-    private const string Calendar = "CalendarWidget";
-    private const string DateSelector = "DateSelectorWidget";
-
-    // The positions of FM's pronoun options; manager.Gender holds the same number.
-    private const int HeHim = 0;
-    private const int SheHer = 1;
-
     private readonly IFmUi _ui;
     private readonly FmUiTypes _types;
 
@@ -63,7 +51,7 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
         ArgumentNullException.ThrowIfNull(ui);
         foreach (var root in ui.FindDocumentRoots())
         {
-            if (ui.Find(root, NameStepAnchor) is not null)
+            if (ui.Find(root, SelectionContract.ManagerCreation.FirstNameTemplate) is not null)
             {
                 return root;
             }
@@ -89,8 +77,8 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
         try
         {
             return ManagerNamesRead.Of(
-                TextOf(NameBoxIn(NameStepAnchor, "first-name"), "first-name"),
-                TextOf(NameBoxIn(SecondNameTemplate, "second-name"), "second-name"));
+                TextOf(NameBoxIn(SelectionContract.ManagerCreation.FirstNameTemplate, "first-name"), "first-name"),
+                TextOf(NameBoxIn(SelectionContract.ManagerCreation.LastNameTemplate, "second-name"), "second-name"));
         }
         catch (Exception exception)
         {
@@ -101,18 +89,25 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
     public string? SetNames(string firstName, string secondName) => Attempt(() =>
     {
         // SetValue writes the bound persona field, shows the text and queues the box's text-changed events.
-        _types.TextBoxSetValue.Invoke(NameBoxIn(NameStepAnchor, "first-name"), new object[] { firstName });
-        _types.TextBoxSetValue.Invoke(NameBoxIn(SecondNameTemplate, "second-name"), new object[] { secondName });
+        _types.TextBoxSetValue.Invoke(
+            NameBoxIn(SelectionContract.ManagerCreation.FirstNameTemplate, "first-name"),
+            new object[] { firstName });
+        _types.TextBoxSetValue.Invoke(
+            NameBoxIn(SelectionContract.ManagerCreation.LastNameTemplate, "second-name"),
+            new object[] { secondName });
     });
 
     public string? SetGender(bool female) => Attempt(() =>
     {
         var group = Required(
-            FirstDescendant(Named(Root(), Pronouns, "pronouns area"), _types.AsRadioGroup),
+            FirstDescendant(Named(Root(), SelectionContract.ManagerCreation.Pronouns, "pronouns area"), _types.AsRadioGroup),
             "The pronouns control of manager creation was not found.");
 
         // SelectValue(index, notify, isInitialSelection, forceBinding): notifying is what counts the field as filled.
-        _types.RadioGroupSelect.Invoke(group, new object[] { female ? SheHer : HeHim, true, false, false });
+        var option = female
+            ? SelectionContract.ManagerCreation.SheHerIndex
+            : SelectionContract.ManagerCreation.HeHimIndex;
+        _types.RadioGroupSelect.Invoke(group, new object[] { option, true, false, false });
     });
 
     public string? SetDateOfBirth(object nativeGameDate) => Attempt(() =>
@@ -122,8 +117,9 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
             throw new InvalidOperationException("The date of birth is not a value of FM's own.");
         }
 
+        var calendar = Named(Root(), SelectionContract.ManagerCreation.Calendar, "calendar");
         var widget = Required(
-            _types.AsDateSelector.Invoke(Named(Named(Root(), Calendar, "calendar"), DateSelector, "date control"), null),
+            _types.AsDateSelector.Invoke(Named(calendar, SelectionContract.ManagerCreation.DateSelector, "date control"), null),
             "The date control of manager creation is not FM's date selector.");
         var bindings = Required(
             _types.DateSelectorBindings.Invoke(widget, null),
@@ -141,7 +137,9 @@ internal sealed class ManagerCreationScreen : IManagerCreationScreen
 
     private object NameBoxIn(string template, string what) =>
         Required(
-            _types.AsTextBox.Invoke(Named(Named(Root(), template, what + " field"), NameBox, what + " box"), null),
+            _types.AsTextBox.Invoke(
+                Named(Named(Root(), template, what + " field"), SelectionContract.ManagerCreation.NameBox, what + " box"),
+                null),
             $"The {what} box of manager creation is not FM's text box.");
 
     private string TextOf(object nameBox, string what)

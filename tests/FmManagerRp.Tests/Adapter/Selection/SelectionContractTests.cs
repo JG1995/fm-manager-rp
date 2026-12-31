@@ -112,6 +112,34 @@ public sealed class SelectionContractTests
     }
 
     [Fact]
+    public void Events_AreFmsOwnNumbers()
+    {
+        Assert.Equal(5u, SelectionContract.Events.CreateGame);
+        Assert.Equal(8u, SelectionContract.Events.LoadGame);
+        Assert.Equal(10u, SelectionContract.Events.LoadedSaveGame);
+        Assert.Equal(13u, SelectionContract.Events.ContinueGame);
+        Assert.Equal(65u, SelectionContract.Events.AddManager);
+        Assert.Equal(67u, SelectionContract.Events.AbortAddManager);
+    }
+
+    [Fact]
+    public void ManagerCreation_NamesFmsOwnElementsAndValues()
+    {
+        Assert.Equal("first-name-template", SelectionContract.ManagerCreation.FirstNameTemplate);
+        Assert.Equal("last-name-template", SelectionContract.ManagerCreation.LastNameTemplate);
+        Assert.Equal("Box", SelectionContract.ManagerCreation.NameBox);
+        Assert.Equal("pronouns", SelectionContract.ManagerCreation.Pronouns);
+        Assert.Equal("CalendarWidget", SelectionContract.ManagerCreation.Calendar);
+        Assert.Equal("DateSelectorWidget", SelectionContract.ManagerCreation.DateSelector);
+        Assert.Equal("Content", SelectionContract.ManagerCreation.StepContent);
+        Assert.Equal("Header", SelectionContract.ManagerCreation.StepHeader);
+        Assert.Equal("ModalDialog", SelectionContract.ManagerCreation.ModalLayer);
+        Assert.Equal(0, SelectionContract.ManagerCreation.HeHimIndex);
+        Assert.Equal(1, SelectionContract.ManagerCreation.SheHerIndex);
+        Assert.Equal("FM.GamePlugin.GameDate", SelectionContract.ManagerCreation.GameDateType);
+    }
+
+    [Fact]
     public void RecordKeys_AreFmsFourCharacterCodes()
     {
         Assert.Equal(FourCharacterCode.Of("110 "), SelectionContract.Record.KindKey);

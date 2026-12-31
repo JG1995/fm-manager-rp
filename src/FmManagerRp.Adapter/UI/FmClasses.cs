@@ -1,15 +1,13 @@
 namespace FmManagerRp.Adapter.UI;
 
 /// <summary>
-/// The USS classes and element names of FM27's own UI that the plugin's controls carry, so they
-/// take FM's look, spacing and scaling instead of bringing their own. Every name is read from
-/// the installed game's style sheets and visual tree assets; a name FM drops in an update leaves
-/// its control plainer and breaks nothing.
+/// The USS classes of FM27's own UI that the plugin's controls carry, so they take FM's look,
+/// spacing and scaling instead of bringing their own. Every name is read from the installed
+/// game's style sheets; a name FM drops in an update leaves its control plainer and breaks nothing.
 /// </summary>
 internal static class FmClasses
 {
-    // FM's modal dialogs: the layer they are children of, the dimmed backdrop, the card and its button row.
-    public const string ModalLayerName = "ModalDialog";
+    // FM's modal dialogs: the dimmed backdrop, the card and its button row.
     public const string ModalBackdrop = "sipopup-container";
     public const string ModalCard = "notifications-modal-dialog-default-default";
     public const string ModalActions = "notifications-modal-dialog-actions-default-type-confirm";

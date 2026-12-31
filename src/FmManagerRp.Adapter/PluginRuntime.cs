@@ -31,11 +31,6 @@ internal sealed class PluginRuntime : IDisposable
     public const string JournalFileName = "identity-operation.json";
     public const string TraceFileName = "FmManagerRp.trace.log";
 
-    // FM.GamePlugin.InteropEventIDs: a game is created or loaded, so what was read of another is stale.
-    private const uint CreateGame = 5;
-    private const uint LoadGame = 8;
-    private const uint LoadedSaveGame = 10;
-
     private readonly FmInteropHost _host;
     private readonly SerialWorker _worker;
     private readonly ManagerCreationUiHost _uiHost;
@@ -147,7 +142,10 @@ internal sealed class PluginRuntime : IDisposable
         };
         host.EventSeen += eventId =>
         {
-            if (eventId is CreateGame or LoadGame or LoadedSaveGame)
+            // A game is created or loaded, so what was read of another is stale.
+            if (eventId is SelectionContract.Events.CreateGame
+                or SelectionContract.Events.LoadGame
+                or SelectionContract.Events.LoadedSaveGame)
             {
                 directory.Clear();
                 personaSources.Clear();
