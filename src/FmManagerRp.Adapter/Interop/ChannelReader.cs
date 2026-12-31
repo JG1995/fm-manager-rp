@@ -22,6 +22,8 @@ internal sealed class ChannelReader
     // The UI's keys are hashes of binding paths. The plugin counts up from "FMRP" instead.
     private const ulong KeyPrefix = 0x464D_5250_0000_0000UL;
 
+    private const string Abandoned = "The read was abandoned because the plugin is unloading.";
+
     private readonly IChannelGateway _gateway;
     private readonly Func<TimeSpan> _clock;
     private readonly ChannelTiming _timing;
@@ -31,6 +33,7 @@ internal sealed class ChannelReader
     private readonly Dictionary<ulong, Channel> _byKey = new();
     private List<Channel> _open = new();
     private ulong _lastKey;
+    private bool _abandoned;
 
     public ChannelReader(IChannelGateway gateway, Func<TimeSpan> clock, ChannelTiming? timing = null)
     {
@@ -39,7 +42,10 @@ internal sealed class ChannelReader
         _timing = timing ?? ChannelTiming.Default;
     }
 
-    /// <summary>Queues a read of every request. The answers keep the order of the requests.</summary>
+    /// <summary>
+    /// Queues a read of every request. The answers keep the order of the requests. A read begun
+    /// after the reader was abandoned is answered at once, as failed.
+    /// </summary>
     public PendingChannelRead Begin(IReadOnlyList<ChannelRequest> requests)
     {
         ArgumentNullException.ThrowIfNull(requests);
@@ -114,16 +120,27 @@ internal sealed class ChannelReader
         }
     }
 
-    /// <summary>Closes everything and fails every pending read. Used when the plugin unloads.</summary>
-    public void Abandon()
+    /// <summary>
+    /// Fails every pending read and takes no more work, because no tick comes after the plugin
+    /// unloads: a read begun afterwards is answered at once, and a watch opens nothing.
+    /// </summary>
+    /// <param name="releaseChannels">
+    /// Whether the open channels are closed in FM as well, which only the game's main thread may
+    /// do. From any other thread FM keeps them until the game ends.
+    /// </param>
+    public void Abandon(bool releaseChannels)
     {
-        const string Reason = "The read was abandoned because the plugin is unloading.";
         lock (_gate)
         {
+            _abandoned = true;
             foreach (var channel in _open)
             {
-                Close(channel);
-                channel.Owner.Completed(channel.Index, ChannelAnswer.Failed(Reason));
+                if (releaseChannels)
+                {
+                    Close(channel);
+                }
+
+                channel.Owner.Completed(channel.Index, ChannelAnswer.Failed(Abandoned));
             }
 
             _open = new List<Channel>();
@@ -131,7 +148,7 @@ internal sealed class ChannelReader
             _writes.Clear();
             while (_queued.TryDequeue(out var queued))
             {
-                queued.Owner.Completed(queued.Index, ChannelAnswer.Failed(Reason));
+                queued.Owner.Completed(queued.Index, ChannelAnswer.Failed(Abandoned));
             }
         }
     }
@@ -140,7 +157,10 @@ internal sealed class ChannelReader
     {
         lock (_gate)
         {
-            _writes.Enqueue((channel, value));
+            if (!_abandoned)
+            {
+                _writes.Enqueue((channel, value));
+            }
         }
     }
 
@@ -152,7 +172,20 @@ internal sealed class ChannelReader
             for (var index = 0; index < requests.Count; index++)
             {
                 channels[index] = new Channel(owner, index, requests[index]);
-                _queued.Enqueue(channels[index]);
+                if (!_abandoned)
+                {
+                    _queued.Enqueue(channels[index]);
+                }
+            }
+
+            // A watch is told what FM sends on the game's thread and so is told nothing here; a
+            // read is waited for by the thread that asked, which must not wait for a tick.
+            if (_abandoned && owner.Settles)
+            {
+                foreach (var channel in channels)
+                {
+                    owner.Completed(channel.Index, ChannelAnswer.Failed(Abandoned));
+                }
             }
         }
 

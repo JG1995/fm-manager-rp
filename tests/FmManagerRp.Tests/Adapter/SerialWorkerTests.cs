@@ -45,20 +45,81 @@ public sealed class SerialWorkerTests
     }
 
     [Fact]
-    public void Dispose_FinishesQueuedWork_AndDropsWorkAskedForLater()
+    public void Dispose_ReturnsWhileWorkIsStillRunning()
     {
-        var ran = 0;
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var finished = false;
         var worker = new SerialWorker("test");
         worker.Run(() =>
         {
-            Thread.Sleep(50);
-            Interlocked.Increment(ref ran);
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(30));
+            finished = true;
+        });
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+
+        // The running work stands for a read that waits for a game tick the caller is holding up.
+        worker.Dispose();
+
+        Assert.False(finished);
+        release.Set();
+    }
+
+    [Fact]
+    public void Dispose_DropsWorkThatHasNotStarted_AndWorkAskedForLater()
+    {
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var ran = 0;
+        Thread? thread = null;
+        var worker = new SerialWorker("test");
+        worker.Run(() =>
+        {
+            thread = Thread.CurrentThread;
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(30));
         });
         worker.Run(() => Interlocked.Increment(ref ran));
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
 
         worker.Dispose();
         worker.Run(() => Interlocked.Increment(ref ran));
+        release.Set();
 
-        Assert.Equal(2, ran);
+        Assert.True(thread!.Join(TimeSpan.FromSeconds(10)));
+        Assert.Equal(0, ran);
+    }
+
+    [Fact]
+    public void WorkThatIsStillRunningWhenTheWorkerIsDisposed_CanAskForMore_AndNothingBreaks()
+    {
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var failures = new List<Exception>();
+        var ran = 0;
+        Thread? thread = null;
+        SerialWorker? worker = null;
+        worker = new SerialWorker("test", failures.Add);
+        worker.Run(() =>
+        {
+            thread = Thread.CurrentThread;
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(30));
+
+            // The queue is closed by now; asking for more must neither run nor throw.
+            worker.Run(() => Interlocked.Increment(ref ran));
+        });
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+
+        worker.Dispose();
+        worker.Dispose();
+        release.Set();
+
+        Assert.True(thread!.Join(TimeSpan.FromSeconds(10)));
+        Assert.Empty(failures);
+        Assert.Equal(0, ran);
+        worker.Run(() => Interlocked.Increment(ref ran));
+        Assert.Equal(0, ran);
     }
 }

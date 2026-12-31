@@ -24,6 +24,7 @@ internal sealed class FmInteropHost : IDisposable
     private readonly FmValueConverter _converter;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private int _reportedFailures;
+    private int _gameThreadId;
     private bool _disposed;
 
     private FmInteropHost(Harmony harmony, ManualLogSource log, FmInteropTypes types)
@@ -78,6 +79,11 @@ internal sealed class FmInteropHost : IDisposable
         return host;
     }
 
+    /// <summary>
+    /// Unhooks the game and fails every pending read, without waiting. The channels the plugin
+    /// holds open are closed in FM only on the thread FM ticks on; from any other thread FM cannot
+    /// be called, and it keeps them until the game ends.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
@@ -90,7 +96,7 @@ internal sealed class FmInteropHost : IDisposable
         _harmony.UnpatchSelf();
         try
         {
-            Reader.Abandon();
+            Reader.Abandon(releaseChannels: Environment.CurrentManagedThreadId == Volatile.Read(ref _gameThreadId));
         }
         catch (Exception)
         {
@@ -107,6 +113,7 @@ internal sealed class FmInteropHost : IDisposable
 
     private void Tick(object subsystem)
     {
+        Volatile.Write(ref _gameThreadId, Environment.CurrentManagedThreadId);
         Gateway.Subsystem = subsystem;
         Guarded("tick", () => Ticked?.Invoke());
         Guarded("channel reader", Reader.Tick);

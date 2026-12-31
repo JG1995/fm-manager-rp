@@ -23,7 +23,7 @@ internal sealed record PluginSettings(string ConfigPath, string BepInExRootPath,
 /// <summary>
 /// The plugin's object graph: the hook host, the live game port, the selection readers, the core
 /// identity operation with its journal, the manager-creation host and the lifecycle. It owns every
-/// hook and thread, so disposing it leaves nothing of the plugin in the game.
+/// hook and thread, so disposing it on FM's main thread leaves nothing of the plugin in the game.
 /// </summary>
 internal sealed class PluginRuntime : IDisposable
 {
@@ -31,15 +31,18 @@ internal sealed class PluginRuntime : IDisposable
     public const string JournalFileName = "identity-operation.json";
     public const string TraceFileName = "FmManagerRp.trace.log";
 
-    private readonly FmInteropHost _host;
+    private readonly IDisposable _host;
+    private readonly MainThreadDispatcher _dispatcher;
     private readonly SerialWorker _worker;
     private readonly ManagerCreationUiHost _uiHost;
     private readonly PersonSearchService _search;
     private readonly IInteropTrace _trace;
     private bool _disposed;
 
-    private PluginRuntime(
-        FmInteropHost host,
+    /// <param name="host">The hook host; disposing it unhooks the game and fails the reads that are pending.</param>
+    internal PluginRuntime(
+        IDisposable host,
+        MainThreadDispatcher dispatcher,
         SerialWorker worker,
         ManagerCreationUiHost uiHost,
         PersonSearchService search,
@@ -47,6 +50,7 @@ internal sealed class PluginRuntime : IDisposable
         string journalPath)
     {
         _host = host;
+        _dispatcher = dispatcher;
         _worker = worker;
         _uiHost = uiHost;
         _search = search;
@@ -172,9 +176,14 @@ internal sealed class PluginRuntime : IDisposable
                 + " data " + InteropText.Describe(sent.Data));
         }
 
-        return new PluginRuntime(host, worker, uiHost, search, trace, journalPath);
+        return new PluginRuntime(host, dispatcher, worker, uiHost, search, trace, journalPath);
     }
 
+    /// <summary>
+    /// Unloads the plugin without waiting for anything: on FM's main thread a wait stops the tick
+    /// that would end it, and the game freezes. What the worker is in the middle of is told that
+    /// the plugin is unloading and is left to end on its own.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
@@ -183,10 +192,21 @@ internal sealed class PluginRuntime : IDisposable
         }
 
         _disposed = true;
-        _uiHost.Dispose();
-        _worker.Dispose();
-        _search.Dispose();
+
+        // FM is touched on its main thread only. From any other thread the UI and FM's search stay
+        // as they are: they cannot be reached from here, and nothing may wait for the thread that can.
+        if (_dispatcher.IsMainThread)
+        {
+            _uiHost.Dispose();
+            _search.Dispose();
+        }
+
+        // No tick answers the worker from here on, so whatever it still asks of the main thread
+        // must fail at once. That has to hold before the reads it waits for are abandoned, because
+        // an operation whose read failed goes on to its next call.
+        _dispatcher.Stop();
         _host.Dispose();
+        _worker.Dispose();
         (_trace as IDisposable)?.Dispose();
     }
 }

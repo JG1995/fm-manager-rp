@@ -38,7 +38,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private string? _lookFailure;
     private ExistingPersonSelectorController? _selector;
     private NativeExistingPersonSelectorView? _selectorView;
-    private volatile bool _disposed;
+    private bool _disposed;
 
     /// <param name="openSearch">Opens the person search of one selector; the selector disposes it when it closes.</param>
     /// <param name="apply">

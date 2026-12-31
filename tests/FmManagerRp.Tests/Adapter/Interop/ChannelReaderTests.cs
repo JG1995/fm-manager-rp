@@ -363,13 +363,49 @@ public sealed class ChannelReaderTests
         reader.Tick();
         var second = reader.Begin(Requests("Surname"));
 
-        reader.Abandon();
+        reader.Abandon(releaseChannels: true);
 
         Assert.True(first.IsCompleted);
         Assert.True(second.IsCompleted);
         Assert.Equal(ChannelAnswerStatus.Failed, first.Answers.Single().Status);
         Assert.Equal(ChannelAnswerStatus.Failed, second.Answers.Single().Status);
         Assert.Equal(_gateway.Opened.Select(open => open.Key), _gateway.Closed);
+    }
+
+    [Fact]
+    public void Abandon_AwayFromTheGamesThread_FailsEveryPendingRead_WithoutCallingTheGame()
+    {
+        var reader = NewReader();
+        var first = reader.Begin(Requests("Name"));
+        reader.Tick();
+        var key = _gateway.Opened.Single().Key;
+        var second = reader.Begin(Requests("Surname"));
+
+        reader.Abandon(releaseChannels: false);
+
+        Assert.True(first.IsCompleted);
+        Assert.True(second.IsCompleted);
+        Assert.Equal(ChannelAnswerStatus.Failed, first.Answers.Single().Status);
+        Assert.Equal(ChannelAnswerStatus.Failed, second.Answers.Single().Status);
+        Assert.Empty(_gateway.Closed);
+        Assert.False(reader.Expects(key));
+    }
+
+    [Fact]
+    public void Begin_AfterAbandon_IsAnsweredAtOnce_BecauseNoTickWillComeForIt()
+    {
+        var reader = NewReader();
+        reader.Abandon(releaseChannels: true);
+
+        var read = reader.Begin(Requests("Name", "Surname"));
+
+        Assert.True(read.IsCompleted);
+        Assert.All(read.Answers, answer => Assert.Equal(ChannelAnswerStatus.Failed, answer.Status));
+        Assert.All(
+            read.Answers,
+            answer => Assert.Equal("The read was abandoned because the plugin is unloading.", answer.Error));
+        reader.Tick();
+        Assert.Empty(_gateway.Opened);
     }
 
     [Fact]

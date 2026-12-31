@@ -7,10 +7,13 @@ namespace FmManagerRp.Adapter.Threading;
 
 public sealed class MainThreadDispatcher : IMainThreadDispatcher
 {
+    private const string Stopped = "The plugin is unloading; FM is not called any more.";
+
     private volatile int _mainThreadId;
+    private volatile bool _stopped;
     private readonly TimeSpan _invokeTimeout;
     private readonly object _gate = new();
-    private readonly Queue<Action> _queue = new();
+    private readonly Queue<(Action Run, Action? Abandon)> _queue = new();
 
     public MainThreadDispatcher(TimeSpan? invokeTimeout = null)
     {
@@ -26,12 +29,36 @@ public sealed class MainThreadDispatcher : IMainThreadDispatcher
     /// </summary>
     public void BindToCurrentThread() => _mainThreadId = Environment.CurrentManagedThreadId;
 
+    /// <summary>
+    /// Ends the dispatcher when the plugin unloads. No tick pumps it afterwards, so nothing may
+    /// wait for one: a call that is waiting fails at once, as does every later
+    /// <see cref="Invoke{T}"/>, and posted work is dropped. May be called from any thread.
+    /// </summary>
+    public void Stop()
+    {
+        (Action Run, Action? Abandon)[] dropped;
+        lock (_gate)
+        {
+            _stopped = true;
+            dropped = _queue.ToArray();
+            _queue.Clear();
+        }
+
+        foreach (var (_, abandon) in dropped)
+        {
+            abandon?.Invoke();
+        }
+    }
+
     public void Post(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
         lock (_gate)
         {
-            _queue.Enqueue(action);
+            if (!_stopped)
+            {
+                _queue.Enqueue((action, null));
+            }
         }
     }
 
@@ -40,13 +67,18 @@ public sealed class MainThreadDispatcher : IMainThreadDispatcher
         ArgumentNullException.ThrowIfNull(callback);
         if (IsMainThread)
         {
-            return callback();
+            return _stopped ? throw new InvalidOperationException(Stopped) : callback();
         }
 
         var call = new PendingCall<T>(callback);
         lock (_gate)
         {
-            _queue.Enqueue(call.Run);
+            if (_stopped)
+            {
+                throw new InvalidOperationException(Stopped);
+            }
+
+            _queue.Enqueue((call.Run, () => call.Abandon(new InvalidOperationException(Stopped))));
         }
 
         if (!call.Wait(_invokeTimeout) && call.Cancel())
@@ -84,7 +116,7 @@ public sealed class MainThreadDispatcher : IMainThreadDispatcher
                 return false;
             }
 
-            action = _queue.Dequeue();
+            action = _queue.Dequeue().Run;
             return true;
         }
     }
@@ -146,6 +178,15 @@ public sealed class MainThreadDispatcher : IMainThreadDispatcher
 
                 _state = PendingState.Cancelled;
                 return true;
+            }
+        }
+
+        /// <summary>Ends the wait of a call that has not started with <paramref name="reason"/>; one that has started ends on its own.</summary>
+        public void Abandon(Exception reason)
+        {
+            if (Cancel())
+            {
+                _completion.SetException(reason);
             }
         }
 

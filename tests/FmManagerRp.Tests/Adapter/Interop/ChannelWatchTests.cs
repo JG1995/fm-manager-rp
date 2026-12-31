@@ -161,9 +161,25 @@ public sealed class ChannelWatchTests
         reader.Watch(Requests("Name"), _updates.Add);
         reader.Tick();
 
-        reader.Abandon();
+        reader.Abandon(releaseChannels: true);
 
         Assert.Equal(_gateway.Opened.Select(open => open.Key), _gateway.Closed);
+    }
+
+    [Fact]
+    public void Watch_AfterAbandon_OpensNothing_AndReportsNothing()
+    {
+        var reader = NewReader();
+        reader.Abandon(releaseChannels: true);
+
+        var watch = reader.Watch(Requests("Name"), _updates.Add);
+        watch.Write(0, InteropValue.FromString("al"));
+        reader.Tick();
+
+        // A watch is told what FM sends on the game's thread; nothing is told from the thread that asked.
+        Assert.Empty(_gateway.Opened);
+        Assert.Empty(_gateway.Written);
+        Assert.Empty(_updates);
     }
 
     private ChannelReader NewReader() => new(_gateway, _clock.Read);

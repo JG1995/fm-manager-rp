@@ -289,6 +289,91 @@ public sealed class MainThreadDispatcherTests
     }
 
     [Fact]
+    public void Stop_FailsACallThatIsWaitingForATick_AtOnce_AndNeverRunsIt()
+    {
+        // The timeout is far away: only the stop can end the wait within the test.
+        var dispatcher = new MainThreadDispatcher(TimeSpan.FromMinutes(5));
+        using var asking = new ManualResetEventSlim();
+        var executed = false;
+        Exception? error = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                asking.Set();
+                dispatcher.Invoke(() => executed = true);
+            }
+            catch (Exception exception)
+            {
+                error = exception;
+            }
+        });
+        worker.Start();
+        Assert.True(asking.Wait(TimeSpan.FromSeconds(10)));
+        Thread.Sleep(50);
+
+        dispatcher.Stop();
+
+        Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+        var stopped = Assert.IsType<InvalidOperationException>(error);
+        Assert.Equal("The plugin is unloading; FM is not called any more.", stopped.Message);
+        Assert.Equal(0, dispatcher.Pump());
+        Assert.False(executed);
+    }
+
+    [Fact]
+    public void Invoke_AfterStop_FailsAtOnce_OnAWorkerAndOnTheMainThread()
+    {
+        var dispatcher = new MainThreadDispatcher(TimeSpan.FromMinutes(5));
+        var executed = 0;
+        Exception? error = null;
+        dispatcher.Stop();
+
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                dispatcher.Invoke(() => executed++);
+            }
+            catch (Exception exception)
+            {
+                error = exception;
+            }
+        });
+        worker.Start();
+
+        Assert.True(worker.Join(TimeSpan.FromSeconds(10)));
+        Assert.IsType<InvalidOperationException>(error);
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Invoke(() => executed++));
+        Assert.Equal(0, executed);
+    }
+
+    [Fact]
+    public void Stop_DropsPostedWork_BeforeAndAfter()
+    {
+        var dispatcher = new MainThreadDispatcher();
+        var executed = 0;
+        dispatcher.Post(() => executed++);
+
+        dispatcher.Stop();
+        dispatcher.Post(() => executed++);
+
+        Assert.Equal(0, dispatcher.Pump());
+        Assert.Equal(0, executed);
+    }
+
+    [Fact]
+    public void Stop_Twice_IsHarmless()
+    {
+        var dispatcher = new MainThreadDispatcher();
+
+        dispatcher.Stop();
+        dispatcher.Stop();
+
+        Assert.Equal(0, dispatcher.Pump());
+    }
+
+    [Fact]
     public void Post_NullAction_Throws()
     {
         var dispatcher = new MainThreadDispatcher();

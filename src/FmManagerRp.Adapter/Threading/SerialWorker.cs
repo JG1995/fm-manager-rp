@@ -20,7 +20,7 @@ public sealed class SerialWorker : IBackgroundRunner, IDisposable
     private readonly BlockingCollection<Action> _queue = new();
     private readonly Action<Exception> _onFailure;
     private readonly Thread _thread;
-    private volatile bool _disposed;
+    private int _disposed;
 
     public SerialWorker(string name, Action<Exception>? onFailure = null)
     {
@@ -29,10 +29,12 @@ public sealed class SerialWorker : IBackgroundRunner, IDisposable
         _thread.Start();
     }
 
+    private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
     public void Run(Action work)
     {
         ArgumentNullException.ThrowIfNull(work);
-        if (_disposed)
+        if (IsDisposed)
         {
             return;
         }
@@ -47,30 +49,31 @@ public sealed class SerialWorker : IBackgroundRunner, IDisposable
         }
     }
 
-    /// <summary>Stops taking work, lets the work already queued finish, and ends the thread.</summary>
+    /// <summary>
+    /// Stops the worker without waiting for it. Work that has not started is dropped. The work that
+    /// is running is left to end on its own, because it may be waiting for a game tick that the
+    /// caller is holding up; the thread ends after it.
+    /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            return;
+            _queue.CompleteAdding();
         }
-
-        _disposed = true;
-        _queue.CompleteAdding();
-        if (Thread.CurrentThread != _thread)
-        {
-            _thread.Join(TimeSpan.FromSeconds(5));
-        }
-
-        _queue.Dispose();
     }
 
     private void Work()
     {
         try
         {
+            // The queue is read to its end, which comes once the worker is disposed.
             foreach (var work in _queue.GetConsumingEnumerable())
             {
+                if (IsDisposed)
+                {
+                    continue;
+                }
+
                 try
                 {
                     work();
@@ -89,9 +92,11 @@ public sealed class SerialWorker : IBackgroundRunner, IDisposable
                 }
             }
         }
-        catch (ObjectDisposedException)
+        finally
         {
-            // Disposed after the join timed out; nothing is left to run.
+            // Only this thread lets go of the queue, and only after its last read of it, so work
+            // that is still running when the worker is disposed never meets a disposed queue.
+            _queue.Dispose();
         }
     }
 }
