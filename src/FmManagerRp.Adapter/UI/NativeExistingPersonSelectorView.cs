@@ -62,7 +62,7 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
         _inPreview = snapshot.Mode is SelectorMode.Preview or SelectorMode.Confirming;
         _ui.SetDisplayed(_search, !_inPreview && snapshot.Mode != SelectorMode.Unavailable);
         Show(_error, snapshot.Error);
-        Show(_message, MessageFor(snapshot));
+        Show(_message, snapshot.Message);
         RenderResults(snapshot);
         RenderPreview(snapshot.Preview);
         _ui.SetDisplayed(_back, _inPreview);
@@ -86,15 +86,6 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
 
         _closed = true;
     }
-
-    private static string? MessageFor(SelectorSnapshot snapshot) => snapshot.Mode switch
-    {
-        SelectorMode.Searching => "Searching…",
-        SelectorMode.LoadingPreview => "Reading the selected person…",
-        SelectorMode.Confirming => "Checking the selected person…",
-        SelectorMode.Preview => "Confirm to fill manager creation from this person.",
-        _ => snapshot.Message,
-    };
 
     private object Build()
     {

@@ -101,7 +101,7 @@ public sealed class PersonSelectorSessionTests
         Assert.True(snapshot.IsBusy);
         Assert.Equal("  Sørensen ", snapshot.SearchText);
         Assert.Empty(snapshot.Results);
-        Assert.Null(snapshot.Message);
+        Assert.Equal("Searching…", snapshot.Message);
         Assert.Null(snapshot.Error);
         var request = Assert.IsType<SearchRequest>(session.TakeRequest());
         Assert.Equal("Sørensen", request.Query);
@@ -402,6 +402,37 @@ public sealed class PersonSelectorSessionTests
         Assert.NotEqual(blank.Message, noResult.Message);
         Assert.True(emptyHistory.Preview!.PlayingHistoryIsEmpty);
         Assert.True(emptyHistory.Preview.NonPlayingHistoryIsEmpty);
+    }
+
+    [Fact]
+    public void Message_SaysWhatTheSelectorWaitsFor_AndWhatConfirmingDoes()
+    {
+        var messages = SessionsInEveryState().ToDictionary(state => state.State, state => state.Session.Snapshot.Message);
+
+        Assert.Equal("Searching…", messages["Searching"]);
+        Assert.Equal("Reading the selected person…", messages["LoadingPreview"]);
+        Assert.Equal("Confirm to fill manager creation from this person.", messages["Preview"]);
+        Assert.Equal("Checking the selected person…", messages["Confirming"]);
+
+        // Where an error says everything, nothing is added to it.
+        Assert.Null(messages["SearchFailed"]);
+        Assert.Null(messages["Unavailable"]);
+    }
+
+    [Fact]
+    public void Message_WhileAPreviewLoads_TakesThePlaceOfWhatWasSaidAboutTheResults_UntilTheyAreBack()
+    {
+        const string AboutTheResults = "Showing the first 1 matches. Refine the search to narrow them.";
+        var session = new PersonSelectorSession();
+        session.SetSearchText("search");
+        session.CompleteSearch(session.TakeRequest()!.Id, Found(true, Alex));
+        Assert.Equal(AboutTheResults, session.Snapshot.Message);
+
+        session.Execute(SelectorCommand.Activate);
+        Assert.Equal("Reading the selected person…", session.Snapshot.Message);
+
+        session.FailPreview(session.TakeRequest()!.Id, "FM did not answer.");
+        Assert.Equal(AboutTheResults, session.Snapshot.Message);
     }
 
     [Fact]

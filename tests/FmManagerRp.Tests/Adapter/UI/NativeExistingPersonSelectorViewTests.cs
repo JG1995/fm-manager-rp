@@ -103,6 +103,28 @@ public sealed class NativeExistingPersonSelectorViewTests
         Assert.Equal(new[] { "Cancel" }, dialog.Card.ShownButtons().Select(button => button.Label));
     }
 
+    [Theory]
+    [InlineData(SelectorMode.Browse)]
+    [InlineData(SelectorMode.Searching)]
+    [InlineData(SelectorMode.Results)]
+    [InlineData(SelectorMode.NoResults)]
+    [InlineData(SelectorMode.LoadingPreview)]
+    [InlineData(SelectorMode.Preview)]
+    [InlineData(SelectorMode.Confirming)]
+    public void Render_ShowsTheSessionsMessageAsItIs_WhateverTheMode(SelectorMode mode)
+    {
+        var dialog = new Dialog();
+
+        dialog.View.Render(Snapshot(mode, "What the session says."));
+
+        Assert.Equal("What the session says.", dialog.Message.Text);
+        Assert.True(dialog.Message.IsShown);
+
+        dialog.View.Render(Snapshot(mode, message: null));
+
+        Assert.False(dialog.Message.IsShown);
+    }
+
     [Fact]
     public void Searching_SaysSo_UntilTheResultsArrive()
     {
@@ -634,6 +656,20 @@ public sealed class NativeExistingPersonSelectorViewTests
     }
 
     /// <summary>The native view on a fake UI tree, driven by a real controller over fake ports.</summary>
+    private static SelectorSnapshot Snapshot(SelectorMode mode, string? message) =>
+        new(
+            mode,
+            "al",
+            Array.Empty<PersonSearchResult>(),
+            0,
+            SelectorFocus.SearchInput,
+            null,
+            message,
+            null,
+            Array.Empty<ExcludedPerson>(),
+            IsBusy: false,
+            Truncated: false);
+
     private sealed class Dialog
     {
         public Dialog(PersonSelectorSession? session = null, bool modalLayer = true)

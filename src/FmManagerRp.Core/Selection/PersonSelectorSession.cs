@@ -270,19 +270,24 @@ public sealed class PersonSelectorSession
     private static string OrDefault(string? error, string fallback) =>
         string.IsNullOrWhiteSpace(error) ? fallback : error;
 
+    /// <summary>What the selector says in its mode besides an error; null where the error says everything.</summary>
     private string? Message() => _mode switch
     {
         SelectorMode.Browse => BrowseHint,
+        SelectorMode.Searching => "Searching…",
         SelectorMode.NoResults => Sentences(
             _truncated ? NoEligibleAmongFirstMatchesMessage : NoResultsMessage,
             ExcludedPeople()),
-        SelectorMode.Results or SelectorMode.LoadingPreview => Sentences(
+        SelectorMode.Results => Sentences(
             _truncated
                 ? "Showing the first "
                     + _results.Count.ToString(CultureInfo.InvariantCulture)
                     + " matches. Refine the search to narrow them."
                 : null,
             ExcludedPeople()),
+        SelectorMode.LoadingPreview => "Reading the selected person…",
+        SelectorMode.Preview => "Confirm to fill manager creation from this person.",
+        SelectorMode.Confirming => "Checking the selected person…",
         _ => null,
     };
 
