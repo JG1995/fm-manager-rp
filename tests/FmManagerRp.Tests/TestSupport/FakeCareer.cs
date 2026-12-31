@@ -97,7 +97,7 @@ internal sealed class FakeCareer
     {
         foreach (var property in new[]
         {
-            "IsPersonFemale", "DateOfBirth", "NationOfBirth", "Nation", "SecondNationalityReference",
+            "IsPersonFemale", "DateOfBirth", "Nation", "SecondNationalityReference",
             "CityOfBirth", "JobString", "ContextJob", "CareerStatsPerSeason", "StaffHistory",
         })
         {

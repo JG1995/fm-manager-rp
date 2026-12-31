@@ -25,12 +25,22 @@ internal sealed class PersonProfileReader : IPersonProfilePort
     private readonly IGameInterop _interop;
     private readonly PersonDirectory _directory;
     private readonly PersonaSourceCache _personaSources;
+    private readonly IReadOnlyList<string> _traceProbes;
 
-    public PersonProfileReader(IGameInterop interop, PersonDirectory directory, PersonaSourceCache personaSources)
+    /// <param name="traceProbes">
+    /// Properties of the person to ask besides the ones the record is built from. Their answers are
+    /// never looked at: asking is what puts them into the interop trace.
+    /// </param>
+    public PersonProfileReader(
+        IGameInterop interop,
+        PersonDirectory directory,
+        PersonaSourceCache personaSources,
+        IReadOnlyList<string>? traceProbes = null)
     {
         _interop = interop ?? throw new ArgumentNullException(nameof(interop));
         _directory = directory ?? throw new ArgumentNullException(nameof(directory));
         _personaSources = personaSources ?? throw new ArgumentNullException(nameof(personaSources));
+        _traceProbes = traceProbes ?? Array.Empty<string>();
     }
 
     public CreationReadResult<PersonRecord> ReadPerson(int uid, int? recordHint)
@@ -97,7 +107,7 @@ internal sealed class PersonProfileReader : IPersonProfilePort
         }
     }
 
-    private static ReadStage AskProfile(FmReference person)
+    private ReadStage AskProfile(FmReference person)
     {
         var stage = new ReadStage();
         LivePerson.AskIdentity(stage, person);
@@ -106,10 +116,6 @@ internal sealed class PersonProfileReader : IPersonProfilePort
 
         // FM's own copy of the date goes back into FM's date control unchanged.
         stage.Add(person, SelectionContract.Person.DateOfBirth, keepNative: true);
-
-        // No detail shows the nation of birth. Its answer is still asked for, which puts it in the
-        // interop trace next to the other values manager creation has a field for.
-        stage.Add(person, SelectionContract.Person.NationOfBirth);
         stage.Add(person, SelectionContract.Person.Nation);
         stage.Add(person, SelectionContract.Person.SecondNationalityReference);
         stage.Add(person, SelectionContract.Person.CityOfBirth);
@@ -118,6 +124,11 @@ internal sealed class PersonProfileReader : IPersonProfilePort
         stage.Add(person, SelectionContract.Person.ContextJob);
         stage.Add(person, SelectionContract.Person.CareerStatsPerSeason);
         stage.Add(person, SelectionContract.Person.StaffHistory);
+        foreach (var probe in _traceProbes)
+        {
+            stage.Add(person, probe);
+        }
+
         return stage;
     }
 

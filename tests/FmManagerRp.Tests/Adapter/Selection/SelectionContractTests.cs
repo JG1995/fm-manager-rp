@@ -63,7 +63,6 @@ public sealed class SelectionContractTests
     [InlineData("FM.UI.PersonReference", "IsVirtual")]
     [InlineData("FM.UI.PersonReference", "Regenerated")]
     [InlineData("FM.UI.PersonReference", "IsPersonFemale")]
-    [InlineData("FM.UI.PersonReference", "NationOfBirth")]
     [InlineData("FM.UI.PersonReference", "SecondNationalityReference")]
     [InlineData("FM.UI.PersonReference", "ContextJob")]
     [InlineData("FM.UI.PersonReference", "CareerStatsPerSeason")]
@@ -106,6 +105,17 @@ public sealed class SelectionContractTests
         Assert.All(interop.Watches, watch => Assert.Equal("FM.UI.SearchReference", watch.Target.TypeName));
         Assert.Equal(new[] { (SelectionContract.Search.ResetEvent, FakeCareer.Search) }, interop.Events);
         Assert.Empty(interop.CallsFromWatchCallbacks);
+    }
+
+    [Fact]
+    public void TraceProbes_AreAskedForTheTraceOnly_AndCompatibilityDoesNotDependOnThem()
+    {
+        Assert.Equal(
+            new[] { "NationOfBirth", "HistorySummaryByTeam", "JobHistory", "ManagerHistory", "CareerStatsPerSeasonLeagueOnly" },
+            SelectionContract.Person.TraceProbes);
+        Assert.DoesNotContain(
+            SelectionContract.RequiredMembers,
+            member => member.TypeName == SelectionContract.Person.Type && SelectionContract.Person.TraceProbes.Contains(member.Member));
     }
 
     [Fact]

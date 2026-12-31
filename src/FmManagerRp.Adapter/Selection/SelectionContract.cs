@@ -47,7 +47,6 @@ internal static class SelectionContract
             Person.IsRetired,
             Person.IsPersonFemale,
             Person.DateOfBirth,
-            Person.NationOfBirth,
             Person.Nation,
             Person.SecondNationalityReference,
             Person.CityOfBirth,
@@ -137,7 +136,6 @@ internal static class SelectionContract
         public const string IsRetired = "IsRetired";
         public const string IsPersonFemale = "IsPersonFemale";
         public const string DateOfBirth = "DateOfBirth";
-        public const string NationOfBirth = "NationOfBirth";
         public const string Nation = "Nation";
         public const string SecondNationalityReference = "SecondNationalityReference";
         public const string CityOfBirth = "CityOfBirth";
@@ -150,6 +148,21 @@ internal static class SelectionContract
 
         /// <summary>The non-playing history: one row a job.</summary>
         public const string StaffHistory = "StaffHistory";
+
+        /// <summary>
+        /// Properties no read uses, asked only while the interop trace is on so that their answers
+        /// reach it: the nation of birth, and the history lists besides the two the preview reads.
+        /// Which of them each kind of person answers can only be seen in a running game. They are
+        /// not required members, and compatibility does not depend on them.
+        /// </summary>
+        public static IReadOnlyList<string> TraceProbes { get; } = new[]
+        {
+            "NationOfBirth",
+            "HistorySummaryByTeam",
+            "JobHistory",
+            "ManagerHistory",
+            "CareerStatsPerSeasonLeagueOnly",
+        };
     }
 
     public static class Job
