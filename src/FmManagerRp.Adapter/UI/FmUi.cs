@@ -1,561 +1,263 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using FmManagerRp.Adapter.Fm;
 
 namespace FmManagerRp.Adapter.UI;
 
+/// <summary>
+/// The things the plugin does with FM's UI Toolkit tree. Elements are FM's own objects: they are
+/// only ever passed back in. Every call is made on the game's main thread.
+/// </summary>
 internal interface IFmUi
 {
+    /// <summary>The root of the UI document FM's screens hang under, or null while there is none.</summary>
     object? FindRootVisualElement();
 
-    object CreateVisualElement();
+    object CreateElement();
 
-    object CreateLabel(string text);
+    /// <summary>A text in FM's own text control.</summary>
+    object CreateText(string text);
 
-    object CreateButton(string text, Action onClick);
+    /// <summary>An empty button of FM's own kind; its label is added as a child, as FM's buttons have theirs.</summary>
+    object CreateButton(Action onClick);
 
-    object CreateTextField(string value);
+    object CreateTextField(Action<string> onChanged);
 
     object CreateScrollView();
 
     void Add(object parent, object child);
 
-    void Clear(object element);
+    void Insert(object parent, int index, object child);
 
     void Remove(object element);
 
-    void Focus(object element);
+    void Clear(object element);
+
+    /// <summary>The first descendant with that name, or null.</summary>
+    object? Find(object element, string name);
+
+    object? Parent(object element);
+
+    IReadOnlyList<object> Children(object element);
+
+    /// <summary>The position of <paramref name="child"/> among the children of <paramref name="parent"/>, or -1.</summary>
+    int IndexOf(object parent, object child);
+
+    /// <summary>Whether the element is part of a tree that is on screen.</summary>
+    bool IsAttached(object element);
+
+    string Name(object element);
+
+    void SetName(object element, string name);
+
+    void AddClass(object element, string className);
+
+    void SetClass(object element, string className, bool enabled);
+
+    void SetText(object text, string value);
 
     void SetEnabled(object element, bool enabled);
 
-    void SubscribeKeyDown(object element, Action<string, bool> onKey);
+    /// <summary>Shows the element or takes it out of the layout.</summary>
+    void SetDisplayed(object element, bool displayed);
 
-    void SubscribeTextField(object element, Action<string> onChanged);
+    /// <summary>Lays the element over the whole of its parent.</summary>
+    void Fill(object element);
 
-    void SetText(object element, string text);
+    void SetWidth(object element, float pixels);
 
-    object GetElementProperty(object target, string name);
+    void SetMaxHeight(object element, float percent);
 
-    void StyleLength(object element, string property, float value, bool percent = false);
+    void Focus(object element);
 
-    void StyleEnum(object element, string property, string enumTypeName, string enumValue);
+    void ScrollTo(object scrollView, object child);
+
+    /// <summary>
+    /// Sees every key pressed while the focus is inside the element, before the focused control
+    /// does. A key the handler says it handled goes no further.
+    /// </summary>
+    void OnKeyDown(object element, Func<string, bool> onKey);
 }
 
-/// <summary>Resolved FM27 UI Toolkit types and small reflection helpers for native controls.</summary>
+/// <summary>FM's UI Toolkit, called by reflection through the members <see cref="FmUiTypes"/> resolved.</summary>
 internal sealed class FmUi : IFmUi
 {
-    private const BindingFlags Instance = BindingFlags.Public | BindingFlags.Instance;
-    private const BindingFlags Static = BindingFlags.Public | BindingFlags.Static;
+    private readonly FmUiTypes _types;
 
-    private readonly Type _visualElementType;
-    private readonly Type _labelType;
-    private readonly Type _buttonType;
-    private readonly Type _textFieldType;
-    private readonly Type _scrollViewType;
-    private readonly Type _styleInterfaceType;
-    private readonly Type _lengthType;
-    private readonly Type _lengthUnitType;
-    private readonly Type _styleLengthType;
-    private readonly Type _styleFloatType;
-    private readonly Type _styleEnumOpenType;
-    private readonly Type _trickleDownType;
-    private readonly Type _eventCallbackOpenType;
-    private readonly Type _keyDownEventType;
-    private readonly Type _changeEventOpenType;
-    private readonly Type _objectType;
-
-    private FmUi()
+    public FmUi(FmUiTypes types)
     {
-        _visualElementType = Find("UnityEngine.UIElements.VisualElement");
-        _labelType = Find("UnityEngine.UIElements.Label");
-        _buttonType = Find("UnityEngine.UIElements.Button");
-        _textFieldType = Find("UnityEngine.UIElements.TextField");
-        _scrollViewType = Find("UnityEngine.UIElements.ScrollView");
-        _styleInterfaceType = Find("UnityEngine.UIElements.IStyle");
-        _lengthType = Find("UnityEngine.UIElements.Length");
-        _lengthUnitType = Find("UnityEngine.UIElements.LengthUnit");
-        _styleLengthType = Find("UnityEngine.UIElements.StyleLength");
-        _styleFloatType = Find("UnityEngine.UIElements.StyleFloat");
-        _styleEnumOpenType = Find("UnityEngine.UIElements.StyleEnum`1");
-        _trickleDownType = Find("UnityEngine.UIElements.TrickleDown");
-        _eventCallbackOpenType = Find("UnityEngine.UIElements.EventCallback`1");
-        _keyDownEventType = Find("UnityEngine.UIElements.KeyDownEvent");
-        _changeEventOpenType = Find("UnityEngine.UIElements.ChangeEvent`1");
-        _objectType = FmAssemblies.TryFind("UnityEngine.CoreModule", "UnityEngine.Object")
-            ?? throw new InvalidOperationException("UnityEngine.Object is unavailable.");
-    }
-
-    public static FmUi? TryCreate()
-    {
-        try
-        {
-            return new FmUi();
-        }
-        catch (Exception)
-        {
-            return null;
-        }
+        _types = types ?? throw new ArgumentNullException(nameof(types));
     }
 
     public object? FindRootVisualElement()
     {
-        try
+        // FM draws through one document; where there are more, its screens are in the largest.
+        object? root = null;
+        var mostChildren = -1;
+        var documentType = _types.Il2CppTypeOf.Invoke(null, new object[] { _types.Document });
+        var documents = _types.FindObjectsOfType.Invoke(null, new[] { documentType });
+        foreach (var found in Il2CppSequence.Enumerate(documents))
         {
-            var documentType = FmAssemblies.TryFind("UnityEngine.UIElementsModule", "UnityEngine.UIElements.UIDocument");
-            if (documentType is null)
+            var document = _types.AsDocument.Invoke(found, null);
+            var candidate = document is null ? null : _types.DocumentRoot.Invoke(document, null);
+            if (candidate is null)
             {
-                return null;
+                continue;
             }
 
-            var il2cppType = ToIl2CppType(documentType);
-            if (il2cppType is null)
+            var children = (int)_types.ChildCount.Invoke(candidate, null)!;
+            if (children > mostChildren)
             {
-                return null;
+                root = candidate;
+                mostChildren = children;
             }
-
-            var documents = new List<object>();
-            foreach (var method in _objectType.GetMethods(Static).Where(method =>
-                (method.Name == "FindObjectsOfType" || method.Name == "FindObjectsByType")
-                && method.GetParameters().Length >= 1
-                && (method.GetParameters()[0].ParameterType == typeof(Type)
-                    || method.GetParameters()[0].ParameterType.IsInstanceOfType(il2cppType))))
-            {
-                try
-                {
-                    var parameters = method.GetParameters();
-                    var arguments = new object?[parameters.Length];
-                    arguments[0] = parameters[0].ParameterType == typeof(Type) ? documentType : il2cppType;
-                    for (var index = 1; index < parameters.Length; index++)
-                    {
-                        arguments[index] = parameters[index].ParameterType.IsValueType
-                            ? Activator.CreateInstance(parameters[index].ParameterType)
-                            : null;
-                    }
-
-                    documents.AddRange(Il2CppSequence.Enumerate(method.Invoke(null, arguments)));
-                }
-                catch (Exception)
-                {
-                    // Try the next discovery method.
-                }
-            }
-
-            if (documents.Count == 0)
-            {
-                var resources = FmAssemblies.TryFind("UnityEngine.CoreModule", "UnityEngine.Resources");
-                var findAll = resources?.GetMethods(Static)
-                    .FirstOrDefault(method => method.Name == "FindObjectsOfTypeAll"
-                        && method.GetParameters().Length == 1
-                        && (method.GetParameters()[0].ParameterType == typeof(Type)
-                            || method.GetParameters()[0].ParameterType.IsInstanceOfType(il2cppType)));
-                if (findAll is not null)
-                {
-                    try
-                    {
-                        var parameters = findAll.GetParameters();
-                        var argument = parameters[0].ParameterType == typeof(Type) ? (object)documentType : il2cppType;
-                        documents.AddRange(Il2CppSequence.Enumerate(findAll.Invoke(null, new object[] { argument })));
-                    }
-                    catch (Exception)
-                    {
-                        // No roots found below.
-                    }
-                }
-            }
-
-            object? best = null;
-            var bestChildren = -1;
-            foreach (var candidate in documents)
-            {
-                if (candidate is null)
-                {
-                    continue;
-                }
-
-                var document = CastToDocument(candidate, documentType);
-                if (document is null)
-                {
-                    continue;
-                }
-
-                object? root;
-                try
-                {
-                    root = GetProperty(document, "rootVisualElement");
-                }
-                catch (Exception)
-                {
-                    root = null;
-                }
-
-                if (root is null)
-                {
-                    continue;
-                }
-
-                var children = GetInt(root, "childCount");
-                if (children > bestChildren)
-                {
-                    best = root;
-                    bestChildren = children;
-                }
-            }
-
-            return best;
         }
-        catch (Exception)
-        {
-            return null;
-        }
+
+        return root;
     }
 
-    private static object? CastToDocument(object candidate, Type documentType)
+    public object CreateElement() => _types.NewElement.Invoke(null);
+
+    public object CreateText(string text)
     {
-        if (documentType.IsInstanceOfType(candidate))
-        {
-            return candidate;
-        }
-
-        var tryCast = candidate.GetType().GetMethods(Instance)
-            .FirstOrDefault(method => method.Name == "TryCast"
-                && method.IsGenericMethodDefinition
-                && method.GetParameters().Length == 0);
-        if (tryCast is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            return tryCast.MakeGenericMethod(documentType).Invoke(candidate, null);
-        }
-        catch (Exception)
-        {
-            return null;
-        }
+        var element = _types.NewText.Invoke(null);
+        SetText(element, text);
+        return element;
     }
 
-    private static object? ToIl2CppType(Type managedType)
+    public object CreateButton(Action onClick)
     {
-        var il2CppType = FmAssemblies.TryFind("Il2CppInterop.Runtime", "Il2CppInterop.Runtime.Il2CppType");
-        var from = il2CppType?.GetMethod("From", Static, null, new[] { typeof(Type) }, null);
-        if (from is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            return from.Invoke(null, new object[] { managedType });
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
-    public object CreateVisualElement() => New(_visualElementType);
-
-    public object CreateLabel(string text)
-    {
-        var label = New(_labelType);
-        SetProperty(label, "text", text);
-        return label;
-    }
-
-    public object CreateButton(string text, Action onClick)
-    {
-        var button = New(_buttonType);
-        SetProperty(button, "text", text);
-        SubscribeClick(button, onClick);
+        var button = _types.NewButton.Invoke(null);
+        _types.AddClicked.Invoke(button, new[] { _types.ToClickHandler.Invoke(null, new object[] { onClick }) });
         return button;
     }
 
-    public object CreateTextField(string value)
+    public object CreateTextField(Action<string> onChanged)
     {
-        var field = New(_textFieldType);
-        SetText(field, value);
+        var field = _types.NewTextField.Invoke(null);
+        Listen(
+            field,
+            _types.TextChanged,
+            _types.BubbleUp,
+            changed => onChanged(_types.ChangedText.Invoke(changed, null) as string ?? string.Empty));
         return field;
     }
 
-    public object CreateScrollView() => New(_scrollViewType);
+    public object CreateScrollView() => _types.NewScrollView.Invoke(null);
 
-    public void Add(object parent, object child)
+    public void Add(object parent, object child) => _types.Add.Invoke(parent, new[] { child });
+
+    public void Insert(object parent, int index, object child) =>
+        _types.Insert.Invoke(parent, new[] { index, child });
+
+    public void Remove(object element) => _types.RemoveFromHierarchy.Invoke(element, null);
+
+    public void Clear(object element) => _types.Clear.Invoke(element, null);
+
+    public object? Find(object element, string name) =>
+        _types.Query.Invoke(null, new[] { element, name, null });
+
+    public object? Parent(object element) => _types.Parent.Invoke(element, null);
+
+    public IReadOnlyList<object> Children(object element)
     {
-        var add = _visualElementType.GetMethod("Add", Instance, null, new[] { _visualElementType }, null)
-            ?? _visualElementType.GetMethod("Add", Instance);
-        add?.Invoke(parent, new[] { child });
-    }
-
-    public void Clear(object element) =>
-        _visualElementType.GetMethod("Clear", Instance, null, Type.EmptyTypes, null)?.Invoke(element, null);
-
-    public void Remove(object element) =>
-        _visualElementType.GetMethod("RemoveFromHierarchy", Instance, null, Type.EmptyTypes, null)?.Invoke(element, null);
-
-    public void Focus(object element)
-    {
-        try
+        var count = (int)_types.ChildCount.Invoke(element, null)!;
+        var children = new List<object>(count);
+        for (var index = 0; index < count; index++)
         {
-            _visualElementType.GetMethod("Focus", Instance, null, Type.EmptyTypes, null)?.Invoke(element, null);
-        }
-        catch (Exception)
-        {
-            // Focus can be refused before the element is attached to a panel.
-        }
-    }
-
-    public void SetEnabled(object element, bool enabled)
-    {
-        try
-        {
-            _visualElementType.GetMethod("SetEnabled", Instance, null, new[] { typeof(bool) }, null)
-                ?.Invoke(element, new object[] { enabled });
-        }
-        catch (Exception)
-        {
-            // Best effort; the view still renders the state.
-        }
-    }
-
-    public static void SubscribeClick(object element, Action onClick)
-    {
-        var eventInfo = element.GetType().GetEvent("clicked", BindingFlags.Public | BindingFlags.Instance);
-        if (eventInfo is not null)
-        {
-            try
+            if (_types.ChildAt.Invoke(element, new object[] { index }) is { } child)
             {
-                eventInfo.AddEventHandler(element, (Delegate)CreateDelegate(eventInfo.EventHandlerType!, onClick));
-                return;
-            }
-            catch (Exception)
-            {
-                // Fall through to the add_clicked method.
+                children.Add(child);
             }
         }
 
-        var add = element.GetType().GetMethod("add_clicked", Instance);
-        if (add is null)
-        {
-            return;
-        }
-
-        var handler = add.GetParameters()[0].ParameterType;
-        var converted = CreateDelegate(handler, onClick);
-        add.Invoke(element, new[] { converted });
+        return children;
     }
 
-    public void SubscribeKeyDown(object element, Action<string, bool> onKey)
-    {
-        RegisterEvent(
-            element,
-            _keyDownEventType,
-            evt =>
-            {
-                var keyCode = GetProperty(evt, "keyCode");
-                var name = keyCode?.ToString() ?? string.Empty;
-                var shift = GetProperty(evt, "shiftKey") is bool value && value;
-                onKey(name, shift);
-            },
-            trickleDown: true);
-    }
+    public int IndexOf(object parent, object child) => (int)_types.IndexOf.Invoke(parent, new[] { child })!;
 
-    public void SubscribeTextField(object element, Action<string> onChanged)
-    {
-        var changeEventType = _changeEventOpenType.MakeGenericType(typeof(string));
-        RegisterEvent(
-            element,
-            changeEventType,
-            evt =>
-            {
-                var value = GetProperty(evt, "newValue") as string ?? GetTextFieldValue(element);
-                onChanged(value);
-            });
-    }
+    public bool IsAttached(object element) => _types.Panel.Invoke(element, null) is not null;
 
-    public static string GetTextFieldValue(object textField) =>
-        GetProperty(textField, "value") as string ?? string.Empty;
+    public string Name(object element) => _types.GetName.Invoke(element, null) as string ?? string.Empty;
 
-    public static void SetText(object element, string text)
-    {
-        var setWithoutNotify = element.GetType().GetMethod("SetValueWithoutNotify", Instance, null, new[] { typeof(string) }, null);
-        if (setWithoutNotify is not null)
-        {
-            setWithoutNotify.Invoke(element, new object[] { text });
-            return;
-        }
-
-        var textProperty = element.GetType().GetProperty("text", Instance);
-        if (textProperty is not null && textProperty.CanWrite && textProperty.PropertyType == typeof(string))
-        {
-            textProperty.SetValue(element, text);
-            return;
-        }
-
-        SetProperty(element, "value", text);
-    }
-
-    void IFmUi.SetText(object element, string text) => SetText(element, text);
-
-    public void StyleLength(object element, string property, float value, bool percent = false)
-    {
-        var style = GetProperty(element, "style");
-        if (style is null)
-        {
-            return;
-        }
-
-        var setter = _styleInterfaceType.GetMethod("set_" + property, Instance);
-        if (setter is null)
-        {
-            return;
-        }
-
-        var parameterType = setter.GetParameters()[0].ParameterType;
-        if (parameterType == _styleLengthType)
-        {
-            var unit = Enum.Parse(_lengthUnitType, percent ? "Percent" : "Pixel");
-            var length = Activator.CreateInstance(_lengthType, new[] { (object)value, unit })!;
-            var styleLength = Activator.CreateInstance(_styleLengthType, new[] { length })!;
-            setter.Invoke(style, new[] { styleLength });
-            return;
-        }
-
-        if (parameterType == _styleFloatType)
-        {
-            var styleFloat = Activator.CreateInstance(_styleFloatType, new[] { (object)value })!;
-            setter.Invoke(style, new[] { styleFloat });
-        }
-    }
-
-    public void StyleEnum(object element, string property, string enumTypeName, string enumValue)
-    {
-        var style = GetProperty(element, "style");
-        var enumType = FmAssemblies.TryFind("UnityEngine.UIElementsModule", "UnityEngine.UIElements." + enumTypeName);
-        if (style is null || enumType is null)
-        {
-            return;
-        }
-
-        var value = Enum.Parse(enumType, enumValue);
-        var styleEnum = Activator.CreateInstance(_styleEnumOpenType.MakeGenericType(enumType), new[] { value })!;
-        _styleInterfaceType.GetMethod("set_" + property, Instance)?.Invoke(style, new[] { styleEnum });
-    }
-
-    public object GetElementProperty(object target, string name) => GetProperty(target, name) ?? string.Empty;
+    public void SetName(object element, string name) => _types.SetName.Invoke(element, new object[] { name });
 
     public void AddClass(object element, string className) =>
-        _visualElementType.GetMethod("AddToClassList", Instance, null, new[] { typeof(string) }, null)
-            ?.Invoke(element, new object[] { className });
+        _types.AddToClassList.Invoke(element, new object[] { className });
 
-    private void RegisterEvent(object element, Type eventType, Action<object> handler, bool trickleDown = false)
+    public void SetClass(object element, string className, bool enabled) =>
+        _types.EnableInClassList.Invoke(element, new object[] { className, enabled });
+
+    public void SetText(object text, string value) => _types.SetText.Invoke(text, new object[] { value });
+
+    public void SetEnabled(object element, bool enabled) =>
+        _types.SetEnabled.Invoke(element, new object[] { enabled });
+
+    public void SetDisplayed(object element, bool displayed) =>
+        _types.SetDisplay.Invoke(
+            StyleOf(element),
+            new[] { _types.NewStyleDisplay.Invoke(new[] { displayed ? _types.DisplayFlex : _types.DisplayNone }) });
+
+    public void Fill(object element)
     {
-        var callbackType = _eventCallbackOpenType.MakeGenericType(eventType);
-        var thunkType = typeof(EventThunk<>).MakeGenericType(eventType);
-        var thunk = Activator.CreateInstance(thunkType)!;
-        thunkType.GetField(nameof(EventThunk<object>.Handler))!.SetValue(thunk, handler);
-        var invoke = thunkType.GetMethod(nameof(EventThunk<object>.Invoke), Instance)!;
-        var callback = CreateDelegate(callbackType, thunk, invoke);
-
-        var register = _visualElementType.GetMethods(Instance)
-            .Where(method => method.Name == "RegisterCallback" && method.IsGenericMethodDefinition)
-            .OrderBy(method => method.GetParameters().Length)
-            .FirstOrDefault();
-        if (register is null)
-        {
-            return;
-        }
-
-        var closed = register.MakeGenericMethod(eventType);
-        var parameters = closed.GetParameters();
-        var arguments = parameters.Length == 1
-            ? new[] { callback }
-            : new[] { callback, Enum.ToObject(_trickleDownType, trickleDown ? 1 : 0) };
-        closed.Invoke(element, arguments);
+        var style = StyleOf(element);
+        _types.SetPosition.Invoke(style, new[] { _types.NewStylePosition.Invoke(new[] { _types.PositionAbsolute }) });
+        _types.SetLeft.Invoke(style, new[] { Length(0, _types.Pixel) });
+        _types.SetTop.Invoke(style, new[] { Length(0, _types.Pixel) });
+        _types.SetWidth.Invoke(style, new[] { Length(100, _types.Percent) });
+        _types.SetHeight.Invoke(style, new[] { Length(100, _types.Percent) });
     }
 
-    private static object CreateDelegate(Type delegateType, Action callback)
+    public void SetWidth(object element, float pixels) =>
+        _types.SetWidth.Invoke(StyleOf(element), new[] { Length(pixels, _types.Pixel) });
+
+    public void SetMaxHeight(object element, float percent) =>
+        _types.SetMaxHeight.Invoke(StyleOf(element), new[] { Length(percent, _types.Percent) });
+
+    public void Focus(object element) => _types.Focus.Invoke(element, null);
+
+    public void ScrollTo(object scrollView, object child) => _types.ScrollTo.Invoke(scrollView, new[] { child });
+
+    public void OnKeyDown(object element, Func<string, bool> onKey) =>
+        Listen(
+            element,
+            _types.KeyDown,
+            _types.TrickleDown,
+            pressed =>
+            {
+                var key = _types.KeyCode.Invoke(pressed, null)?.ToString() ?? string.Empty;
+                if (onKey(key))
+                {
+                    _types.StopPropagation.Invoke(pressed, null);
+                }
+            });
+
+    private object StyleOf(object element) => _types.Style.Invoke(element, null)!;
+
+    private object Length(float value, object unit) =>
+        _types.NewStyleLength.Invoke(new[] { _types.NewLength.Invoke(new[] { value, unit }) });
+
+    private static void Listen(object element, FmUiTypes.EventBinding binding, object phase, Action<object> handler)
     {
-        try
-        {
-            return Delegate.CreateDelegate(delegateType, callback.Target, callback.Method);
-        }
-        catch (Exception)
-        {
-            return ConvertDelegate(delegateType, callback);
-        }
+        var listener = typeof(Listener<>).MakeGenericType(binding.Event);
+        var received = Delegate.CreateDelegate(
+            typeof(Action<>).MakeGenericType(binding.Event),
+            Activator.CreateInstance(listener, handler),
+            listener.GetMethod(nameof(Listener<object>.Receive))!);
+        binding.Register.Invoke(element, new[] { binding.ToCallback.Invoke(null, new object[] { received }), phase });
     }
 
-    private static object CreateDelegate(Type delegateType, object target, MethodInfo method)
+    /// <summary>Receives one kind of UI event with its own type, as the game's callback requires, and passes it on untyped.</summary>
+    private sealed class Listener<TEvent>
     {
-        try
-        {
-            return Delegate.CreateDelegate(delegateType, target, method);
-        }
-        catch (Exception)
-        {
-            var parameter = method.GetParameters().FirstOrDefault();
-            var managedType = parameter is null
-                ? typeof(Action)
-                : typeof(Action<>).MakeGenericType(parameter.ParameterType);
-            var managed = Delegate.CreateDelegate(managedType, target, method);
-            return ConvertDelegate(delegateType, managed);
-        }
-    }
+        private readonly Action<object> _handler;
 
-    private static object ConvertDelegate(Type delegateType, Delegate managed)
-    {
-        var convert = typeof(Il2CppInterop.Runtime.DelegateSupport)
-            .GetMethods(Static)
-            .First(method => method.Name == "ConvertDelegate" && method.IsGenericMethodDefinition);
-        return convert.MakeGenericMethod(delegateType).Invoke(null, new object[] { managed })!;
-    }
-
-    private static object New(Type type)
-    {
-        var constructor = type.GetConstructor(Instance, null, Type.EmptyTypes, null)
-            ?? throw new InvalidOperationException($"{type.Name} has no parameterless constructor.");
-        return constructor.Invoke(null);
-    }
-
-    private static object? GetProperty(object target, string name)
-    {
-        var property = target.GetType().GetProperty(name, Instance);
-        if (property is not null)
+        public Listener(Action<object> handler)
         {
-            return property.GetValue(target);
+            _handler = handler;
         }
 
-        var method = target.GetType().GetMethod("get_" + name, Instance, null, Type.EmptyTypes, null);
-        return method?.Invoke(target, null);
-    }
-
-    private static int GetInt(object target, string name) =>
-        GetProperty(target, name) is int value ? value : 0;
-
-    private static void SetProperty(object target, string name, object? value)
-    {
-        var property = target.GetType().GetProperty(name, Instance);
-        if (property is not null)
-        {
-            property.SetValue(target, value);
-            return;
-        }
-
-        var method = target.GetType().GetMethod("set_" + name, Instance);
-        method?.Invoke(target, new[] { value });
-    }
-
-    private static Type Find(string typeName) =>
-        FmAssemblies.TryFind("UnityEngine.UIElementsModule", typeName)
-        ?? throw new InvalidOperationException($"{typeName} is unavailable in this game build.");
-
-    private sealed class EventThunk<TEvent>
-    {
-        public Action<object> Handler = _ => { };
-
-        public void Invoke(TEvent evt) => Handler(evt!);
+        public void Receive(TEvent received) => _handler(received!);
     }
 }

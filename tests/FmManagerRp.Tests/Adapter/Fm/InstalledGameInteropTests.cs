@@ -14,6 +14,43 @@ namespace FmManagerRp.Tests.Adapter.Fm;
 public sealed class InstalledGameInteropTests
 {
     [GameInteropFact]
+    public void EveryUiMemberTheAdapterCalls_ResolvesInTheInstalledGame()
+    {
+        GameInstall.UseInteropAssemblies();
+
+        var types = FmManagerRp.Adapter.UI.FmUiTypes.Resolve();
+
+        Assert.StartsWith(GameInstall.InteropDirectory!, types.VisualElement.Assembly.Location, StringComparison.Ordinal);
+
+        // Text and buttons are FM's own controls, which carry FM's look.
+        Assert.Equal("SI.Bindable.SIText", types.NewText.DeclaringType!.FullName);
+        Assert.Equal("SI.Bindable.SIButton", types.NewButton.DeclaringType!.FullName);
+        Assert.True(types.SetText.DeclaringType!.IsAssignableFrom(types.NewText.DeclaringType));
+        Assert.True(types.AddClicked.DeclaringType!.IsAssignableFrom(types.NewButton.DeclaringType));
+
+        // The members are called with exactly these arguments.
+        Assert.Equal(
+            new[] { "UnityEngine.UIElements.VisualElement", "System.String", "System.String" },
+            types.Query.GetParameters().Select(parameter => parameter.ParameterType.FullName));
+        Assert.Equal(types.VisualElement, types.Query.ReturnType);
+        Assert.Equal(typeof(string), types.TextFieldValue.ReturnType);
+        Assert.Equal(typeof(string), types.ChangedText.ReturnType);
+        Assert.Equal(typeof(int), types.IndexOf.ReturnType);
+        Assert.Equal(types.AddClicked.GetParameters().Single().ParameterType, types.ToClickHandler.ReturnType);
+        foreach (var binding in new[] { types.KeyDown, types.TextChanged })
+        {
+            var register = binding.Register.GetParameters();
+            Assert.Equal(new[] { binding.ToCallback.ReturnType, types.TrickleDown.GetType() }, register.Select(parameter => parameter.ParameterType));
+            Assert.Equal(binding.Event, binding.ToCallback.ReturnType.GetGenericArguments().Single());
+        }
+
+        Assert.NotEqual(types.TrickleDown, types.BubbleUp);
+        Assert.True(types.KeyCode.ReturnType.IsEnum);
+        Assert.Equal(types.Document, types.AsDocument.ReturnType);
+        Assert.Equal(types.VisualElement, types.DocumentRoot.ReturnType);
+    }
+
+    [GameInteropFact]
     public void EveryInteropMemberTheAdapterCalls_ResolvesInTheInstalledGame()
     {
         GameInstall.UseInteropAssemblies();
