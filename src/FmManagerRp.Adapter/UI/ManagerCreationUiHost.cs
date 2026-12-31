@@ -62,6 +62,9 @@ internal sealed class ManagerCreationUiHost : IDisposable
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
     }
 
+    /// <summary>Raised on the main thread for every status that says something, so it can be logged as well.</summary>
+    public event Action<string>? StatusShown;
+
     /// <summary>Called every game tick; looks at the screen about four times a second.</summary>
     public void Tick()
     {
@@ -90,6 +93,11 @@ internal sealed class ManagerCreationUiHost : IDisposable
         if (_statusText is not null)
         {
             _ui.SetText(_statusText, _status);
+        }
+
+        if (_status.Length > 0)
+        {
+            StatusShown?.Invoke(_status);
         }
     }
 

@@ -375,6 +375,30 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     }
 
     [Fact]
+    public void StatusShown_TellsEveryStatusThatSaysSomething_SoItCanBeLogged()
+    {
+        var content = OpenNameStep();
+        var shown = new List<string>();
+        using var host = Host();
+        host.StatusShown += shown.Add;
+        host.Tick();
+
+        SelectAlex(content);
+        content.Button("Use Existing Person").Press();
+        Assert.Single(_modalLayer.Children).Button("Cancel").Press();
+        host.ShowStatus("Manager identity verified. The operation is ready for history transfer.");
+
+        Assert.Equal(
+            new[]
+            {
+                "Applying Álex Sørensen…",
+                "Filled from Álex Sørensen. Review the fields and continue as usual.",
+                "Manager identity verified. The operation is ready for history transfer.",
+            },
+            shown);
+    }
+
+    [Fact]
     public void Dispose_RemovesTheActionAndAnOpenSelector_AndAttachesNothingAgain()
     {
         var content = OpenNameStep();
