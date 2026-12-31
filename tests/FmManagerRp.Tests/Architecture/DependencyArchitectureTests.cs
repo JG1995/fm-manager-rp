@@ -91,7 +91,7 @@ public sealed class DependencyArchitectureTests
         var projects = new[] { "src", "tests" }
             .Select(folder => Path.Combine(RepositoryLayout.Root, folder))
             .SelectMany(folder => Directory.EnumerateFiles(folder, "*.csproj", SearchOption.AllDirectories))
-            .Where(path => !IsBuildOutput(path))
+            .Where(path => !RepositoryLayout.IsBuildOutput(path))
             .ToArray();
         Assert.Equal(3, projects.Length);
 
@@ -119,10 +119,6 @@ public sealed class DependencyArchitectureTests
         GameAssemblyPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))
         || name.StartsWith("FmManagerRp.Adapter", StringComparison.Ordinal)
         || name.StartsWith("FmManagerRp.Tests", StringComparison.Ordinal);
-
-    private static bool IsBuildOutput(string path) =>
-        path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-        || path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
 
     private static XDocument LoadProject(string relativePath) =>
         XDocument.Load(Path.Combine(RepositoryLayout.Root, relativePath));

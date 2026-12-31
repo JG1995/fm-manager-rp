@@ -11,13 +11,19 @@ internal static class RepositoryLayout
 
     public static string SourceDirectory => Path.Combine(Root, "src");
 
+    /// <summary>The source files the solution's own projects are built from; what a build generates is not among them.</summary>
     public static IReadOnlyList<string> SourceFiles =>
         Directory.EnumerateFiles(SourceDirectory, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !IsBuildOutput(path))
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
 
     public static string RelativePath(string path) =>
         Path.GetRelativePath(Root, path).Replace('\\', '/');
+
+    public static bool IsBuildOutput(string path) =>
+        path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+        || path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
 
     private static string FindRoot()
     {
