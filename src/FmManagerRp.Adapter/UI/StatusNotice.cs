@@ -48,7 +48,7 @@ internal sealed class StatusNotice
         _ui.Add(card, body);
         var ok = _ui.CreateButton("OK", FmClasses.PrimaryButton, Close);
         _ui.Add(card, _ui.CreateModalActions(ok));
-        _ui.Add(layer, backdrop);
+        _ui.ShowOnModalLayer(layer, backdrop);
         _backdrop = backdrop;
         _text = body;
         _ui.Focus(ok);
@@ -62,7 +62,7 @@ internal sealed class StatusNotice
         }
 
         // Forgotten only once it is gone: a removal that failed can be tried again.
-        _ui.Remove(_backdrop);
+        _ui.RemoveModal(_backdrop);
         _backdrop = null;
         _text = null;
     }

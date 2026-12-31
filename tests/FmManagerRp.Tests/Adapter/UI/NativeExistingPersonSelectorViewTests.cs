@@ -81,6 +81,39 @@ public sealed class NativeExistingPersonSelectorViewTests
     }
 
     [Fact]
+    public void Open_ShowsFmsModalLayer_WhichFmKeepsHiddenWhileItHoldsNoPanel()
+    {
+        var dialog = new Dialog();
+
+        Assert.True(dialog.ModalLayer.Displayed);
+        Assert.True(Assert.Single(dialog.ModalLayer.Children).IsShown);
+    }
+
+    [Fact]
+    public void Close_HidesFmsModalLayerAgain_WhenNothingElseIsOnIt()
+    {
+        var dialog = new Dialog();
+
+        dialog.View.Close();
+
+        Assert.Empty(dialog.ModalLayer.Children);
+        Assert.False(dialog.ModalLayer.Displayed);
+    }
+
+    [Fact]
+    public void Close_LeavesFmsModalLayerShown_WhileFmHasAPanelOfItsOwnOnIt()
+    {
+        var dialog = new Dialog();
+        var fmsOwn = new FakeElement(FakeKind.Element) { Name = "FmDialog" };
+        dialog.ModalLayer.Add(fmsOwn);
+
+        dialog.View.Close();
+
+        Assert.Same(fmsOwn, Assert.Single(dialog.ModalLayer.Children));
+        Assert.True(dialog.ModalLayer.Displayed);
+    }
+
+    [Fact]
     public void Open_WithoutAModalLayer_PutsTheDialogOnTheDocumentRoot()
     {
         var dialog = new Dialog(modalLayer: false);
@@ -88,6 +121,11 @@ public sealed class NativeExistingPersonSelectorViewTests
         var backdrop = Assert.Single(dialog.Ui.Root!.Children);
         Assert.Contains("sipopup-container", backdrop.Classes);
         Assert.True(backdrop.IsShown);
+
+        dialog.View.Close();
+
+        // The root is no layer of FM's: it is never hidden.
+        Assert.True(dialog.Ui.Root!.Displayed);
     }
 
     [Fact]
@@ -674,7 +712,8 @@ public sealed class NativeExistingPersonSelectorViewTests
     {
         public Dialog(PersonSelectorSession? session = null, bool modalLayer = true)
         {
-            ModalLayer = new FakeElement(FakeKind.Element) { Name = "ModalDialog" };
+            // FM keeps a layer that holds no panel out of the layout, and shows it when it attaches one.
+            ModalLayer = new FakeElement(FakeKind.Element) { Name = "ModalDialog", Displayed = false };
             if (modalLayer)
             {
                 Ui.Root!.Add(new FakeElement(FakeKind.Element) { Name = "Screens" }).Add(ModalLayer);

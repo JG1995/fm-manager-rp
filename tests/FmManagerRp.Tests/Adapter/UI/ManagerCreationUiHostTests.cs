@@ -39,7 +39,8 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     private readonly FakeManagerCreationPort _fm = new();
     private readonly FakeCompatibilityGuard _compatibility = new();
     private readonly List<FakePersonSearchPort> _searches = new();
-    private readonly FakeElement _modalLayer = new(FakeKind.Element) { Name = "ModalDialog" };
+    // FM keeps a layer that holds no panel out of the layout, and shows it when it attaches one.
+    private readonly FakeElement _modalLayer = new(FakeKind.Element) { Name = "ModalDialog", Displayed = false };
     private readonly List<string> _shown = new();
     private SelectionLifecycle _lifecycle = null!;
     private Exception? _searchFailure;
@@ -499,6 +500,42 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         Assert.Contains("buttons-button-primary-default", ok.Classes);
         Assert.Same(ok, _ui.Focused);
         Assert.Equal(new[] { VerifiedStatus }, _shown);
+    }
+
+    [Fact]
+    public void Notice_ShowsFmsModalLayer_WhichFmKeepsHidden_AndHidesItAgainWhenItCloses()
+    {
+        using var host = Host();
+        host.Tick();
+
+        host.ShowStatus(VerifiedStatus);
+
+        var backdrop = Assert.Single(_modalLayer.Children);
+        Assert.True(_modalLayer.Displayed);
+        Assert.True(backdrop.IsShown);
+
+        Assert.Single(backdrop.Children).Button("OK").Press();
+
+        Assert.Empty(_modalLayer.Children);
+        Assert.False(_modalLayer.Displayed);
+    }
+
+    [Fact]
+    public void Selector_ShowsFmsModalLayer_WhichFmKeepsHidden_AndHidesItAgainWhenItCloses()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+
+        content.Button("Use Existing Person").Press();
+
+        Assert.True(_modalLayer.Displayed);
+        Assert.True(Assert.Single(_modalLayer.Children).IsShown);
+
+        Assert.Single(Assert.Single(_modalLayer.Children).Children).Button("Cancel").Press();
+
+        Assert.Empty(_modalLayer.Children);
+        Assert.False(_modalLayer.Displayed);
     }
 
     [Fact]

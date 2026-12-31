@@ -81,7 +81,7 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
         // Closed only once the dialog is gone: a removal that failed can be tried again.
         if (_backdrop is not null)
         {
-            _ui.Remove(_backdrop);
+            _ui.RemoveModal(_backdrop);
         }
 
         _closed = true;
@@ -117,7 +117,7 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
         _ui.Add(card, _ui.CreateModalActions(_cancel, _back, _confirm));
 
         // The step's own document always takes the dialog, on its modal layer where it has one.
-        _ui.Add(_ui.FindModalLayer(_root) ?? _root, backdrop);
+        _ui.ShowModal(_root, backdrop);
         return backdrop;
     }
 

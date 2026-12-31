@@ -76,4 +76,47 @@ internal static class FmControls
     /// <summary>The layer of a UI document that FM's modal dialogs are children of, or null when the document has none.</summary>
     public static object? FindModalLayer(this IFmUi ui, object documentRoot) =>
         ui.Find(documentRoot, SelectionContract.ManagerCreation.ModalLayer);
+
+    /// <summary>
+    /// Puts a modal's backdrop on screen: on the document's modal layer where it has one, otherwise
+    /// on the document itself.
+    /// </summary>
+    public static void ShowModal(this IFmUi ui, object documentRoot, object backdrop)
+    {
+        if (ui.FindModalLayer(documentRoot) is { } layer)
+        {
+            ui.ShowOnModalLayer(layer, backdrop);
+        }
+        else
+        {
+            ui.Add(documentRoot, backdrop);
+        }
+    }
+
+    /// <summary>
+    /// Puts a modal's backdrop on one of FM's modal layers and shows the layer. FM takes a layer
+    /// that holds no panel out of the layout and brings it back when it attaches one, so the layer
+    /// is shown as FM shows it; a dialog on a layer that is not displayed is never drawn.
+    /// </summary>
+    public static void ShowOnModalLayer(this IFmUi ui, object layer, object backdrop)
+    {
+        ui.Add(layer, backdrop);
+        ui.SetDisplayed(layer, true);
+    }
+
+    /// <summary>
+    /// Takes a modal's backdrop off the screen and, as FM does when a panel closes, takes its layer
+    /// out of the layout again once nothing is left on it. A panel of FM's own keeps the layer shown.
+    /// </summary>
+    public static void RemoveModal(this IFmUi ui, object backdrop)
+    {
+        var parent = ui.Parent(backdrop);
+        ui.Remove(backdrop);
+        if (parent is not null
+            && ui.Name(parent) == SelectionContract.ManagerCreation.ModalLayer
+            && ui.Children(parent).Count == 0)
+        {
+            ui.SetDisplayed(parent, false);
+        }
+    }
 }
