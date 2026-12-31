@@ -1,0 +1,140 @@
+using System;
+using System.Linq;
+using FmManagerRp.Adapter.Interop;
+using FmManagerRp.Adapter.Selection;
+using FmManagerRp.Core.Creation;
+using FmManagerRp.Core.People;
+using FmManagerRp.Tests.TestSupport;
+using Xunit;
+
+namespace FmManagerRp.Tests.Adapter.Selection;
+
+public sealed class CurrentManagerReaderTests
+{
+    private readonly FakeCareer _career = new();
+    private readonly PersonDirectory _directory = new();
+
+    private FakeGameInterop Interop => _career.Interop;
+
+    [Fact]
+    public void Read_WithoutAGame_IsNoGame_AndAsksNothing()
+    {
+        Interop.Game = GameRead.Failed("No game is open in FM.");
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerRead.NoGame(), read);
+        Assert.Empty(Interop.Reads);
+    }
+
+    [Fact]
+    public void Read_WhenTheGameHasNoManagerYet_IsNoManager()
+    {
+        _career.Set(FakeCareer.Game, "GameCurrentManager", ChannelAnswer.Null);
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerRead.NoManager(), read);
+        Assert.Equal(
+            new[] { (FakeCareer.Game, "GameCurrentManager") },
+            Interop.Reads.Single().Select(request => (request.Target, request.Property)));
+    }
+
+    [Fact]
+    public void Read_ReturnsTheManagersIdentityAndRecordHint_AndRemembersWhereTheyAre()
+    {
+        var manager = _career.AddPerson(index: 509_600, uid: 2_000_123_456, "Ádám Kovács", "Kovács");
+        _career.Set(FakeCareer.Game, "GameCurrentManager", InteropValue.FromReference(manager));
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerStatus.Read, read.Status);
+        Assert.Equal(new PersonIdentity(2_000_123_456, "Ádám Kovács", "Kovács"), read.Manager);
+        Assert.Equal(509_600, read.RecordHint);
+        Assert.Null(read.Error);
+        Assert.True(_directory.TryGet(2_000_123_456, out var remembered));
+        Assert.Equal(manager, remembered);
+
+        // One read for the manager, one for who they are.
+        Assert.Equal(2, Interop.Reads.Count);
+        Assert.Equal(
+            new[] { "Name", "Surname", "UniqueId" },
+            Interop.Reads[1].Select(request => request.Property).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.All(Interop.Reads[1], request => Assert.Equal(manager, request.Target));
+    }
+
+    [Theory]
+    [InlineData("unanswered")]
+    [InlineData("failed")]
+    [InlineData("unknown property")]
+    [InlineData("invalid")]
+    [InlineData("text")]
+    [InlineData("a club")]
+    [InlineData("a reference without a record")]
+    public void Read_WhenTheManagerIsNotAReadablePersonReference_IsUnreadableWithTheReason(string shape)
+    {
+        _career.Set(FakeCareer.Game, "GameCurrentManager", shape switch
+        {
+            "unanswered" => ChannelAnswer.Unanswered("GameCurrentManager"),
+            "failed" => ChannelAnswer.Failed("FM did not answer in time."),
+            "unknown property" => ChannelAnswer.UnknownProperty("GameCurrentManager", "FM.UI.GameReference"),
+            "invalid" => ChannelAnswer.Of(new InteropInvalidValue("FM's value could not be read: boom")),
+            "text" => ChannelAnswer.Of(InteropValue.FromString("Ada Okafor")),
+            "a club" => ChannelAnswer.Of(InteropValue.FromReference(_career.Club(10, "Ashby Rovers"))),
+            _ => ChannelAnswer.Of(InteropValue.FromReference(FmReference.Create("FM.UI.PersonReference", (FourCharacterCode.Of("110 "), 28)))),
+        });
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerStatus.Unreadable, read.Status);
+        Assert.Null(read.Manager);
+        Assert.Null(read.RecordHint);
+        Assert.False(string.IsNullOrWhiteSpace(read.Error));
+        Assert.Contains("GameCurrentManager", read.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("UniqueId", "null")]
+    [InlineData("UniqueId", "unanswered")]
+    [InlineData("UniqueId", "zero")]
+    [InlineData("Name", "null")]
+    [InlineData("Name", "unanswered")]
+    [InlineData("Surname", "null")]
+    [InlineData("Surname", "number")]
+    public void Read_WhenTheManagersIdentityCannotBeRead_IsUnreadable_AndNamesTheMember(string member, string shape)
+    {
+        var manager = _career.AddPerson(40, 9001, "Ada Okafor", "Okafor");
+        _career.Set(FakeCareer.Game, "GameCurrentManager", InteropValue.FromReference(manager));
+        _career.Set(manager, member, shape switch
+        {
+            "null" => ChannelAnswer.Null,
+            "zero" => ChannelAnswer.Of(InteropValue.FromInteger(0)),
+            "number" => ChannelAnswer.Of(InteropValue.FromInteger(7)),
+            _ => ChannelAnswer.Unanswered(member),
+        });
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerStatus.Unreadable, read.Status);
+        Assert.Null(read.Manager);
+        Assert.Contains($"'{member}'", read.Error, StringComparison.Ordinal);
+        Assert.False(_directory.TryGet(9001, out _));
+    }
+
+    [Fact]
+    public void Read_DoesNotNeedTheEligibilityFlags()
+    {
+        // The manager FM created is identified, not judged.
+        var manager = FakeCareer.PersonAt(40);
+        _career.Set(manager, "UniqueId", InteropValue.FromInteger(9001));
+        _career.Set(manager, "Name", InteropValue.FromString("Ada Okafor"));
+        _career.Set(manager, "Surname", InteropValue.FromString("Okafor"));
+        _career.Set(FakeCareer.Game, "GameCurrentManager", InteropValue.FromReference(manager));
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerRead.Read(new PersonIdentity(9001, "Ada Okafor", "Okafor"), 40), read);
+    }
+
+    private CurrentManagerReader NewReader() => new(Interop, _directory);
+}
