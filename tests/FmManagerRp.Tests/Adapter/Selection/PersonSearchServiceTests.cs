@@ -653,6 +653,9 @@ public sealed class PersonSearchServiceTests
         Assert.Equal(
             new[] { "ada", "bob", "ada" },
             Interop.Watches.Single().Writes.Select(write => ((InteropStringValue)write.Value).Value));
+
+        // Another text is a change in itself; FM's search is not reset for it.
+        Assert.Empty(Interop.Events);
     }
 
     [Fact]
@@ -714,6 +717,173 @@ public sealed class PersonSearchServiceTests
 
         Assert.True(retried.Succeeded);
         Assert.Equal(new[] { 9001 }, retried.Candidates.Select(candidate => candidate.Uid));
+    }
+
+    [Fact]
+    public void RetryOfATextFmDidNotAnswer_ResetsFmsSearch_WaitsForItToSettle_AndWritesTheTextAgain()
+    {
+        // FM sends nothing for a text that does not change. Its search is reset first, so the
+        // same text is a change again; FM answers the reset with its emptied list.
+        var ada = _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor"));
+        var writtenAt = new List<TimeSpan>();
+        TimeSpan? resetAt = null;
+        _career.SearchAnswers("ada", watch =>
+        {
+            writtenAt.Add(_clock.Read());
+            if (resetAt is not null)
+            {
+                After(TimeSpan.FromMilliseconds(300), () =>
+                {
+                    watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(ada) }));
+                    watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+                });
+            }
+        });
+        Interop.OnEvent = (_, _) =>
+        {
+            resetAt = _clock.Read();
+            var watch = Interop.Watches.Single();
+            After(TimeSpan.FromMilliseconds(100), () =>
+            {
+                watch.Deliver("PersonList", InteropValue.Null);
+                watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+            });
+        };
+        var service = NewService();
+        Assert.Equal(
+            "FM's search did not answer. It may not be available at this stage of career creation.",
+            service.Search("ada").Error);
+
+        var retried = service.Search("ada");
+
+        Assert.True(retried.Succeeded, retried.Error);
+        Assert.Equal(new[] { 9001 }, retried.Candidates.Select(candidate => candidate.Uid));
+        Assert.Equal(new[] { (SelectionContract.Search.ResetEvent, FakeCareer.Search) }, Interop.Events);
+        Assert.Equal(2, writtenAt.Count);
+
+        // Written only once FM had gone quiet after the reset; written at once, the emptied list
+        // would have been taken for the text's answer.
+        Assert.True(writtenAt[1] - resetAt >= TimeSpan.FromMilliseconds(100) + SearchExchange.FinishedQuiet);
+        Assert.False(Interop.Watches.Single().IsDisposed);
+    }
+
+    [Fact]
+    public void RetryOfATextFmDidNotAnswer_WhenFmSaysNothingToTheReset_WritesAfterTheOpeningPatience()
+    {
+        var writtenAt = new List<TimeSpan>();
+        TimeSpan? resetAt = null;
+        _career.SearchAnswers("ada", _ => writtenAt.Add(_clock.Read()));
+        Interop.OnEvent = (_, _) => resetAt = _clock.Read();
+        var service = NewService();
+        Assert.False(service.Search("ada").Succeeded);
+
+        var retried = service.Search("ada");
+
+        // FM still does not answer: a failure again, and never an empty result.
+        Assert.Equal(
+            "FM's search did not answer. It may not be available at this stage of career creation.",
+            retried.Error);
+        Assert.Equal(2, writtenAt.Count);
+        Assert.True(writtenAt[1] - resetAt >= SearchExchange.OpeningPatience);
+        Assert.True(writtenAt[1] - resetAt < SearchExchange.OpeningPatience + TimeSpan.FromMilliseconds(100));
+    }
+
+    [Fact]
+    public void RetryWhoseResetFmRefuses_StillWritesTheText_AndTheNextRetryResetsAgain()
+    {
+        var writtenAt = new List<TimeSpan>();
+        _career.SearchAnswers("ada", _ => writtenAt.Add(_clock.Read()));
+        Interop.EventResult = InteropResult.Failed("FM did not take event 1634760547: boom");
+        var service = NewService();
+        Assert.False(service.Search("ada").Succeeded);
+        var retriedAt = _clock.Read();
+
+        Assert.False(service.Search("ada").Succeeded);
+        Assert.False(service.Search("ada").Succeeded);
+
+        // Nothing was reset, so there is nothing of FM's to wait out before the write.
+        Assert.Equal(3, writtenAt.Count);
+        Assert.Equal(retriedAt, writtenAt[1]);
+        Assert.Equal(2, Interop.Events.Count);
+    }
+
+    [Fact]
+    public void RetryOfATextThatFailedAfterAnotherWasAnswered_ThatFmStaysSilentOn_FailsAgain_AndIsNotAnEmptyResult()
+    {
+        _career.SearchFinds("ada", _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor")));
+        _career.SearchAnswers("bob", watch =>
+        {
+            if (Interop.Events.Count == 0)
+            {
+                watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(false));
+            }
+        });
+        Interop.OnEvent = (_, _) =>
+        {
+            var watch = Interop.Watches.Single();
+            After(TimeSpan.FromMilliseconds(100), () =>
+            {
+                watch.Deliver("PersonList", InteropValue.Null);
+                watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+            });
+        };
+        var service = NewService();
+        Assert.True(service.Search("ada").Succeeded);
+        Assert.Equal("FM's search did not finish.", service.Search("bob").Error);
+
+        var retried = service.Search("bob");
+
+        Assert.False(retried.Succeeded);
+        Assert.Equal(
+            "FM's search did not answer. It may not be available at this stage of career creation.",
+            retried.Error);
+    }
+
+    [Fact]
+    public void RetryThatIsOvertakenWhileFmsSearchSettlesAfterTheReset_WritesNothing_AndTheNextTextWaitsForFmToSettle()
+    {
+        var bob = _career.AddSearchResult(2, _career.AddPerson(41, 9002, "Bob Marsh", "Marsh"));
+        var writtenAt = new Dictionary<string, List<TimeSpan>>(StringComparer.Ordinal)
+        {
+            ["ada"] = new List<TimeSpan>(),
+            ["bob"] = new List<TimeSpan>(),
+        };
+        TimeSpan? resetAt = null;
+        _career.SearchAnswers("ada", _ => writtenAt["ada"].Add(_clock.Read()));
+        _career.SearchAnswers("bob", watch =>
+        {
+            writtenAt["bob"].Add(_clock.Read());
+            After(TimeSpan.FromMilliseconds(300), () =>
+            {
+                watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(bob) }));
+                watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+            });
+        });
+        Interop.OnEvent = (_, _) =>
+        {
+            resetAt = _clock.Read();
+            var watch = Interop.Watches.Single();
+            After(TimeSpan.FromMilliseconds(200), () =>
+            {
+                watch.Deliver("PersonList", InteropValue.Null);
+                watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+            });
+        };
+        var service = NewService();
+        Assert.False(service.Search("ada").Succeeded);
+        using var overtaken = new CancellationTokenSource();
+        After(TimeSpan.FromMilliseconds(50), overtaken.Cancel);
+
+        var retried = service.Search("ada", overtaken.Token);
+        var next = service.Search("bob", CancellationToken.None);
+
+        Assert.Equal("The search was replaced by a newer one.", retried.Error);
+        Assert.Single(writtenAt["ada"]);
+
+        // FM's emptied list arrives after "bob" was asked for; it is waited out before "bob" is written.
+        Assert.True(Assert.Single(writtenAt["bob"]) - resetAt >= TimeSpan.FromMilliseconds(200) + SearchExchange.FinishedQuiet);
+        Assert.Equal(new[] { 9002 }, next.Candidates.Select(candidate => candidate.Uid));
+        Assert.Single(Interop.Events);
     }
 
     [Fact]

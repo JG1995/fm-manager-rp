@@ -57,7 +57,7 @@ internal sealed class SearchExchange
 
     private readonly Func<TimeSpan> _clock;
     private readonly object _gate = new();
-    private readonly TimeSpan _openedAt;
+    private TimeSpan _openedAt;
     private InteropValue? _list;
     private string? _channelFailure;
     private TimeSpan _writtenAt;
@@ -71,6 +71,22 @@ internal sealed class SearchExchange
     {
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _openedAt = _clock();
+    }
+
+    /// <summary>
+    /// Starts over as after opening the channels, once FM's search was reset: FM answers the reset
+    /// with its emptied list, which <see cref="HasSettledAfterOpening"/> waits out again, and which
+    /// answers no text. So an FM that then stays silent on a write has failed to search, whatever
+    /// it answered before the reset.
+    /// </summary>
+    public void StartOver()
+    {
+        lock (_gate)
+        {
+            _openedAt = _clock();
+            _changedAt = null;
+            _hasAnsweredAWrite = false;
+        }
     }
 
     /// <summary>

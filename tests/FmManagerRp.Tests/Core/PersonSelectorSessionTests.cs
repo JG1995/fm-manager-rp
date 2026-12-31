@@ -436,6 +436,99 @@ public sealed class PersonSelectorSessionTests
     }
 
     [Fact]
+    public void SetSearchText_WithTheQueryThatIsBeingSearched_StartsNoNewRequest_AndKeepsOnlyTheText()
+    {
+        var session = new PersonSelectorSession();
+        session.SetSearchText("sø");
+        var request = session.TakeRequest()!;
+
+        // A trailing space is no other search.
+        session.SetSearchText("sø ");
+
+        Assert.Equal("sø ", session.Snapshot.SearchText);
+        Assert.Equal(SelectorMode.Searching, session.Snapshot.Mode);
+        Assert.Null(session.TakeRequest());
+
+        session.CompleteSearch(request.Id, Found(false, Alex));
+        Assert.Equal(SelectorMode.Results, session.Snapshot.Mode);
+        Assert.Equal(new[] { 1001 }, session.Snapshot.Results.Select(result => result.Uid));
+    }
+
+    [Fact]
+    public void SetSearchText_WithTheQueryWhoseResultsAreShown_ChangesNothingButTheText()
+    {
+        var session = SessionWithResults(Alex, Mia);
+        session.Execute(SelectorCommand.FocusNext);
+        session.Execute(SelectorCommand.SelectNextResult);
+        var before = session.Snapshot;
+
+        session.SetSearchText(" search ");
+
+        Assert.Equal(before with { SearchText = " search " }, session.Snapshot);
+        Assert.Same(before.Results, session.Snapshot.Results);
+        Assert.Equal(SelectorFocus.ResultsList, session.Snapshot.Focus);
+        Assert.Equal(1, session.Snapshot.FocusedResultIndex);
+        Assert.Null(session.TakeRequest());
+    }
+
+    [Fact]
+    public void SetSearchText_WithTheQueryThatFoundNobody_ChangesNothingButTheText()
+    {
+        var session = SessionWithResults();
+
+        session.SetSearchText("search ");
+
+        Assert.Equal(SelectorMode.NoResults, session.Snapshot.Mode);
+        Assert.Null(session.TakeRequest());
+    }
+
+    [Fact]
+    public void SetSearchText_WithTheQueryWhoseSearchFailed_KeepsTheError_AndTheRetryCommandStillAsksAgain()
+    {
+        var session = new PersonSelectorSession();
+        session.SetSearchText("sø");
+        session.FailSearch(session.TakeRequest()!.Id, "FM did not answer the people search.");
+
+        session.SetSearchText("sø ");
+
+        Assert.Equal(SelectorMode.SearchFailed, session.Snapshot.Mode);
+        Assert.Equal("FM did not answer the people search.", session.Snapshot.Error);
+        Assert.Null(session.TakeRequest());
+
+        session.Execute(SelectorCommand.Activate);
+
+        Assert.Equal(SelectorMode.Searching, session.Snapshot.Mode);
+        Assert.Equal("sø", Assert.IsType<SearchRequest>(session.TakeRequest()).Query);
+    }
+
+    [Fact]
+    public void SetSearchText_WithTheSameQuery_WhileAPreviewLoads_LeavesThePreviewLoading()
+    {
+        var session = SessionWithResults(Alex);
+        session.Execute(SelectorCommand.Activate);
+        var request = session.TakeRequest()!;
+
+        session.SetSearchText("search ");
+
+        Assert.Equal(SelectorMode.LoadingPreview, session.Snapshot.Mode);
+        session.CompletePreview(request.Id, Alex);
+        Assert.Equal(SelectorMode.Preview, session.Snapshot.Mode);
+    }
+
+    [Fact]
+    public void SetSearchText_WithAnotherQueryThanTheOneShown_SearchesAgain_AlsoAfterItWasTooShort()
+    {
+        var session = SessionWithResults(Alex);
+
+        session.SetSearchText("s");
+        Assert.Equal(SelectorMode.Browse, session.Snapshot.Mode);
+        session.SetSearchText("search");
+
+        Assert.Equal(SelectorMode.Searching, session.Snapshot.Mode);
+        Assert.Equal("search", Assert.IsType<SearchRequest>(session.TakeRequest()).Query);
+    }
+
+    [Fact]
     public void StaleSearchAnswers_AreIgnoredOnceTheUserTypedOn()
     {
         var session = new PersonSelectorSession();

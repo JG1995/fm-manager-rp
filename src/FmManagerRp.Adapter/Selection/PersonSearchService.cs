@@ -20,7 +20,9 @@ namespace FmManagerRp.Adapter.Selection;
 /// that was overtaken ends before its text is written or, once FM has answered the text, before
 /// and between the batches that read the people. Between the write and FM's answer it is never
 /// abandoned: FM does not say which text an answer is for, so only a text that waited for its own
-/// answer leaves the channels to the next one.
+/// answer leaves the channels to the next one. A text that got no answer and is asked again
+/// would meet silence, because FM sends nothing for a text that does not change; FM's search is
+/// reset before such a text is written again.
 /// </remarks>
 internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
 {
@@ -195,7 +197,20 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
 
     private SearchAnswer Ask(OpenSearch open, string text, CancellationToken cancellation)
     {
-        // The first text on newly opened channels waits for what FM says about opening them.
+        // This text was written last and got no answer, or the answer would be remembered. FM
+        // sends nothing for a text that does not change, so writing it again would meet the same
+        // silence. Resetting FM's search first makes the write a change again. A reset FM refuses
+        // leaves the text in place, and the next retry tries again.
+        if (!cancellation.IsCancellationRequested
+            && string.Equals(open.WrittenLast, text, StringComparison.Ordinal)
+            && _interop.SendEvent(SelectionContract.Search.ResetEvent, open.Search).Succeeded)
+        {
+            open.WrittenLast = null;
+            open.Exchange.StartOver();
+        }
+
+        // The first text on newly opened channels waits for what FM says about opening them, and
+        // a text after a reset for what FM says about that.
         while (!open.IsClosed && !open.Exchange.HasSettledAfterOpening() && !cancellation.IsCancellationRequested)
         {
             _pause(PollInterval);
@@ -212,6 +227,7 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         // after the next text's write, and be taken for that text's answer. The exchange bounds
         // the wait.
         open.LastAnswered = null;
+        open.WrittenLast = text;
         open.Exchange.Begin();
         open.Watch.Write((int)SearchChannel.Name, InteropValue.FromString(text));
         while (true)
@@ -349,6 +365,9 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         public IGameWatch Watch { get; }
 
         public SearchExchange Exchange { get; }
+
+        /// <summary>The text FM's search holds: the one written last on these channels; null before the first and after a reset.</summary>
+        public string? WrittenLast { get; set; }
 
         /// <summary>The text written last on these channels and FM's answer to it, once it has answered one.</summary>
         public (string Text, SearchAnswer Answer)? LastAnswered { get; set; }

@@ -21,6 +21,9 @@ public sealed class PersonSelectorSession
         "None of the first matches is an eligible real person. Refine the search to narrow them.";
 
     private string _searchText = string.Empty;
+
+    // The query that is being searched, or whose results or failure are shown; null while there is none.
+    private string? _query;
     private SelectorMode _mode = SelectorMode.Browse;
     private IReadOnlyList<PersonSearchResult> _results = Array.Empty<PersonSearchResult>();
     private IReadOnlyList<ExcludedPerson> _excluded = Array.Empty<ExcludedPerson>();
@@ -85,6 +88,13 @@ public sealed class PersonSelectorSession
         }
 
         _searchText = text ?? string.Empty;
+        if (string.Equals(PersonSearchQuery.NormalizeQuery(_searchText), _query, StringComparison.Ordinal))
+        {
+            // The same search, typed differently: a trailing space starts nothing and changes
+            // nothing. A search that failed is asked again by the retry command.
+            return;
+        }
+
         _preview = null;
         _focus = SelectorFocus.SearchInput;
         StartSearch();
@@ -315,10 +325,12 @@ public sealed class PersonSelectorSession
         if (query.Length < PersonSearchQuery.MinimumQueryLength)
         {
             _awaitedRequest = null;
+            _query = null;
             _mode = SelectorMode.Browse;
             return;
         }
 
+        _query = query;
         _mode = SelectorMode.Searching;
         Await(new SearchRequest(++_lastRequestId, query));
     }

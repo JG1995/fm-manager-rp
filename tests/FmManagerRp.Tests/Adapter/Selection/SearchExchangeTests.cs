@@ -264,6 +264,64 @@ public sealed class SearchExchangeTests
     }
 
     [Fact]
+    public void StartOver_WaitsForFmToSettleAgain_AsAfterOpeningTheChannels()
+    {
+        var exchange = NewExchange();
+        Complete(exchange, List(7, 8));
+        Assert.True(exchange.HasSettledAfterOpening());
+
+        // FM's search was reset: what it says to that must be over before the next text is written.
+        exchange.StartOver();
+        Assert.False(exchange.HasSettledAfterOpening());
+        _clock.Advance(SearchExchange.OpeningPatience - Step);
+        Assert.False(exchange.HasSettledAfterOpening());
+        exchange.Report(SearchChannel.PersonList, ChannelAnswer.Null);
+        exchange.Report(SearchChannel.SearchIsFinished, Value(true));
+        _clock.Advance(SearchExchange.FinishedQuiet - Step);
+        Assert.False(exchange.HasSettledAfterOpening());
+
+        _clock.Advance(Step);
+
+        Assert.True(exchange.HasSettledAfterOpening());
+    }
+
+    [Fact]
+    public void StartOver_WhenFmSaysNothingToIt_HasSettledAfterTheOpeningPatience()
+    {
+        var exchange = NewExchange();
+        Complete(exchange, List(7, 8));
+        _clock.Advance(TimeSpan.FromMinutes(1));
+
+        exchange.StartOver();
+        _clock.Advance(SearchExchange.OpeningPatience - Step);
+        Assert.False(exchange.HasSettledAfterOpening());
+
+        _clock.Advance(Step);
+
+        Assert.True(exchange.HasSettledAfterOpening());
+    }
+
+    [Fact]
+    public void Silence_AfterStartingOver_IsAFailureAgain_NotTheListFmHeldForTheReset()
+    {
+        // FM answered an earlier text, then its search was reset and it sent its emptied list.
+        // That list answers no text: a write FM then stays silent on has failed.
+        var exchange = NewExchange();
+        Complete(exchange, List(7, 8));
+        exchange.StartOver();
+        exchange.Report(SearchChannel.PersonList, ChannelAnswer.Null);
+        exchange.Report(SearchChannel.SearchIsFinished, Value(true));
+        _clock.Advance(SearchExchange.FinishedQuiet);
+
+        exchange.Begin();
+        _clock.Advance(SearchExchange.SilencePatience);
+        var answer = exchange.Poll();
+
+        Assert.Null(answer!.Items);
+        Assert.Equal(DidNotAnswer, answer.Error);
+    }
+
+    [Fact]
     public void SearchThatNeverGoesQuiet_FailsAtTheCap()
     {
         var exchange = NewExchange();

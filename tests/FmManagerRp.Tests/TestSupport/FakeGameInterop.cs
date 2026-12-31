@@ -41,6 +41,9 @@ internal sealed class FakeGameInterop : IGameInterop
     /// <summary>Runs when a batch is read, before it is answered, so a test can act while the read is under way.</summary>
     public Action<IReadOnlyList<ChannelRequest>>? OnRead { get; set; }
 
+    /// <summary>Runs when an event is sent, so a test can let FM react to it as it would.</summary>
+    public Action<uint, FmReference>? OnEvent { get; set; }
+
     /// <summary>Every batch that was read, in order.</summary>
     public IReadOnlyList<IReadOnlyList<ChannelRequest>> Reads => Snapshot(_reads);
 
@@ -104,6 +107,7 @@ internal sealed class FakeGameInterop : IGameInterop
             _events.Add((eventId, target));
         }
 
+        OnEvent?.Invoke(eventId, target);
         return EventResult;
     }
 
