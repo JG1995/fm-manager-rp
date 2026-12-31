@@ -315,10 +315,9 @@ public sealed class SelectionLifecycleTests : IDisposable
     }
 
     [Theory]
-    [InlineData(LoadGame)]
     [InlineData(LoadedSaveGame)]
     [InlineData(ContinueGame)]
-    public void LoadAndContinueEvents_ResumeTheJournaledOperation_OnceTheyWentQuiet(uint eventId)
+    public void LoadedAndContinueEvents_ResumeTheJournaledOperation_OnceTheyWentQuiet(uint eventId)
     {
         CreationWithPendingAlex();
         var lifecycle = Lifecycle(Creation());
@@ -353,6 +352,52 @@ public sealed class SelectionLifecycleTests : IDisposable
         lifecycle.OnEvent(eventId);
 
         Assert.Equal(told, _gamesReplaced);
+    }
+
+    [Fact]
+    public void LoadThatStarts_AsksForNoResume_BecauseTheCareerIsNotLoadedYet()
+    {
+        CreationWithPendingAlex();
+        var readsBefore = _fm.CurrentManagerReads;
+        var lifecycle = Lifecycle(Creation());
+
+        lifecycle.OnEvent(LoadGame);
+        for (var second = 0; second < 30; second++)
+        {
+            Run(lifecycle);
+            _clock.Advance(Second);
+        }
+
+        Assert.Empty(_reports);
+        Assert.Equal(readsBefore, _fm.CurrentManagerReads);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void LoadThatStarts_WithdrawsAResumeThatIsDue_UntilTheLoadHasEnded()
+    {
+        CreationWithPendingAlex();
+        var readsBefore = _fm.CurrentManagerReads;
+        var lifecycle = Lifecycle(Creation());
+
+        // A resume is asked for, and before it runs another save starts to load.
+        lifecycle.OnEvent(ContinueGame);
+        _clock.Advance(Second);
+        Run(lifecycle);
+        lifecycle.OnEvent(LoadGame);
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        Run(lifecycle);
+
+        // A half-loaded career that answers "no manager" would have abandoned the operation.
+        Assert.Empty(_reports);
+        Assert.Equal(readsBefore, _fm.CurrentManagerReads);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+
+        lifecycle.OnEvent(LoadedSaveGame);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Run(lifecycle);
+
+        Assert.Equal(readsBefore + 1, _fm.CurrentManagerReads);
     }
 
     [Fact]
@@ -412,10 +457,10 @@ public sealed class SelectionLifecycleTests : IDisposable
         var readsBefore = _fm.CurrentManagerReads;
         var lifecycle = Lifecycle(Creation());
 
-        lifecycle.OnEvent(LoadGame);
+        lifecycle.OnEvent(LoadedSaveGame);
         _clock.Advance(TimeSpan.FromSeconds(2));
         Run(lifecycle);
-        lifecycle.OnEvent(LoadedSaveGame);
+        lifecycle.OnEvent(ContinueGame);
         _clock.Advance(TimeSpan.FromSeconds(2));
         Run(lifecycle);
 

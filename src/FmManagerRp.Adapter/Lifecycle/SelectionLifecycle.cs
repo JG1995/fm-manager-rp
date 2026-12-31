@@ -106,6 +106,10 @@ internal sealed class SelectionLifecycle
                 _abortSeen = true;
                 break;
             case SelectionContract.Events.LoadGame:
+                // A load starts and is still running: a resume now would read half a career and
+                // could abandon an operation on its "no manager". The events that end the load ask for it.
+                _resumeDue = null;
+                break;
             case SelectionContract.Events.LoadedSaveGame:
             case SelectionContract.Events.ContinueGame:
                 // A load sends several of these in a row; the resume waits until they went quiet.
