@@ -83,7 +83,7 @@ public sealed class ExistingPersonIdentityCreation
 
         var live = validation.Person;
         var persona = ManagerPersona.FromPerson(live);
-        var started = _stateMachine.StartIdentityOperation(_compatibility.GameBuild, live.Identity.Uid);
+        var started = _stateMachine.StartIdentityOperation(_compatibility.GameBuild, live.Identity.Uid, null);
         if (!started.Succeeded)
         {
             return SelectionApplyOutcome.Rejected(started.Error!);

@@ -23,7 +23,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void StartIdentityOperation_CreatesPendingJournalRecord()
     {
-        var transition = _machine.StartIdentityOperation("27.1", 100);
+        var transition = _machine.StartIdentityOperation("27.1", 100, 48211);
 
         Assert.True(transition.Succeeded);
         var record = Assert.IsType<OperationRecord>(transition.Record);
@@ -35,6 +35,20 @@ public sealed class OperationStateMachineTests
         Assert.Equal(_clock, record.CreatedAtUtc);
         Assert.Equal(_clock, record.UpdatedAtUtc);
         Assert.Null(record.Outcome);
+        Assert.Equal(48211, record.OriginalRecordHint);
+        Assert.Null(record.NewManagerRecordHint);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1)]
+    public void StartIdentityOperation_WithoutUsableRecordHint_StartsWithoutOne(int? originalRecordHint)
+    {
+        var transition = _machine.StartIdentityOperation("27.1", 100, originalRecordHint);
+
+        Assert.True(transition.Succeeded);
+        Assert.Equal(100, transition.Record!.OriginalUid);
+        Assert.Null(transition.Record.OriginalRecordHint);
     }
 
     [Theory]
@@ -44,7 +58,7 @@ public sealed class OperationStateMachineTests
     [InlineData("27.1", -1)]
     public void StartIdentityOperation_RejectsInvalidCapture(string gameBuild, int originalUid)
     {
-        var transition = _machine.StartIdentityOperation(gameBuild, originalUid);
+        var transition = _machine.StartIdentityOperation(gameBuild, originalUid, 48211);
 
         Assert.False(transition.Succeeded);
         Assert.Null(transition.Record);
@@ -54,7 +68,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void VerifyIdentity_MatchingDistinctManager_BecomesIdentityVerified()
     {
-        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
         var later = _clock.AddMinutes(1);
         var clockMachine = new OperationStateMachine(() => later);
 
@@ -71,7 +85,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void VerifyIdentity_MismatchedName_MarksFailedWithoutAdvancing()
     {
-        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
         var mismatch = new ManagerPersona("Someone", "Else");
 
         var transition = _machine.VerifyIdentity(started, Original, 200, mismatch);
@@ -87,7 +101,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void VerifyIdentity_EqualUid_FailsClosedAndDropsAmbiguousUid()
     {
-        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
 
         var transition = _machine.VerifyIdentity(started, Original, Original.Uid, ManagerPersona);
 
@@ -111,7 +125,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void VerifyIdentity_OriginalUidMismatch_RejectsUnmatchedCapture()
     {
-        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
         var otherOriginal = new PersonIdentity(101, "Alex", "Morgan", "Al");
 
         var transition = _machine.VerifyIdentity(started, otherOriginal, 200, ManagerPersona);
@@ -123,7 +137,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void AbandonUncreated_Pending_BecomesAbandoned()
     {
-        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
 
         var transition = _machine.AbandonUncreated(started);
 
@@ -159,7 +173,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void InvalidateIdentity_RequiresVerifiedState()
     {
-        var pending = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var pending = _machine.StartIdentityOperation("27.1", 100, null).Record!;
 
         var transition = _machine.InvalidateIdentity(pending, "Too early.");
 
@@ -169,7 +183,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void BeginHistory_RequiresIdentityVerified()
     {
-        var pending = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var pending = _machine.StartIdentityOperation("27.1", 100, null).Record!;
         var failed = _machine.VerifyIdentity(
             pending,
             Original,
@@ -230,7 +244,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void FailIdentity_Pending_BecomesIdentityVerificationFailed()
     {
-        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
 
         var transition = _machine.FailIdentity(started, "The original person changed.", 200);
 
@@ -244,7 +258,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void FailIdentity_EqualOrInvalidManagerUid_DropsAmbiguousUid()
     {
-        var started = _machine.StartIdentityOperation("27.1", 100).Record!;
+        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
 
         var equal = _machine.FailIdentity(started, "Ambiguous.", 100);
         var nonPositive = _machine.FailIdentity(started, "Invalid.", 0);
@@ -266,7 +280,7 @@ public sealed class OperationStateMachineTests
 
     private OperationRecord Verify() =>
         _machine.VerifyIdentity(
-            _machine.StartIdentityOperation("27.1", 100).Record!,
+            _machine.StartIdentityOperation("27.1", 100, null).Record!,
             Original,
             200,
             ManagerPersona).Record!;

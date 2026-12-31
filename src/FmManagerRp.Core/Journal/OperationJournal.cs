@@ -8,7 +8,7 @@ namespace FmManagerRp.Core.Journal;
 
 public sealed class OperationJournal
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -168,6 +168,16 @@ public sealed class OperationJournal
         if (RequiresManagerUid(record.State) && !record.NewManagerUid.HasValue)
         {
             return "The journal new manager UID is required for this operation state.";
+        }
+
+        if (record.OriginalRecordHint < 0)
+        {
+            return "The journal original record hint is invalid.";
+        }
+
+        if (record.NewManagerRecordHint < 0)
+        {
+            return "The journal new manager record hint is invalid.";
         }
 
         return null;

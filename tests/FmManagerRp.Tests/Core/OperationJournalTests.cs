@@ -49,6 +49,8 @@ public sealed class OperationJournalTests : IDisposable
         {
             CreatedAtUtc = record.CreatedAtUtc.AddMinutes(-5),
             UpdatedAtUtc = record.CreatedAtUtc,
+            OriginalRecordHint = 48211,
+            NewManagerRecordHint = 509585,
         };
 
         Assert.True(journal.Write(clockRecord).Succeeded);
@@ -71,12 +73,15 @@ public sealed class OperationJournalTests : IDisposable
         var allowed = new[]
         {
             "version", "gameBuild", "originalUid", "newManagerUid", "state",
-            "createdAtUtc", "updatedAtUtc", "outcome",
+            "createdAtUtc", "updatedAtUtc", "outcome", "originalRecordHint", "newManagerRecordHint",
         };
 
         Assert.All(properties, name => Assert.Contains(name, allowed));
         Assert.DoesNotContain("newManagerUid", properties);
         Assert.DoesNotContain("outcome", properties);
+        Assert.DoesNotContain("originalRecordHint", properties);
+        Assert.DoesNotContain("newManagerRecordHint", properties);
+        Assert.Equal(OperationJournal.CurrentVersion, document.RootElement.GetProperty("version").GetInt32());
         Assert.DoesNotContain(properties, name => name.Contains("history", StringComparison.OrdinalIgnoreCase));
         Assert.Equal("IdentityPending", document.RootElement.GetProperty("state").GetString());
     }
@@ -136,8 +141,59 @@ public sealed class OperationJournalTests : IDisposable
         Assert.Equal(JournalReadStatus.Missing, journal.Read().Status);
     }
 
+    [Fact]
+    public void Write_StoresRecordHintsUnderTheirOwnNames()
+    {
+        var journal = new OperationJournal(_journalPath);
+        var record = Record(OperationState.IdentityVerified, newManagerUid: 200) with
+        {
+            OriginalRecordHint = 0,
+            NewManagerRecordHint = 77,
+        };
+
+        Assert.True(journal.Write(record).Succeeded);
+        using var document = JsonDocument.Parse(File.ReadAllText(_journalPath));
+
+        Assert.Equal(0, document.RootElement.GetProperty("originalRecordHint").GetInt32());
+        Assert.Equal(77, document.RootElement.GetProperty("newManagerRecordHint").GetInt32());
+    }
+
     [Theory]
-    [InlineData("{\"version\":1,\"gameBuild\":\"27.1\"")]
+    [InlineData(-1, null)]
+    [InlineData(null, -1)]
+    public void Write_RejectsNegativeRecordHint(int? originalRecordHint, int? newManagerRecordHint)
+    {
+        var journal = new OperationJournal(_journalPath);
+        var invalid = Record(OperationState.IdentityVerified, newManagerUid: 200) with
+        {
+            OriginalRecordHint = originalRecordHint,
+            NewManagerRecordHint = newManagerRecordHint,
+        };
+
+        var result = journal.Write(invalid);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("record hint", result.Error, StringComparison.Ordinal);
+        Assert.Equal(JournalReadStatus.Missing, journal.Read().Status);
+    }
+
+    [Fact]
+    public void Read_WhenRecordHintIsNegative_ReturnsCorruptWithoutRecord()
+    {
+        var json = JsonSerializer.Serialize(Record(OperationState.IdentityPending) with { OriginalRecordHint = 12 });
+        File.WriteAllText(
+            _journalPath,
+            json.Replace("\"originalRecordHint\":12", "\"originalRecordHint\":-12", StringComparison.Ordinal));
+        var journal = new OperationJournal(_journalPath);
+
+        var result = journal.Read();
+
+        Assert.Equal(JournalReadStatus.Corrupt, result.Status);
+        Assert.Null(result.Record);
+    }
+
+    [Theory]
+    [InlineData("{\"version\":2,\"gameBuild\":\"27.1\"")]
     [InlineData("not json")]
     [InlineData("{}")]
     public void Read_WhenCorruptOrIncomplete_ReturnsCorruptWithoutRecord(string contents)
@@ -152,13 +208,33 @@ public sealed class OperationJournalTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(result.Error));
     }
 
-    [Fact]
-    public void Read_WhenVersionUnsupported_ReturnsUnsupportedVersion()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(999)]
+    public void Read_WhenVersionIsNotCurrent_ReturnsUnsupportedVersion(int version)
     {
         var record = Record(OperationState.IdentityPending);
         var json = JsonSerializer.Serialize(record);
-        var unsupported = json.Replace("\"version\":1", "\"version\":999", StringComparison.Ordinal);
+        var unsupported = json.Replace("\"version\":2", $"\"version\":{version}", StringComparison.Ordinal);
+        Assert.NotEqual(json, unsupported);
         File.WriteAllText(_journalPath, unsupported);
+        var journal = new OperationJournal(_journalPath);
+
+        var result = journal.Read();
+
+        Assert.Equal(JournalReadStatus.UnsupportedVersion, result.Status);
+        Assert.Null(result.Record);
+        Assert.False(string.IsNullOrWhiteSpace(result.Error));
+    }
+
+    [Fact]
+    public void Read_JournalWrittenByVersionOne_IsUnsupportedRatherThanGuessed()
+    {
+        File.WriteAllText(
+            _journalPath,
+            "{\"version\":1,\"gameBuild\":\"27.1\",\"originalUid\":100,\"state\":\"IdentityPending\","
+            + "\"createdAtUtc\":\"2026-12-30T12:00:00+00:00\",\"updatedAtUtc\":\"2026-12-30T12:00:00+00:00\"}");
         var journal = new OperationJournal(_journalPath);
 
         var result = journal.Read();

@@ -14,7 +14,7 @@ public sealed class OperationStateMachine
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
     }
 
-    public OperationTransition StartIdentityOperation(string gameBuild, int originalUid)
+    public OperationTransition StartIdentityOperation(string gameBuild, int originalUid, int? originalRecordHint)
     {
         if (string.IsNullOrWhiteSpace(gameBuild))
         {
@@ -35,7 +35,8 @@ public sealed class OperationStateMachine
             OperationState.IdentityPending,
             now,
             now,
-            null);
+            null,
+            UsableRecordHint(originalRecordHint));
         return OperationTransition.Accepted(record);
     }
 
@@ -197,6 +198,10 @@ public sealed class OperationStateMachine
             Outcome = null,
         });
     }
+
+    // A hint only helps to find a person again, so an unusable one is dropped instead of failing the operation.
+    private static int? UsableRecordHint(int? recordHint) =>
+        recordHint >= 0 ? recordHint : null;
 
     private static bool HasDistinctManagerUid(OperationRecord record) =>
         record.NewManagerUid.HasValue
