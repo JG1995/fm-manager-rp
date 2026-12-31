@@ -134,6 +134,7 @@ internal sealed class PluginRuntime : IDisposable
             {
                 directory.Clear();
                 personaSources.Clear();
+                uiHost.ForgetStatus();
             });
 
         var bound = false;

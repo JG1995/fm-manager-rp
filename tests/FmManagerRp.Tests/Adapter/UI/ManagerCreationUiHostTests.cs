@@ -17,6 +17,8 @@ namespace FmManagerRp.Tests.Adapter.UI;
 public sealed class ManagerCreationUiHostTests : IDisposable
 {
     private const string ActionRow = "fmrp-existing-person-action";
+    private const string Notice = "fmrp-notice";
+    private const string VerifiedStatus = "Manager identity verified. The operation is ready for history transfer.";
 
     private static readonly PersonRecord Alex = TestPeople.Record(
         1001,
@@ -488,7 +490,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     }
 
     [Fact]
-    public void ShowStatus_ShowsWhatTheLifecycleReports()
+    public void ShowStatus_WhileTheActionIsOnScreen_WritesItNextToTheAction_AndShowsNoNotice()
     {
         var content = OpenNameStep();
         using var host = Host();
@@ -497,6 +499,189 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         host.ShowStatus("Manager creation was cancelled; the original person is unchanged.");
 
         Assert.Equal("Manager creation was cancelled; the original person is unchanged.", StatusOf(content));
+        Assert.Empty(_modalLayer.Children);
+    }
+
+    [Fact]
+    public void ShowStatus_WithoutTheNameStep_ShowsANoticeOnFmsModalLayer_BuiltFromFmsClasses()
+    {
+        using var host = Host();
+        host.Tick();
+
+        host.ShowStatus(VerifiedStatus);
+
+        var backdrop = Assert.Single(_modalLayer.Children);
+        Assert.Equal(Notice, backdrop.Name);
+        Assert.Equal(new[] { "sipopup-container" }, backdrop.Classes);
+        Assert.True(backdrop.FillsParent);
+        var card = Assert.Single(backdrop.Children);
+        Assert.Contains("notifications-modal-dialog-default-default", card.Classes);
+        Assert.Equal(new[] { "Existing person", VerifiedStatus, "OK" }, card.ShownTexts());
+        Assert.Contains("heading-md", card.Children[0].Classes);
+        Assert.Equal(new[] { "body-md", "global-text-primary" }, card.Children[1].Classes.Take(2));
+        var ok = Assert.Single(card.ShownButtons());
+        Assert.Contains("buttons-button-primary-default", ok.Classes);
+        Assert.Same(ok, _ui.Focused);
+        Assert.Equal(new[] { VerifiedStatus }, _shown);
+    }
+
+    [Fact]
+    public void ShowStatus_AfterTheNameStepWasLeft_ShowsTheNotice_BecauseItsStatusLineIsGone()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        var statusLine = content.Find(ActionRow)!.Children[1];
+
+        // FM takes the step down once manager creation is left; the outcome arrives afterwards.
+        _ui.Remove(content.Parent!);
+        host.ShowStatus(VerifiedStatus);
+
+        Assert.Equal(VerifiedStatus, NoticeText());
+        Assert.Equal(string.Empty, statusLine.Text);
+    }
+
+    [Fact]
+    public void ShowStatus_WhileANoticeIsOpen_ReplacesItsText()
+    {
+        using var host = Host();
+
+        host.ShowStatus("Manager creation was cancelled; no existing-person operation is pending.");
+        host.ShowStatus(VerifiedStatus);
+
+        Assert.Single(_modalLayer.Children);
+        Assert.Equal(VerifiedStatus, NoticeText());
+        Assert.Equal(2, _shown.Count);
+    }
+
+    [Fact]
+    public void ShowStatus_ThatSaysNothing_ShowsNoNotice_AndLeavesAnOpenOneAlone()
+    {
+        using var host = Host();
+
+        host.ShowStatus(string.Empty);
+        Assert.Empty(_modalLayer.Children);
+
+        host.ShowStatus(VerifiedStatus);
+        host.ShowStatus(string.Empty);
+
+        Assert.Equal(VerifiedStatus, NoticeText());
+        Assert.Equal(new[] { VerifiedStatus }, _shown);
+    }
+
+    [Fact]
+    public void Notice_IsClosedByItsButton_AndTheNextStatusOpensANewOne()
+    {
+        using var host = Host();
+        host.ShowStatus(VerifiedStatus);
+
+        Assert.Single(_modalLayer.Children).Button("OK").Press();
+
+        Assert.Empty(_modalLayer.Children);
+
+        host.ShowStatus("Manager creation was cancelled; no existing-person operation is pending.");
+
+        Assert.Equal("Manager creation was cancelled; no existing-person operation is pending.", NoticeText());
+    }
+
+    [Theory]
+    [InlineData("Return")]
+    [InlineData("KeypadEnter")]
+    [InlineData("Space")]
+    [InlineData("Escape")]
+    public void Notice_IsClosedByEnterSpaceAndEscape(string key)
+    {
+        using var host = Host();
+        host.ShowStatus(VerifiedStatus);
+
+        var handled = FakeFmUi.PressKey(_ui.Focused!, key);
+
+        Assert.True(handled);
+        Assert.Empty(_modalLayer.Children);
+    }
+
+    [Fact]
+    public void Notice_LeavesOtherKeysAlone()
+    {
+        using var host = Host();
+        host.ShowStatus(VerifiedStatus);
+
+        Assert.False(FakeFmUi.PressKey(_ui.Focused!, "Tab"));
+        Assert.Single(_modalLayer.Children);
+    }
+
+    [Fact]
+    public void Notice_ThatFmTookDown_IsNotWrittenTo_TheNextStatusOpensANewOne()
+    {
+        using var host = Host();
+        host.ShowStatus(VerifiedStatus);
+        var takenDown = Assert.Single(_modalLayer.Children);
+        _ui.Remove(takenDown);
+
+        host.ShowStatus("Manager creation was cancelled; no existing-person operation is pending.");
+
+        var shown = Assert.Single(_modalLayer.Children);
+        Assert.NotSame(takenDown, shown);
+        Assert.Equal("Manager creation was cancelled; no existing-person operation is pending.", NoticeText());
+    }
+
+    [Fact]
+    public void Notice_GoesOnTheModalLayerOfTheDocumentThatShowedTheNameStep()
+    {
+        var otherModalLayer = new FakeElement(FakeKind.Element) { Name = "ModalDialog" };
+        _ui.OtherDocuments.Add(new FakeElement(FakeKind.Element) { IsDocumentRoot = true }.Add(otherModalLayer));
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        _ui.Remove(content.Parent!);
+
+        host.ShowStatus(VerifiedStatus);
+
+        Assert.Empty(otherModalLayer.Children);
+        Assert.Single(_modalLayer.Children);
+    }
+
+    [Fact]
+    public void Notice_WhenNoNameStepWasSeen_GoesOnTheFirstDocumentThatHasAModalLayer()
+    {
+        var otherModalLayer = new FakeElement(FakeKind.Element) { Name = "ModalDialog" };
+        _ui.OtherDocuments.Add(new FakeElement(FakeKind.Element) { IsDocumentRoot = true });
+        _ui.OtherDocuments.Add(new FakeElement(FakeKind.Element) { IsDocumentRoot = true }.Add(otherModalLayer));
+        using var host = Host();
+
+        host.ShowStatus(VerifiedStatus);
+
+        Assert.Single(otherModalLayer.Children);
+        Assert.Empty(_modalLayer.Children);
+    }
+
+    [Fact]
+    public void Notice_WithoutAModalLayerAnywhere_IsNotDrawn_AndTheStatusIsStillTold()
+    {
+        _ui.Remove(_modalLayer);
+        using var host = Host();
+
+        host.ShowStatus(VerifiedStatus);
+
+        Assert.Null(_ui.Root!.Find(Notice));
+        Assert.Equal(new[] { VerifiedStatus }, _shown);
+    }
+
+    [Fact]
+    public void ForgetStatus_WhenAnotherGameIsCreatedOrLoaded_KeepsTheLastCareersOutcomeOutOfTheNextNameStep()
+    {
+        var first = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        host.ShowStatus("Filled from Álex Sørensen.");
+
+        host.ForgetStatus();
+        _ui.Remove(first.Parent!);
+        var next = OpenNameStep();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+
+        Assert.Equal(string.Empty, StatusOf(next));
     }
 
     [Fact]
@@ -538,6 +723,19 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         Assert.Null(content.Find(ActionRow));
         Assert.Empty(_modalLayer.Children);
         Assert.True(_searches[0].Disposed);
+    }
+
+    [Fact]
+    public void Dispose_RemovesAnOpenNotice_AndShowsNoneAfterwards()
+    {
+        var host = Host();
+        host.ShowStatus(VerifiedStatus);
+
+        host.Dispose();
+        host.ShowStatus("Too late.");
+
+        Assert.Empty(_modalLayer.Children);
+        Assert.Equal(new[] { VerifiedStatus }, _shown);
     }
 
     [Fact]
@@ -628,4 +826,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     }
 
     private static string StatusOf(FakeElement content) => content.Find(ActionRow)!.Children[1].Text;
+
+    /// <summary>The text of the one notice on the modal layer.</summary>
+    private string NoticeText() => Assert.Single(_modalLayer.Children).Children[0].Children[1].Text;
 }

@@ -13,7 +13,8 @@ namespace FmManagerRp.Adapter.UI;
 /// Keeps the "Use Existing Person" action inside the Name step of FM's manager creation, opens the
 /// selector from it, and applies a confirmed selection. FM rebuilds the step whenever the user
 /// moves between steps, so the host looks a few times a second and puts the action back; it never
-/// attaches anywhere else. Main thread only; the apply itself runs on the worker.
+/// attaches anywhere else. A status is shown next to the action, or as a notice on FM's modal
+/// layer once the step is gone. Main thread only; the apply itself runs on the worker.
 /// </summary>
 internal sealed class ManagerCreationUiHost : IDisposable
 {
@@ -29,7 +30,9 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private readonly IBackgroundRunner _worker;
     private readonly IMainThreadDispatcher _dispatcher;
     private readonly Func<TimeSpan> _clock;
+    private readonly StatusNotice _notice;
     private TimeSpan? _lastLook;
+    private object? _stepDocument;
     private object? _row;
     private object? _statusText;
     private string _status = string.Empty;
@@ -58,6 +61,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
         _worker = worker ?? throw new ArgumentNullException(nameof(worker));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _notice = new StatusNotice(_ui);
     }
 
     /// <summary>Raised on the main thread for every status that says something, so it can be logged as well.</summary>
@@ -101,7 +105,11 @@ internal sealed class ManagerCreationUiHost : IDisposable
         }
     }
 
-    /// <summary>Shows what became of the selection or of the identity operation, next to the action.</summary>
+    /// <summary>
+    /// Shows what became of the selection or of the identity operation: next to the action while
+    /// that is on screen, and otherwise as a notice, because an outcome that arrives after manager
+    /// creation was left has no status line to appear in.
+    /// </summary>
     public void ShowStatus(string status)
     {
         if (_disposed)
@@ -109,18 +117,29 @@ internal sealed class ManagerCreationUiHost : IDisposable
             return;
         }
 
-        // Told before it is written: the line may be gone with its step, and the telling is what is logged.
+        // Told before it is drawn: drawing can fail, and the telling is what is logged.
         _status = status ?? string.Empty;
         if (_status.Length > 0)
         {
             StatusShown?.Invoke(_status);
         }
 
-        if (_statusText is not null)
+        if (_row is not null && _statusText is not null && _ui.IsAttached(_row))
         {
             _ui.SetText(_statusText, _status);
         }
+        else if (_status.Length > 0)
+        {
+            _notice.Show(_status, FindNoticeLayer);
+        }
     }
+
+    /// <summary>
+    /// Forgets the status of the career that was being created, so the next manager creation does
+    /// not open with its outcome. Called when FM creates or loads another game, inside FM's own
+    /// send, so it only takes note.
+    /// </summary>
+    public void ForgetStatus() => _status = string.Empty;
 
     public void Dispose()
     {
@@ -131,6 +150,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
 
         _disposed = true;
         _selector?.Execute(SelectorCommand.Cancel);
+        _notice.Close();
         if (_row is not null)
         {
             _ui.Remove(_row);
@@ -139,14 +159,41 @@ internal sealed class ManagerCreationUiHost : IDisposable
 
     private object? FindNameStepContent()
     {
-        var root = _ui.FindNameStepDocument();
-        var element = root is null ? null : _ui.Find(root, SelectionContract.ManagerCreation.FirstNameTemplate);
+        if (_ui.FindNameStepDocument() is not { } root)
+        {
+            return null;
+        }
+
+        _stepDocument = root;
+        var element = _ui.Find(root, SelectionContract.ManagerCreation.FirstNameTemplate);
         while (element is not null && _ui.Name(element) != SelectionContract.ManagerCreation.StepContent)
         {
             element = _ui.Parent(element);
         }
 
         return element;
+    }
+
+    /// <summary>
+    /// The modal layer a notice goes on: that of the document that last showed the name step, where
+    /// the selector was shown too, and otherwise the first one any of FM's documents has.
+    /// </summary>
+    private object? FindNoticeLayer()
+    {
+        if (_stepDocument is { } known && _ui.IsAttached(known) && _ui.FindModalLayer(known) is { } own)
+        {
+            return own;
+        }
+
+        foreach (var root in _ui.FindDocumentRoots())
+        {
+            if (_ui.FindModalLayer(root) is { } layer)
+            {
+                return layer;
+            }
+        }
+
+        return null;
     }
 
     private void Attach(object content)
