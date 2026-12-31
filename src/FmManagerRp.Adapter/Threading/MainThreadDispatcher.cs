@@ -7,7 +7,7 @@ namespace FmManagerRp.Adapter.Threading;
 
 public sealed class MainThreadDispatcher : IMainThreadDispatcher
 {
-    private readonly int _mainThreadId;
+    private volatile int _mainThreadId;
     private readonly TimeSpan _invokeTimeout;
     private readonly object _gate = new();
     private readonly Queue<Action> _queue = new();
@@ -19,6 +19,12 @@ public sealed class MainThreadDispatcher : IMainThreadDispatcher
     }
 
     public bool IsMainThread => Environment.CurrentManagedThreadId == _mainThreadId;
+
+    /// <summary>
+    /// Makes the calling thread the main thread. The plugin is loaded before FM's interop layer
+    /// ticks, and the thread that ticks is the one FM must be called on, so the first tick binds it.
+    /// </summary>
+    public void BindToCurrentThread() => _mainThreadId = Environment.CurrentManagedThreadId;
 
     public void Post(Action action)
     {

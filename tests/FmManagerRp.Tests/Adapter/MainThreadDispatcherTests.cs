@@ -35,6 +35,28 @@ public sealed class MainThreadDispatcherTests
     }
 
     [Fact]
+    public void BindToCurrentThread_MakesTheTickingThreadTheMainThread()
+    {
+        var dispatcher = new MainThreadDispatcher();
+        var pumped = 0;
+        var boundThreadIsMain = false;
+        dispatcher.Post(() => pumped++);
+
+        var ticking = new Thread(() =>
+        {
+            dispatcher.BindToCurrentThread();
+            boundThreadIsMain = dispatcher.IsMainThread;
+            dispatcher.Pump();
+        });
+        ticking.Start();
+        ticking.Join();
+
+        Assert.True(boundThreadIsMain);
+        Assert.Equal(1, pumped);
+        Assert.False(dispatcher.IsMainThread);
+    }
+
+    [Fact]
     public void Post_PreservesFifoOrder()
     {
         var dispatcher = new MainThreadDispatcher();
