@@ -34,7 +34,6 @@ internal static class SelectionContract
             SearchResult.LinkedRecord,
             SearchResult.Name,
             SearchResult.JobString,
-            SearchResult.Age,
             SearchResult.Nation),
         Members(
             Person.Type,
@@ -108,7 +107,6 @@ internal static class SelectionContract
 
         public const string Name = "Name";
         public const string JobString = "JobString";
-        public const string Age = "Age";
         public const string Nation = "Nation";
     }
 

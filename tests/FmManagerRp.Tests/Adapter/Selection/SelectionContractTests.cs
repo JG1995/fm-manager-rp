@@ -56,7 +56,6 @@ public sealed class SelectionContractTests
     [InlineData("FM.UI.SearchReference", "SearchIsFinished")]
     [InlineData("FM.UI.SearchResultReference", "RowData")]
     [InlineData("FM.UI.SearchResultReference", "LinkedRecord")]
-    [InlineData("FM.UI.SearchResultReference", "Age")]
     [InlineData("FM.UI.PersonReference", "UniqueId")]
     [InlineData("FM.UI.PersonReference", "IsVirtual")]
     [InlineData("FM.UI.PersonReference", "Regenerated")]
@@ -91,10 +90,8 @@ public sealed class SelectionContractTests
         Assert.NotEmpty(asked);
         Assert.All(asked, member => Assert.Contains(member, SelectionContract.RequiredMembers));
 
-        // And the other way round, but for the one property the contract names and no read takes.
-        Assert.Equal(
-            new[] { "FM.UI.SearchResultReference.Age" },
-            SelectionContract.RequiredMembers.Except(asked).Select(member => member.ToString()));
+        // And the other way round: the contract requires nothing that no read takes.
+        Assert.Empty(SelectionContract.RequiredMembers.Except(asked));
     }
 
     [Fact]
