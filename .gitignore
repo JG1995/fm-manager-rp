@@ -19,3 +19,9 @@
 
 # Pi project folder (settings): kept local, not tracked
 .pi/
+
+# .NET build output and test results
+bin/
+obj/
+TestResults/
+*.user

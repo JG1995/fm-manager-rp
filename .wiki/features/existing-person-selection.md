@@ -33,7 +33,7 @@ None.
 ### Persistent Data
 
 - **FM career:** The new human manager's selected identity and distinct UID are persisted by FM. The original remains active or already retired, unchanged by this feature.
-- **Pending operation journal:** An atomic local journal stores the journal version, game build, original UID, new manager UID once known, operation state, and timestamps so the history feature can continue the operation.
+- **Pending operation journal:** An atomic local journal stores the journal version, game build, original UID, new manager UID once known, the position of each of the two records in the career (a hint for finding them again after a reload, verified against the UID before use), operation state, and timestamps so the history feature can continue the operation.
 - **Outcome diagnostics:** Local records contain failures and identifiers needed for support, not full database exports or copied history.
 - **The system must NOT persist** full person database exports, copied history in the journal, network telemetry, or unrelated save contents.
 

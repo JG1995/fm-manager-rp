@@ -8,7 +8,8 @@ Aside from this requirement, this codebase is yours: the product is decided by t
 * an acceptance criterion cannot be met, or meeting it would cross one of the spec's non-goals;
 * a feature cannot be built cleanly as specified;
 * the work would change existing core functionality or behaviour in a way that neither the spec nor the user's request calls for; or
-* the work would put data, security or money at risk in a way that neither of them settles.
+* the work would put data, security or money at risk in a way that neither of them settles; or
+* you would defer, omit, stub, mark unverified, or narrow any part of the spec or request instead of delivering it. Get the user's explicit approval before deferring or narrowing anything, and never report a step as done, open its PR, or describe it as complete while part of it is deferred or synthetic.
 
 Correct any other mistake in a spec yourself, in the commit whose code showed it, and list the correction in the PR description. Correct what is wrong, never what is only hard to build.
 
@@ -44,7 +45,15 @@ Where the stack allows it, enforce each rule with a lint rule or a test, and cha
 ## Commands
 Record the exact commands here as soon as they exist, and correct them when the toolchain changes: install, run, test (the whole suite and a single file), typecheck, and lint.
 
-None yet.
+The solution pins the .NET SDK in `global.json`.
+
+* Install/restore: `dotnet restore`
+* Build/typecheck: `dotnet build --no-restore`
+* Test (whole suite): `dotnet test --no-build --no-restore`
+* Test (single file, by its test class): `dotnet test --no-build --no-restore --filter "FullyQualifiedName~OperationJournalTests"`
+* Lint/format check: `dotnet format --verify-no-changes --no-restore`
+* Format fix: `dotnet format --no-restore`
+* Run: no standalone executable; the adapter builds as a BepInEx 6 IL2CPP plugin and runs inside Windows FM27.
 
 ## Conventions
 * Always follow TDD.
