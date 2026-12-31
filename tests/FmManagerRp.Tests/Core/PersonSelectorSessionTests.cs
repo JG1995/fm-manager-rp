@@ -961,4 +961,105 @@ public sealed class PersonSelectorSessionTests
             Assert.Equal(expected, session.Snapshot.Focus);
         }
     }
+
+    [Fact]
+    public void ActivateResult_OnAShownRow_HighlightsItAndAsksForItsPreview()
+    {
+        var session = SessionWithResults(Alex, Mia, OtherAlex);
+
+        session.ActivateResult(2);
+
+        var snapshot = session.Snapshot;
+        Assert.Equal(SelectorMode.LoadingPreview, snapshot.Mode);
+        Assert.True(snapshot.IsBusy);
+        Assert.Equal(2, snapshot.FocusedResultIndex);
+        Assert.Equal(SelectorFocus.ResultsList, snapshot.Focus);
+        var request = Assert.IsType<PreviewRequest>(session.TakeRequest());
+        Assert.Equal(TestPeople.SummaryOf(OtherAlex), request.Person);
+        Assert.Null(session.TakeRequest());
+    }
+
+    [Fact]
+    public void ActivateResult_WhileTheCancelControlHasFocus_PreviewsTheRowInsteadOfCancelling()
+    {
+        var session = SessionWithResults(Alex, Mia);
+        session.Execute(SelectorCommand.FocusPrevious);
+        Assert.Equal(SelectorFocus.CancelAction, session.Snapshot.Focus);
+
+        session.ActivateResult(1);
+
+        Assert.Null(session.Outcome);
+        Assert.Equal(SelectorMode.LoadingPreview, session.Snapshot.Mode);
+        Assert.Equal(1, session.Snapshot.FocusedResultIndex);
+        var request = Assert.IsType<PreviewRequest>(session.TakeRequest());
+        session.CompletePreview(request.Id, Mia);
+        Assert.Equal(SelectorMode.Preview, session.Snapshot.Mode);
+        Assert.Equal(Mia, session.Snapshot.Preview!.Person);
+    }
+
+    [Fact]
+    public void ActivateResult_ClearsTheErrorOfTheEarlierInput()
+    {
+        var session = SessionWithResults(Alex, Mia);
+        session.Execute(SelectorCommand.Activate);
+        session.FailPreview(session.TakeRequest()!.Id, "Person 1001 did not answer 'CareerStatsPerSeason'.");
+        Assert.NotNull(session.Snapshot.Error);
+
+        session.ActivateResult(1);
+
+        Assert.Null(session.Snapshot.Error);
+        Assert.Equal(SelectorMode.LoadingPreview, session.Snapshot.Mode);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2)]
+    [InlineData(int.MaxValue)]
+    public void ActivateResult_WithAnIndexThatIsNotShown_IsIgnored(int index)
+    {
+        var session = SessionWithResults(Alex, Mia);
+        var before = session.Snapshot;
+
+        session.ActivateResult(index);
+
+        Assert.Equal(before, session.Snapshot);
+        Assert.Null(session.TakeRequest());
+        Assert.Null(session.Outcome);
+    }
+
+    [Fact]
+    public void ActivateResult_OutsideTheResultsOrWhileBusy_IsIgnored()
+    {
+        foreach (var (state, session) in SessionsInEveryState().Where(entry => entry.State != "Results"))
+        {
+            var awaited = session.TakeRequest();
+            var before = session.Snapshot;
+
+            session.ActivateResult(0);
+
+            Assert.True(before == session.Snapshot, state);
+            Assert.True(session.TakeRequest() is null, state);
+            Assert.True(session.Outcome is null, state);
+            if (awaited is PreviewRequest preview)
+            {
+                // The preview that was already loading is still the one that is answered.
+                session.CompletePreview(preview.Id, Alex);
+                Assert.Equal(SelectorMode.Preview, session.Snapshot.Mode);
+            }
+        }
+    }
+
+    [Fact]
+    public void ActivateResult_OnAClosedSession_IsIgnored()
+    {
+        var session = SessionWithResults(Alex);
+        session.Execute(SelectorCommand.Cancel);
+        var closed = session.Snapshot;
+
+        session.ActivateResult(0);
+
+        Assert.Equal(closed, session.Snapshot);
+        Assert.Null(session.TakeRequest());
+        Assert.False(session.Outcome!.Confirmed);
+    }
 }

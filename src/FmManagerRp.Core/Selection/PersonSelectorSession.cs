@@ -144,6 +144,23 @@ public sealed class PersonSelectorSession
         }
     }
 
+    /// <summary>
+    /// Starts the preview of the result at <paramref name="index"/>, as activating that row in the
+    /// results list does, wherever the focus is. A row that is not shown is ignored.
+    /// </summary>
+    public void ActivateResult(int index)
+    {
+        if (_outcome is not null || _mode != SelectorMode.Results || index < 0 || index >= _results.Count)
+        {
+            return;
+        }
+
+        _error = null;
+        _focusedIndex = index;
+        _focus = SelectorFocus.ResultsList;
+        StartPreview();
+    }
+
     public void CompleteSearch(int requestId, PersonSearchOutcome outcome)
     {
         ArgumentNullException.ThrowIfNull(outcome);
@@ -342,13 +359,18 @@ public sealed class PersonSelectorSession
                 Confirm();
                 break;
             case SelectorMode.Results:
-                _mode = SelectorMode.LoadingPreview;
-                Await(new PreviewRequest(++_lastRequestId, _results[_focusedIndex].Person));
+                StartPreview();
                 break;
             case SelectorMode.SearchFailed:
                 StartSearch();
                 break;
         }
+    }
+
+    private void StartPreview()
+    {
+        _mode = SelectorMode.LoadingPreview;
+        Await(new PreviewRequest(++_lastRequestId, _results[_focusedIndex].Person));
     }
 
     private void Confirm()
