@@ -82,7 +82,7 @@ internal static class LivePerson
         if (!TryReadFlag(answers, person, SelectionContract.Person.IsVirtual, emptyMeansNo: false, out var isGenerated, out problem)
             || !TryReadFlag(answers, person, SelectionContract.Person.Regenerated, emptyMeansNo: false, out var isNewgen, out problem)
 
-            // FM leaves this one empty for a person no human manages.
+            // FM may leave this one empty, and then no human manages the person.
             || !TryReadFlag(answers, person, SelectionContract.Person.IsHuman, emptyMeansNo: true, out var isHuman, out problem)
             || !TryReadFlag(answers, person, SelectionContract.Person.IsRetired, emptyMeansNo: false, out var isRetired, out problem))
         {
