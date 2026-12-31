@@ -10,6 +10,9 @@ namespace FmManagerRp.Tests.Adapter.Selection;
 
 public sealed class SearchExchangeTests
 {
+    private const string DidNotAnswer =
+        "FM's search did not answer. It may not be available at this stage of career creation.";
+
     private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(1);
 
     private readonly ManualClock _clock = new();
@@ -92,9 +95,10 @@ public sealed class SearchExchangeTests
     }
 
     [Fact]
-    public void FinishedWithoutANewList_AnswersWithTheListFmLastSent()
+    public void FinishedWithoutANewList_AnswersWithTheListFmLastSent_AfterTheLongerListQuiet()
     {
-        // Two texts can find the same people; FM then only reports that it has finished.
+        // Two texts can find the same people; FM then only reports that it has finished. A list
+        // may still follow the flag, so the held one is not taken as quickly as a new one.
         var exchange = NewExchange();
         Complete(exchange, List(7, 8));
 
@@ -102,8 +106,67 @@ public sealed class SearchExchangeTests
         exchange.Report(SearchChannel.SearchIsFinished, Value(false));
         exchange.Report(SearchChannel.SearchIsFinished, Value(true));
         _clock.Advance(SearchExchange.FinishedQuiet);
+        Assert.Null(exchange.Poll());
+
+        _clock.Advance(SearchExchange.ListQuiet - SearchExchange.FinishedQuiet - Step);
+        Assert.Null(exchange.Poll());
+
+        _clock.Advance(Step);
 
         Assert.Equal(Items(7, 8), exchange.Poll()!.Items);
+    }
+
+    [Fact]
+    public void FinishedAlone_ThenAListShortlyAfter_AnswersWithThatList_NotTheHeldOne()
+    {
+        var exchange = NewExchange();
+        Complete(exchange, List(7, 8));
+
+        exchange.Begin();
+        exchange.Report(SearchChannel.SearchIsFinished, Value(true));
+        _clock.Advance(TimeSpan.FromMilliseconds(300));
+        Assert.Null(exchange.Poll());
+
+        exchange.Report(SearchChannel.PersonList, List(9));
+        _clock.Advance(SearchExchange.ListQuiet - Step);
+        Assert.Null(exchange.Poll());
+
+        _clock.Advance(Step);
+
+        Assert.Equal(Items(9), exchange.Poll()!.Items);
+    }
+
+    [Fact]
+    public void FinishedBeforeTheList_DoesNotShortenTheListsQuiet_ButFinishedAfterItDoes()
+    {
+        var exchange = NewExchange();
+        exchange.Begin();
+        exchange.Report(SearchChannel.SearchIsFinished, Value(true));
+        exchange.Report(SearchChannel.PersonList, List(1));
+        _clock.Advance(SearchExchange.FinishedQuiet);
+        Assert.Null(exchange.Poll());
+
+        exchange.Report(SearchChannel.SearchIsFinished, Value(true));
+        _clock.Advance(SearchExchange.FinishedQuiet);
+
+        Assert.Equal(Items(1), exchange.Poll()!.Items);
+    }
+
+    [Fact]
+    public void StartedButNeverFinished_WithoutANewList_IsNotAnsweredByTheHeldList()
+    {
+        var exchange = NewExchange();
+        Complete(exchange, List(7, 8));
+
+        exchange.Begin();
+        exchange.Report(SearchChannel.SearchIsFinished, Value(false));
+        _clock.Advance(SearchExchange.SilencePatience + SearchExchange.ListQuiet);
+
+        Assert.Null(exchange.Poll());
+
+        _clock.Advance(SearchExchange.Longest);
+
+        Assert.Equal("FM's search did not finish.", exchange.Poll()!.Error);
     }
 
     [Fact]
@@ -151,20 +214,53 @@ public sealed class SearchExchangeTests
     }
 
     [Fact]
-    public void Silence_WithoutAnEarlierList_FailsAtTheCap()
+    public void Silence_WhenFmHasNeverAnsweredAWrite_IsAFailure_NotAnEmptyResult()
     {
         var exchange = NewExchange();
         exchange.Begin();
 
-        _clock.Advance(SearchExchange.Longest - Step);
+        _clock.Advance(SearchExchange.SilencePatience - Step);
         Assert.Null(exchange.Poll());
 
         _clock.Advance(Step);
         var answer = exchange.Poll();
 
-        Assert.Equal("FM's search did not finish.", answer!.Error);
+        Assert.Equal(DidNotAnswer, answer!.Error);
         Assert.Null(answer.Items);
         Assert.False(answer.ChannelFailed);
+    }
+
+    [Fact]
+    public void Silence_AfterFmAnsweredOnlyTheOpening_IsAFailure_NotTheListItHeldThen()
+    {
+        // What FM sends when the channels open is what an earlier search left; it answers no text.
+        var exchange = NewExchange();
+        exchange.Report(SearchChannel.PersonList, List(7, 8));
+        exchange.Report(SearchChannel.SearchIsFinished, Value(true));
+        _clock.Advance(SearchExchange.FinishedQuiet);
+
+        exchange.Begin();
+        _clock.Advance(SearchExchange.SilencePatience);
+        var answer = exchange.Poll();
+
+        Assert.Null(answer!.Items);
+        Assert.Equal(DidNotAnswer, answer.Error);
+    }
+
+    [Fact]
+    public void Silence_AfterFmAnsweredAnEarlierWriteWithFinishedOnly_LetsTheHeldListStand()
+    {
+        var exchange = NewExchange();
+        exchange.Report(SearchChannel.PersonList, List(7, 8));
+        exchange.Begin();
+        exchange.Report(SearchChannel.SearchIsFinished, Value(true));
+        _clock.Advance(SearchExchange.ListQuiet);
+        Assert.Equal(Items(7, 8), exchange.Poll()!.Items);
+
+        exchange.Begin();
+        _clock.Advance(SearchExchange.SilencePatience);
+
+        Assert.Equal(Items(7, 8), exchange.Poll()!.Items);
     }
 
     [Fact]

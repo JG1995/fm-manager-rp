@@ -587,42 +587,116 @@ public sealed class PersonSearchServiceTests
     }
 
     [Fact]
-    public void SameTextAgain_WhenFmStaysSilent_AnswersWithTheListFmSentBefore()
+    public void SameTextAgain_IsAnsweredFromFmsLastAnswer_WithoutWritingOrWaiting()
     {
-        var answered = 0;
-        var result = _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor"));
-        _career.SearchAnswers("ada", watch =>
-        {
-            // The text does not change the second time; this FM then sends nothing.
-            if (answered++ == 0)
-            {
-                watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(result) }));
-                watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
-            }
-        });
+        // FM sends nothing for a text that does not change, so asking it again would only wait.
+        _career.SearchFinds("ada", _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor")));
         var service = NewService();
         service.Search("ada");
         var started = _clock.Read();
+        var writesBefore = Interop.Watches.Single().Writes.Count;
 
         var again = service.Search("ada");
 
         Assert.True(again.Succeeded);
         Assert.Equal(new[] { 9001 }, again.Candidates.Select(candidate => candidate.Uid));
+        Assert.Equal(started, _clock.Read());
+        Assert.Equal(writesBefore, Interop.Watches.Single().Writes.Count);
+    }
+
+    [Fact]
+    public void TextAfterAnother_IsWrittenAgain_EvenWhenItWasAnsweredEarlier()
+    {
+        _career.SearchFinds("ada", _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor")));
+        _career.SearchFinds("bob", _career.AddSearchResult(2, _career.AddPerson(41, 9002, "Bob Marsh", "Marsh")));
+        var service = NewService();
+        service.Search("ada");
+        service.Search("bob");
+
+        var again = service.Search("ada");
+
+        Assert.Equal(new[] { 9001 }, again.Candidates.Select(candidate => candidate.Uid));
+        Assert.Equal(
+            new[] { "ada", "bob", "ada" },
+            Interop.Watches.Single().Writes.Select(write => ((InteropStringValue)write.Value).Value));
+    }
+
+    [Fact]
+    public void TextAnsweredBeforeAnotherThatFailed_IsWrittenAgain_BecauseFmNoLongerHoldsIt()
+    {
+        _career.SearchFinds("ada", _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor")));
+        _career.SearchAnswers("bob", watch => watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(false)));
+        var service = NewService();
+        service.Search("ada");
+        Assert.Equal("FM's search did not finish.", service.Search("bob").Error);
+
+        var again = service.Search("ada");
+
+        Assert.Equal(new[] { 9001 }, again.Candidates.Select(candidate => candidate.Uid));
+        Assert.Equal(
+            new[] { "ada", "bob", "ada" },
+            Interop.Watches.Single().Writes.Select(write => ((InteropStringValue)write.Value).Value));
+    }
+
+    [Fact]
+    public void NewTextThatFmStaysSilentOn_AfterAnAnsweredOne_KeepsTheListFmHolds()
+    {
+        // The new text changed nothing in FM's search, so FM sent nothing.
+        _career.SearchFinds("ada", _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor")));
+        var service = NewService();
+        service.Search("ada");
+        var started = _clock.Read();
+
+        var next = service.Search("ada ");
+
+        Assert.True(next.Succeeded);
+        Assert.Equal(new[] { 9001 }, next.Candidates.Select(candidate => candidate.Uid));
         Assert.True(_clock.Read() - started >= SearchExchange.SilencePatience);
         Assert.True(_clock.Read() - started < SearchExchange.Longest);
     }
 
     [Fact]
-    public void Search_ThatFmNeverAnswers_FailsAfterTheCap()
+    public void FirstSearch_ThatFmNeverAnswers_Fails_AndIsNotAnEmptyResult()
     {
         var service = NewService();
 
         var read = service.Search("ada");
 
         Assert.False(read.Succeeded);
-        Assert.Equal("FM's search did not finish.", read.Error);
-        Assert.True(_clock.Read() >= SearchExchange.Longest);
+        Assert.Equal("FM's search did not answer. It may not be available at this stage of career creation.", read.Error);
+        Assert.True(_clock.Read() < SearchExchange.Longest);
         Assert.Empty(read.Candidates);
+    }
+
+    [Fact]
+    public void FirstSearch_WhenFmAnswersOnlyTheOpening_Fails_AndDoesNotShowWhatFmStillHeld()
+    {
+        var stale = _career.AddSearchResult(0, _career.AddPerson(0, 4000, "Earlier Search", "Search"));
+        Interop.OnWatch = watch => After(TimeSpan.FromMilliseconds(40), () =>
+        {
+            watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(stale) }));
+            watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+        });
+        var service = NewService();
+
+        var read = service.Search("ada");
+
+        Assert.False(read.Succeeded);
+        Assert.Equal("FM's search did not answer. It may not be available at this stage of career creation.", read.Error);
+        Assert.Empty(read.Candidates);
+    }
+
+    [Fact]
+    public void SearchThatFailed_IsAskedOfFmAgain_NotAnsweredFromMemory()
+    {
+        var service = NewService();
+        Assert.False(service.Search("ada").Succeeded);
+        _career.SearchFinds("ada", _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor")));
+
+        var retried = service.Search("ada");
+
+        Assert.True(retried.Succeeded);
+        Assert.Equal(new[] { 9001 }, retried.Candidates.Select(candidate => candidate.Uid));
     }
 
     [Fact]

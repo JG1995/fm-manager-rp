@@ -67,7 +67,19 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
             return PersonSearchRead.Failed(openError!);
         }
 
-        var answer = Ask(open, query);
+        // FM sends nothing for a text that does not change, so the text it answered last is not
+        // asked again. Any other text is written, and what FM held for the last one stands no more.
+        SearchAnswer answer;
+        if (open.LastAnswered is { } last && string.Equals(last.Text, query, StringComparison.Ordinal))
+        {
+            answer = last.Answer;
+        }
+        else
+        {
+            open.LastAnswered = null;
+            answer = Ask(open, query);
+        }
+
         if (answer.Items is null)
         {
             if (answer.ChannelFailed)
@@ -78,6 +90,8 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
 
             return PersonSearchRead.Failed(answer.Error!);
         }
+
+        open.LastAnswered = (query, answer);
 
         var page = answer.Items.Take(MaxResults).ToArray();
         return PersonSearchRead.Found(ReadCandidates(open.Game, page), answer.Items.Count > MaxResults);
@@ -298,6 +312,9 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         public IGameWatch Watch { get; }
 
         public SearchExchange Exchange { get; }
+
+        /// <summary>The text written last on these channels and FM's answer to it, once it has answered one.</summary>
+        public (string Text, SearchAnswer Answer)? LastAnswered { get; set; }
 
         public bool IsClosed => _closed;
 

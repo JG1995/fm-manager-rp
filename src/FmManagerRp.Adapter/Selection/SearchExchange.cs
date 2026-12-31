@@ -24,7 +24,9 @@ internal sealed record SearchAnswer(IReadOnlyList<InteropValue>? Items, string? 
 /// <summary>
 /// Decides when FM has answered a search text. FM answers through two bound properties and says
 /// neither "this is for that text" nor "this is the last update", so the exchange counts only what
-/// FM sent after the text was written and takes the answer once FM has gone quiet.
+/// FM sent after the text was written and takes the answer once FM has gone quiet. Silence is an
+/// answer only from an FM that has answered before: a search that never answers has failed, and
+/// is never shown as a search that found nobody.
 /// </summary>
 /// <remarks>
 /// <see cref="Report"/> is called on the game's main thread, <see cref="Begin"/> and
@@ -32,13 +34,17 @@ internal sealed record SearchAnswer(IReadOnlyList<InteropValue>? Items, string? 
 /// </remarks>
 internal sealed class SearchExchange
 {
-    /// <summary>Silence after FM said the search has finished.</summary>
+    /// <summary>Silence after FM sent a list and then said the search has finished.</summary>
     public static readonly TimeSpan FinishedQuiet = TimeSpan.FromMilliseconds(150);
 
-    /// <summary>Silence after a new list when FM did not say it has finished: it may not repeat a flag that did not change.</summary>
+    /// <summary>
+    /// Silence after a new list when FM did not say afterwards that it has finished, or after it
+    /// said so without a new list: FM may not repeat a flag that did not change, and a list may
+    /// still follow the flag.
+    /// </summary>
     public static readonly TimeSpan ListQuiet = TimeSpan.FromMilliseconds(700);
 
-    /// <summary>Silence after the write before the list FM sent earlier is taken: the search changed nothing.</summary>
+    /// <summary>Silence after the write before FM is taken to have nothing to say to it.</summary>
     public static readonly TimeSpan SilencePatience = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>How long a search may take at all.</summary>
@@ -56,6 +62,8 @@ internal sealed class SearchExchange
     private TimeSpan? _changedAt;
     private bool _listSinceWrite;
     private bool _finishedSinceWrite;
+    private bool _finishedAfterList;
+    private bool _hasAnsweredAWrite;
 
     public SearchExchange(Func<TimeSpan> clock)
     {
@@ -93,6 +101,7 @@ internal sealed class SearchExchange
             _changedAt = null;
             _listSinceWrite = false;
             _finishedSinceWrite = false;
+            _finishedAfterList = false;
         }
     }
 
@@ -117,6 +126,7 @@ internal sealed class SearchExchange
                     break;
                 case SearchChannel.SearchIsFinished:
                     _finishedSinceWrite = answer.Value is InteropBooleanValue { Value: true };
+                    _finishedAfterList = _finishedSinceWrite && _listSinceWrite;
                     _changedAt = _clock();
                     break;
                 default:
@@ -137,24 +147,40 @@ internal sealed class SearchExchange
             }
 
             var now = _clock();
-            if (_list is not null && HasGoneQuiet(now))
+            if (_changedAt is { } changedAt)
             {
-                return Answer(_list);
+                if (_list is not null && HasAnswered(now - changedAt))
+                {
+                    _hasAnsweredAWrite = true;
+                    return Answer(_list);
+                }
+            }
+            else if (now - _writtenAt >= SilencePatience)
+            {
+                // FM said nothing to this text. From an FM that answered an earlier one, the text
+                // changed nothing and the list it holds stands. From one that never answered, the
+                // search is not working, and what it sent when the channels opened answers no text.
+                return _hasAnsweredAWrite && _list is not null
+                    ? Answer(_list)
+                    : SearchAnswer.Failed(
+                        "FM's search did not answer. It may not be available at this stage of career creation.");
             }
 
             return now - _writtenAt >= Longest ? SearchAnswer.Failed("FM's search did not finish.") : null;
         }
     }
 
-    private bool HasGoneQuiet(TimeSpan now)
+    /// <summary>Whether what FM sent since the write is its answer, after <paramref name="quiet"/> of silence.</summary>
+    private bool HasAnswered(TimeSpan quiet)
     {
-        if (_changedAt is not { } changedAt)
+        if (_listSinceWrite)
         {
-            return now - _writtenAt >= SilencePatience;
+            // A new list: sooner when FM said afterwards that it has finished.
+            return quiet >= (_finishedAfterList ? FinishedQuiet : ListQuiet);
         }
 
-        var quiet = now - changedAt;
-        return (_finishedSinceWrite && quiet >= FinishedQuiet) || (_listSinceWrite && quiet >= ListQuiet);
+        // Finished without a new list: FM worked and its list did not change.
+        return _finishedSinceWrite && quiet >= ListQuiet;
     }
 
     // A list FM could not hand over is unknown, and unknown is never shown as "nobody found".
