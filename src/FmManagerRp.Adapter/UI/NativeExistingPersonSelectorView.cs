@@ -15,7 +15,6 @@ namespace FmManagerRp.Adapter.UI;
 internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelectorView
 {
     private const float CardWidth = 720;
-    private const float CardMaxHeightPercent = 85;
 
     private readonly IFmUi _ui;
     private readonly object _root;
@@ -99,17 +98,7 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
 
     private object Build()
     {
-        var backdrop = Styled(_ui.CreateElement(), FmClasses.ModalBackdrop);
-        _ui.SetName(backdrop, "fmrp-selector");
-        _ui.Fill(backdrop);
-        _ui.OnKeyDown(backdrop, OnKey);
-
-        var card = Styled(_ui.CreateElement(), FmClasses.ModalCard, FmClasses.CardPadding);
-        _ui.SetWidth(card, CardWidth);
-        _ui.SetMaxHeight(card, CardMaxHeightPercent);
-        _ui.Add(backdrop, card);
-
-        _ui.Add(card, Styled(_ui.CreateText("Use Existing Person"), FmClasses.Heading, FmClasses.GapBelow));
+        var (backdrop, card) = _ui.CreateModal("fmrp-selector", "Use Existing Person", CardWidth, OnKey);
 
         _search = Named("fmrp-selector-search", _ui.CreateTextField(text => _controller?.SetSearchText(text)));
         Styled(_search, FmClasses.EditBoxField, FmClasses.Stretch, FmClasses.GapBelow);
@@ -131,16 +120,13 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
         _preview = Named("fmrp-selector-preview", _ui.CreateScrollView());
         _ui.Add(card, Styled(_preview, FmClasses.Stretch, FmClasses.GapBelow));
 
-        var actions = Styled(_ui.CreateElement(), FmClasses.ModalActions, FmClasses.Row, FmClasses.Centred);
         _cancel = _ui.CreateButton("Cancel", FmClasses.SecondaryButton, () => _controller?.Execute(SelectorCommand.Cancel));
         _back = _ui.CreateButton("Back", FmClasses.SecondaryButton, () => _controller?.Execute(SelectorCommand.Back));
         _confirm = _ui.CreateButton("Confirm", FmClasses.PrimaryButton, () => _controller?.Execute(SelectorCommand.Confirm));
-        _ui.Add(actions, Styled(_cancel, FmClasses.GapAfter));
-        _ui.Add(actions, Styled(_back, FmClasses.GapAfter));
-        _ui.Add(actions, _confirm);
-        _ui.Add(card, actions);
+        _ui.Add(card, _ui.CreateModalActions(_cancel, _back, _confirm));
 
-        _ui.Add(_ui.Find(_root, SelectionContract.ManagerCreation.ModalLayer) ?? _root, backdrop);
+        // The step's own document always takes the dialog, on its modal layer where it has one.
+        _ui.Add(_ui.FindModalLayer(_root) ?? _root, backdrop);
         return backdrop;
     }
 
