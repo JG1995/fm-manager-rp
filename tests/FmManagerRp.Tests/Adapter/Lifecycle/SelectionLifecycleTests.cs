@@ -347,7 +347,7 @@ public sealed class SelectionLifecycleTests : IDisposable
     }
 
     [Fact]
-    public void Resume_WaitsForACompletionInFlight_AndRunsAfterIt()
+    public void ResumeAskedForWhileCompleting_IsLeftToTheCompletion()
     {
         var lifecycle = Lifecycle(CreationWithPendingAlex());
         lifecycle.OnEvent(AddManager);
@@ -367,13 +367,107 @@ public sealed class SelectionLifecycleTests : IDisposable
         _fm.CreateManagerFromAppliedNames(ManagerUid);
         _clock.Advance(Second);
         Run(lifecycle);
-        Assert.Equal(new[] { Verified }, _reports);
-
+        var reads = _fm.CurrentManagerReads;
+        _clock.Advance(TimeSpan.FromSeconds(10));
         Run(lifecycle);
 
-        // The resume that waited now confirms the verified identity against the loaded career.
-        Assert.Equal(new[] { Verified, Verified }, _reports);
+        // The completion decided the operation; the resume asked for meanwhile has nothing left to decide.
+        Assert.Equal(new[] { Verified }, _reports);
+        Assert.Equal(reads, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void ResumeAskedForWhileCompleting_DoesNotAbandonTheOperation_WhenTheCompletionFails()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        lifecycle.OnEvent(ContinueGame);
+        _clock.Advance(Second);
+        Run(lifecycle);
+
+        // One read FM does not answer ends the completion while the career is still being made.
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+        _clock.Advance(Second);
+        Run(lifecycle);
+        _fm.CurrentManager = CurrentManagerRead.NoManager();
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        Run(lifecycle);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { "Identity creation failed: FM did not answer the read of 'GameCurrentManager'." }, _reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+
+        // The next load or continue decides it.
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        lifecycle.OnEvent(ContinueGame);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Run(lifecycle);
+
+        Assert.Equal(Verified, _reports[^1]);
         Assert.Equal(OperationState.IdentityVerified, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void ResumeAskedForWhileCompleting_DoesNotAbandonTheOperation_WhenTheCompletionGivesUp()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        lifecycle.OnEvent(ContinueGame);
+        for (var second = 0; second < 600; second++)
+        {
+            _clock.Advance(Second);
+            Run(lifecycle);
+        }
+
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        Run(lifecycle);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { GaveUp }, _reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void ResumeAskedForJustBeforeTheManagerIsAdded_IsLeftToTheCompletion()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+
+        lifecycle.OnEvent(ContinueGame);
+        _clock.Advance(Second);
+        Run(lifecycle);
+        lifecycle.OnEvent(AddManager);
+        for (var second = 0; second < 5; second++)
+        {
+            Run(lifecycle);
+            _clock.Advance(Second);
+        }
+
+        Assert.Empty(_reports);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+    }
+
+    [Fact]
+    public void ResumeAskedForWhileAManagerThatIsNotOursIsAdded_StillRuns()
+    {
+        var creation = CreationWithPendingAlex();
+        _fm.CreateManagerFromAppliedNames(ManagerUid);
+        Assert.Equal(IdentityCreationStatus.Verified, creation.CompleteCreation().Status);
+        var readsBefore = _fm.CurrentManagerReads;
+        var lifecycle = Lifecycle(creation);
+
+        // Nothing is pending, so the manager FM adds now is not this plugin's.
+        lifecycle.OnEvent(ContinueGame);
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        Assert.Equal(readsBefore, _fm.CurrentManagerReads);
+
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Run(lifecycle);
+
+        Assert.Equal(readsBefore + 1, _fm.CurrentManagerReads);
+        Assert.Equal(new[] { Verified }, _reports);
     }
 
     [Fact]

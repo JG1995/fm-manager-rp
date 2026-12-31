@@ -146,6 +146,14 @@ internal sealed class SelectionLifecycle
 
     private void OnCompletionAttempt(IdentityCreationOutcome outcome, TimeSpan since)
     {
+        if (outcome.Status != IdentityCreationStatus.None)
+        {
+            // The added manager is this plugin's, and the completion decides it. A resume asked for
+            // meanwhile would decide from a career that is still being made, find no manager and
+            // abandon the operation. The next load or continue asks again.
+            _resumeDue = null;
+        }
+
         if (outcome.Status != IdentityCreationStatus.AwaitingManager)
         {
             _completion = null;
