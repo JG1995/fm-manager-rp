@@ -472,6 +472,22 @@ public sealed class ExistingPersonSelectorControllerTests
     }
 
     [Fact]
+    public void ShorteningTheTextBelowASearch_DropsTheReadTheWorkerHasNotStarted()
+    {
+        var worker = new QueuedRunner();
+        var selector = new Selector(worker: worker);
+        selector.Controller.Open();
+
+        selector.Controller.SetSearchText("al");
+        selector.Controller.SetSearchText("a");
+        worker.RunAll();
+        selector.Dispatcher.Pump();
+
+        Assert.Empty(selector.Search.Queries);
+        Assert.Equal(SelectorMode.Browse, selector.View.Last.Mode);
+    }
+
+    [Fact]
     public void ViewThatFailsToDraw_DoesNotLoseTheReadTheSessionWaitsFor()
     {
         var selector = SelectorWithResults(Alex, Mia);

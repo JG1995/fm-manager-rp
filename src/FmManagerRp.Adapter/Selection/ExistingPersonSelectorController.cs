@@ -105,6 +105,11 @@ internal sealed class ExistingPersonSelectorController
             Volatile.Write(ref _latestRequestId, request.Id);
             _worker.Run(() => Fulfil(request));
         }
+        else if (!snapshot.IsBusy)
+        {
+            // Nothing is waited for any more, so neither is a read the worker has not started.
+            Volatile.Write(ref _latestRequestId, NoRequest);
+        }
 
         _view.Render(snapshot);
     }
