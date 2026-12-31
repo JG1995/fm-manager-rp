@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using BepInEx;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
@@ -17,12 +18,14 @@ namespace FmManagerRp.Adapter.Fm;
 internal sealed class LiveSelectionRuntimeProbe : ISelectionRuntimeProbe
 {
     private const string SimulationCore = "game_plugin.dll";
+    private const int AskAgainAfterMilliseconds = 2000;
 
     private readonly FmGateway _gateway;
     private readonly IMainThreadDispatcher _dispatcher;
     private readonly object _gate = new();
     private readonly Dictionary<string, IReadOnlyCollection<string>> _declaredByType = new(StringComparer.Ordinal);
     private string? _build;
+    private long _askAgainAt;
 
     public LiveSelectionRuntimeProbe(FmGateway gateway, IMainThreadDispatcher dispatcher)
     {
@@ -69,10 +72,22 @@ internal sealed class LiveSelectionRuntimeProbe : ISelectionRuntimeProbe
 
     private IReadOnlyCollection<string> ListDeclared(string typeName)
     {
+        if (Environment.TickCount64 < Interlocked.Read(ref _askAgainAt))
+        {
+            return Array.Empty<string>();
+        }
+
         try
         {
             // The class fills in its table by running game code, which belongs on the game's thread.
             return _dispatcher.Invoke(() => _gateway.ListDeclaredProperties(typeName));
+        }
+        catch (TimeoutException)
+        {
+            // The game's thread is not ticking: it is loading, or has not started. Every other
+            // class of this check would wait out the same timeout, so none is asked for a moment.
+            Interlocked.Exchange(ref _askAgainAt, Environment.TickCount64 + AskAgainAfterMilliseconds);
+            return Array.Empty<string>();
         }
         catch (Exception)
         {
