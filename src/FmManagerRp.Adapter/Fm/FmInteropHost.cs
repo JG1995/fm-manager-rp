@@ -47,8 +47,14 @@ internal sealed class FmInteropHost : IDisposable
     /// <summary>Raised on the game's main thread once a tick, after FM has processed its replies.</summary>
     public event Action? Ticked;
 
-    /// <summary>Raised on the game's main thread for every event FM's UI sends to the simulation.</summary>
-    public event Action<FmEvent>? EventSent;
+    /// <summary>Raised on the game's main thread with the number of every event FM's UI sends to the simulation.</summary>
+    public event Action<uint>? EventSeen;
+
+    /// <summary>
+    /// As <see cref="EventSeen"/>, with the event's target and data copied. Copying costs something
+    /// for every event, so only the interop trace subscribes.
+    /// </summary>
+    public event Action<FmEvent>? EventTraced;
 
     /// <summary>Resolves FM's interop members and hooks them. Null, with the reason logged, when a member is missing.</summary>
     public static FmInteropHost? TryInstall(ManualLogSource log)
@@ -131,19 +137,12 @@ internal sealed class FmInteropHost : IDisposable
 
     private void Report(uint id, object? target, object? data)
     {
-        var handler = EventSent;
-        if (handler is null)
+        EventSeen?.Invoke(id);
+        var traced = EventTraced;
+        if (traced is not null)
         {
-            return;
+            traced(new FmEvent(id, target is null ? null : _converter.DescribeReference(target), _converter.Convert(data)));
         }
-
-        FmReference? reference = null;
-        if (target is not null)
-        {
-            reference = _converter.DescribeReference(target);
-        }
-
-        handler(new FmEvent(id, reference, _converter.Convert(data)));
     }
 
     // Il2CppInterop's span indexer returns one constant address, so the boxed span's own fields

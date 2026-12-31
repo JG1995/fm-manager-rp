@@ -53,7 +53,7 @@ Every fact states how it was established. **Live** means observed in a running g
 
 - `SearchReference` (18 properties): `Name` is the search text; `PersonList`, `Results`, `Clubs`, `Nations`, `Competitions`, `Stadiums` are result lists; `SearchIsFinished` is a boolean. (Static.)
 - FM's own global search card binds its text box to `game.search.name`, its people table to `game.Search.PersonList`, its quick list to `game.Search.Results` and a spinner to `game.search.searchisfinished`. No event is sent when the user types; the text reaches the core through the bound property. `EventFmxSearchReset` (1634760547), sent to the search reference, clears it. (Static, UI bundles.)
-- Every result list holds `SearchResultReference`s (14 properties): `Name`, `Age`, `JobString`, `Nation`, `Description`, `DatabaseRecordType` (1 = person), `RowData` (the person's `PersonReference`) and `LinkedRecord`. (Static.)
+- Every result list holds `SearchResultReference`s (14 properties): `Name`, `Age`, `JobString`, `Nation`, `Description`, `DatabaseRecordType` (1 = person), `RowData` (the person's `PersonReference`) and `LinkedRecord`. The generated tables type `LinkedRecord` and `Nation` as search results themselves, so the plugin takes the person from whichever of `RowData`, `LinkedRecord` or the row addresses a people-table record, and asks a name of whatever reference arrives. (Static.)
 - The search hangs off the game, not off a human manager. A manager's `PersonSearchReference` (player search, shortlists) needs `Hhum` and `Ttea` pairs and answers null without a manager. (Static; the null answer Live on 2026-12-30.)
 - **Inferred, not yet Live:** that `game.Search` answers during manager creation, before a human manager exists. The database is loaded by then (`GameCreationLoadDataBaseDialogScreen` precedes manager creation; Live screen order).
 
@@ -69,6 +69,8 @@ Every fact states how it was established. **Live** means observed in a running g
 | Role | `JobString`, `Club` → `ClubReference`, `Team` → `TeamReference` | |
 | Playing history | `CareerStatsPerSeason` | Player facet. |
 | Non-playing history | `StaffHistory`, `JobHistory`, `ManagerHistory` | Non-player facet. |
+
+`FM.UI.JobReference`, the history row classes and the career-stats classes derive from `Il2CppSystem.Object`, not from `InteropReference`: they describe records, so a job or a history row reaches the plugin as a record with named members, not as a reference to ask. The generated table declares `CareerStatsPerSeason` as a string although FM's career table binds it as a list of rows; the plugin expects the list and reports the history as unreadable otherwise. (Static.)
 
 Row shapes (Static; which list carries which row type is **Inferred**):
 

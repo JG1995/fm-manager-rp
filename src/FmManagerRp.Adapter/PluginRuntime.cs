@@ -1,0 +1,183 @@
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using BepInEx.Logging;
+using FmManagerRp.Adapter.Fm;
+using FmManagerRp.Adapter.Interop;
+using FmManagerRp.Adapter.Lifecycle;
+using FmManagerRp.Adapter.Selection;
+using FmManagerRp.Adapter.Threading;
+using FmManagerRp.Adapter.UI;
+using FmManagerRp.Core.Creation;
+using FmManagerRp.Core.Journal;
+
+namespace FmManagerRp.Adapter;
+
+/// <summary>What the plugin reads from BepInEx before it composes itself.</summary>
+/// <param name="ConfigPath">BepInEx's configuration folder; the operation journal lives below it.</param>
+/// <param name="BepInExRootPath">BepInEx's own folder; the interop trace is written there.</param>
+/// <param name="TraceInterop">Whether to record the plugin's exchanges with FM.</param>
+internal sealed record PluginSettings(string ConfigPath, string BepInExRootPath, bool TraceInterop);
+
+/// <summary>
+/// The plugin's object graph: the hook host, the live game port, the selection readers, the core
+/// identity operation with its journal, the manager-creation host and the lifecycle. It owns every
+/// hook and thread, so disposing it leaves nothing of the plugin in the game.
+/// </summary>
+internal sealed class PluginRuntime : IDisposable
+{
+    public const string JournalFolder = "FmManagerRp";
+    public const string JournalFileName = "identity-operation.json";
+    public const string TraceFileName = "FmManagerRp.trace.log";
+
+    // FM.GamePlugin.InteropEventIDs: a game is created or loaded, so what was read of another is stale.
+    private const uint CreateGame = 5;
+    private const uint LoadGame = 8;
+    private const uint LoadedSaveGame = 10;
+
+    private readonly FmInteropHost _host;
+    private readonly SerialWorker _worker;
+    private readonly ManagerCreationUiHost _uiHost;
+    private readonly PersonSearchService _search;
+    private readonly IInteropTrace _trace;
+    private bool _disposed;
+
+    private PluginRuntime(
+        FmInteropHost host,
+        SerialWorker worker,
+        ManagerCreationUiHost uiHost,
+        PersonSearchService search,
+        IInteropTrace trace,
+        string journalPath)
+    {
+        _host = host;
+        _worker = worker;
+        _uiHost = uiHost;
+        _search = search;
+        _trace = trace;
+        JournalPath = journalPath;
+    }
+
+    public string JournalPath { get; }
+
+    public bool IsTracing => _trace.Enabled;
+
+    /// <summary>Hooks FM and composes the feature. Null, with the reason logged, when FM's UI or interop is unavailable.</summary>
+    public static PluginRuntime? TryCreate(PluginSettings settings, ManualLogSource log)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(log);
+        FmUiTypes uiTypes;
+        try
+        {
+            uiTypes = FmUiTypes.Resolve();
+        }
+        catch (Exception exception)
+        {
+            log.LogWarning($"Existing-person selection is unavailable: FM's UI could not be bound: {exception.Message}");
+            return null;
+        }
+
+        var host = FmInteropHost.TryInstall(log);
+        if (host is null)
+        {
+            return null;
+        }
+
+        IInteropTrace trace = settings.TraceInterop
+            ? new FileInteropTrace(Path.Combine(settings.BepInExRootPath, TraceFileName))
+            : NoInteropTrace.Instance;
+        var clock = Stopwatch.StartNew();
+        var dispatcher = new MainThreadDispatcher();
+        var worker = new SerialWorker(
+            "FM Manager RP",
+            exception => log.LogWarning($"An existing-person operation failed: {exception.Message}"));
+        IGameInterop game = new LiveGameInterop(host, dispatcher);
+        if (trace.Enabled)
+        {
+            game = new TracingGameInterop(game, trace);
+        }
+
+        var ui = new FmUi(uiTypes);
+        var directory = new PersonDirectory();
+        var personaSources = new PersonaSourceCache();
+        var compatibility = new SelectionCompatibility(new LiveSelectionRuntimeProbe(host.Gateway, dispatcher));
+        var search = new PersonSearchService(game, directory, () => clock.Elapsed);
+        var profiles = new PersonProfileReader(game, directory, personaSources);
+        var currentManager = new CurrentManagerReader(game, directory);
+        var creationPort = new LiveManagerCreationPort(
+            new ManagerCreationScreen(ui, uiTypes),
+            personaSources,
+            dispatcher,
+            currentManager.Read);
+        var journalPath = Path.Combine(settings.ConfigPath, JournalFolder, JournalFileName);
+        var journal = new OperationJournal(journalPath);
+        var creation = new ExistingPersonIdentityCreation(profiles, creationPort, journal, null, compatibility);
+        var uiHost = new ManagerCreationUiHost(
+            ui,
+            profiles,
+            () => search,
+            creation,
+            compatibility,
+            worker,
+            dispatcher,
+            () => clock.Elapsed);
+        uiHost.StatusShown += status =>
+        {
+            log.LogInfo(status);
+            trace.Write("STATUS " + status);
+        };
+        var lifecycle = new SelectionLifecycle(creation, journal, worker, dispatcher, () => clock.Elapsed, uiHost.ShowStatus);
+
+        var bound = false;
+        host.Ticked += () =>
+        {
+            if (!bound)
+            {
+                // The thread FM ticks on is the one FM must be called on.
+                dispatcher.BindToCurrentThread();
+                bound = true;
+                lifecycle.Start();
+            }
+
+            dispatcher.Pump();
+            uiHost.Tick();
+            lifecycle.Tick();
+        };
+        host.EventSeen += eventId =>
+        {
+            if (eventId is CreateGame or LoadGame or LoadedSaveGame)
+            {
+                directory.Clear();
+                personaSources.Clear();
+            }
+
+            lifecycle.OnEvent(eventId);
+        };
+        if (trace.Enabled)
+        {
+            host.EventTraced += sent => trace.Write(
+                "EVENT " + sent.Id.ToString(CultureInfo.InvariantCulture)
+                + " to " + (sent.Target?.ToString() ?? "<none>")
+                + " data " + InteropText.Describe(sent.Data));
+        }
+
+        return new PluginRuntime(host, worker, uiHost, search, trace, journalPath);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _uiHost.Dispose();
+        _worker.Dispose();
+        _search.Dispose();
+        _host.Dispose();
+        (_trace as IDisposable)?.Dispose();
+    }
+}
