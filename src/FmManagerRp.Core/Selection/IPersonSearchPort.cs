@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace FmManagerRp.Core.Selection;
 
@@ -9,7 +10,11 @@ namespace FmManagerRp.Core.Selection;
 /// </summary>
 public interface IPersonSearchPort
 {
-    PersonSearchRead Search(string query);
+    /// <param name="cancellation">
+    /// Cancelled when nobody waits for this search any more, for example because a newer text
+    /// replaced it. The search then stops waiting and answers with a failed read.
+    /// </param>
+    PersonSearchRead Search(string query, CancellationToken cancellation);
 }
 
 /// <summary>

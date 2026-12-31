@@ -392,6 +392,96 @@ public sealed class ExistingPersonSelectorControllerTests
     }
 
     [Fact]
+    public void NewerText_CancelsTheSearchThatIsRunning_AndOnlyTheNewerAnswerIsShown()
+    {
+        var worker = new QueuedRunner();
+        var selector = new Selector(worker: worker);
+        selector.Search.Answer("al", Alex, Mia);
+        selector.Search.Answer("alex", Alex);
+        var cancelledWhileItRan = false;
+        selector.Search.DuringSearch = query =>
+        {
+            if (query == "al")
+            {
+                // The user types on while the worker waits for FM's answer to "al".
+                selector.Controller.SetSearchText("alex");
+                cancelledWhileItRan = selector.Search.Cancellations[0].IsCancellationRequested;
+            }
+        };
+        selector.Controller.Open();
+
+        selector.Controller.SetSearchText("al");
+        worker.RunAll();
+        selector.Dispatcher.Pump();
+
+        Assert.True(cancelledWhileItRan);
+        Assert.Equal(new[] { "al", "alex" }, selector.Search.Queries);
+        Assert.False(selector.Search.Cancellations[1].IsCancellationRequested);
+        Assert.Equal(SelectorMode.Results, selector.View.Last.Mode);
+        Assert.Equal(new[] { Alex.Identity.Uid }, selector.View.Last.Results.Select(result => result.Uid));
+        Assert.DoesNotContain(selector.View.Rendered, snapshot => snapshot.Results.Count == 2);
+        Assert.DoesNotContain(selector.View.Rendered, snapshot => snapshot.Error is not null);
+    }
+
+    [Fact]
+    public void TextTooShortToSearch_CancelsTheSearchThatIsRunning_BecauseNothingWaitsForIt()
+    {
+        var worker = new QueuedRunner();
+        var selector = new Selector(worker: worker);
+        selector.Search.Answer("al", Alex);
+        var cancelledWhileItRan = false;
+        selector.Search.DuringSearch = _ =>
+        {
+            selector.Controller.SetSearchText("a");
+            cancelledWhileItRan = selector.Search.Cancellations[0].IsCancellationRequested;
+        };
+        selector.Controller.Open();
+
+        selector.Controller.SetSearchText("al");
+        worker.RunAll();
+        selector.Dispatcher.Pump();
+
+        Assert.True(cancelledWhileItRan);
+        Assert.Equal(SelectorMode.Browse, selector.View.Last.Mode);
+        Assert.Null(selector.View.Last.Error);
+    }
+
+    [Fact]
+    public void ClosingTheSelector_CancelsTheSearchThatIsRunning()
+    {
+        var worker = new QueuedRunner();
+        var selector = new Selector(worker: worker);
+        var cancelledWhileItRan = false;
+        selector.Search.DuringSearch = _ =>
+        {
+            selector.Controller.Execute(SelectorCommand.Cancel);
+            cancelledWhileItRan = selector.Search.Cancellations[0].IsCancellationRequested;
+        };
+        selector.Controller.Open();
+
+        selector.Controller.SetSearchText("al");
+        worker.RunAll();
+        selector.Dispatcher.Pump();
+
+        Assert.True(cancelledWhileItRan);
+        Assert.Single(selector.Closed);
+    }
+
+    [Fact]
+    public void SearchThatRunsToItsEnd_IsNotCancelled()
+    {
+        var selector = new Selector();
+        selector.Search.Answer("al", Alex);
+        selector.Controller.Open();
+
+        selector.Controller.SetSearchText("al");
+        selector.Dispatcher.Pump();
+
+        Assert.False(selector.Search.Cancellations.Single().IsCancellationRequested);
+        Assert.Equal(SelectorMode.Results, selector.View.Last.Mode);
+    }
+
+    [Fact]
     public void SearchPortThatThrows_BecomesAVisibleError()
     {
         var selector = new Selector();

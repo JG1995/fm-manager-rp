@@ -717,6 +717,77 @@ public sealed class PersonSearchServiceTests
     }
 
     [Fact]
+    public void SearchThatWasOvertaken_StopsWaitingForFm_AndTheNextTextIsSearchedOnTheSameChannels()
+    {
+        // FM takes a second to answer "ad"; the user has typed on long before.
+        var ada = _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor"));
+        _career.SearchAnswers("ad", watch => After(TimeSpan.FromSeconds(1), () =>
+        {
+            watch.Deliver("PersonList", new InteropListValue(new[] { InteropValue.FromReference(ada) }));
+            watch.Deliver("SearchIsFinished", InteropValue.FromBoolean(true));
+        }));
+        _career.SearchFinds("ada", ada);
+        using var overtaken = new CancellationTokenSource();
+        var service = NewService();
+        After(SearchExchange.OpeningPatience + TimeSpan.FromMilliseconds(200), overtaken.Cancel);
+
+        var first = service.Search("ad", overtaken.Token);
+        var waited = _clock.Read();
+        var second = service.Search("ada", CancellationToken.None);
+
+        Assert.False(first.Succeeded);
+        Assert.Equal("The search was replaced by a newer one.", first.Error);
+        Assert.True(waited < SearchExchange.OpeningPatience + TimeSpan.FromMilliseconds(300));
+        Assert.True(second.Succeeded);
+        Assert.Equal(new[] { 9001 }, second.Candidates.Select(candidate => candidate.Uid));
+        Assert.False(Assert.Single(Interop.Watches).IsDisposed);
+        Assert.Empty(Interop.Events);
+    }
+
+    [Fact]
+    public void SearchThatWasOvertakenBeforeItStarted_AsksFmNothing()
+    {
+        using var overtaken = new CancellationTokenSource();
+        overtaken.Cancel();
+
+        var read = NewService().Search("ada", overtaken.Token);
+
+        Assert.False(read.Succeeded);
+        Assert.Equal("The search was replaced by a newer one.", read.Error);
+        Assert.Empty(Interop.Watches);
+        Assert.Empty(Interop.Reads);
+    }
+
+    [Fact]
+    public void SearchThatWasOvertakenWhileItsPeopleAreRead_StopsBetweenTheBatches()
+    {
+        _career.SearchFinds("ada", _career.AddSearchResult(1, _career.AddPerson(40, 9001, "Ada Okafor", "Okafor")));
+        using var overtaken = new CancellationTokenSource();
+        var service = NewService();
+        var batches = 0;
+        Interop.OnRead = _ =>
+        {
+            // The first batch asks the game for its search; the second is the first of the people.
+            if (++batches == 2)
+            {
+                overtaken.Cancel();
+            }
+        };
+
+        var read = service.Search("ada", overtaken.Token);
+
+        Assert.False(read.Succeeded);
+        Assert.Equal("The search was replaced by a newer one.", read.Error);
+        Assert.Equal(2, batches);
+
+        // FM answered that text, so it is still what the open search holds.
+        Interop.OnRead = null;
+        var again = service.Search("ada", CancellationToken.None);
+        Assert.Equal(new[] { 9001 }, again.Candidates.Select(candidate => candidate.Uid));
+        Assert.Single(Interop.Watches.Single().Writes);
+    }
+
+    [Fact]
     public void ChannelThatCannotBeOpened_FailsTheSearchWithItsError_AndTheNextSearchOpensAgain()
     {
         const string Error = "'PersonList' is not a property of FM.UI.SearchReference in this game build.";

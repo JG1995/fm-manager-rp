@@ -16,12 +16,15 @@ namespace FmManagerRp.Adapter.Selection;
 /// </summary>
 /// <remarks>
 /// <see cref="Search"/> waits for FM and is called from a worker thread. The watch's callback runs
-/// on the game's main thread and only hands the value to the exchange; it never reads.
+/// on the game's main thread and only hands the value to the exchange; it never reads. A search
+/// that was overtaken stops waiting between its stages and leaves the channels open for the next.
 /// </remarks>
 internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
 {
     /// <summary>The most people taken from one answer. A page is enough to pick from; more is refined by typing.</summary>
     public const int MaxResults = 40;
+
+    private const string Replaced = "The search was replaced by a newer one.";
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(20);
 
@@ -52,9 +55,14 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         _pause = pause ?? Thread.Sleep;
     }
 
-    public PersonSearchRead Search(string query)
+    public PersonSearchRead Search(string query, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(query);
+        if (cancellation.IsCancellationRequested)
+        {
+            return PersonSearchRead.Failed(Replaced);
+        }
+
         var game = _interop.ReadGame();
         if (game.Game is null)
         {
@@ -77,7 +85,7 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         else
         {
             open.LastAnswered = null;
-            answer = Ask(open, query);
+            answer = Ask(open, query, cancellation);
         }
 
         if (answer.Items is null)
@@ -95,7 +103,10 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
 
         // FM had more when its list is longer than the page, however many of its rows were copied.
         var page = answer.Items.Take(MaxResults).ToArray();
-        return PersonSearchRead.Found(ReadCandidates(open.Game, page), answer.TotalCount > page.Length);
+        var candidates = ReadCandidates(open.Game, page, cancellation);
+        return candidates is null
+            ? PersonSearchRead.Failed(Replaced)
+            : PersonSearchRead.Found(candidates, answer.TotalCount > page.Length);
     }
 
     /// <summary>Clears FM's search and releases its channels. A later search opens them again.</summary>
@@ -180,12 +191,18 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         return open;
     }
 
-    private SearchAnswer Ask(OpenSearch open, string text)
+    private SearchAnswer Ask(OpenSearch open, string text, CancellationToken cancellation)
     {
         // The first text on newly opened channels waits for what FM says about opening them.
-        while (!open.IsClosed && !open.Exchange.HasSettledAfterOpening())
+        while (!open.IsClosed && !open.Exchange.HasSettledAfterOpening() && !cancellation.IsCancellationRequested)
         {
             _pause(PollInterval);
+        }
+
+        if (cancellation.IsCancellationRequested)
+        {
+            // A text nobody waits for is not written; the channels stay open for the next one.
+            return SearchAnswer.Failed(Replaced);
         }
 
         open.Exchange.Begin();
@@ -197,6 +214,12 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
                 return SearchAnswer.Failed("The search was closed before FM answered.");
             }
 
+            if (cancellation.IsCancellationRequested)
+            {
+                // The next text's write starts the exchange afresh.
+                return SearchAnswer.Failed(Replaced);
+            }
+
             if (open.Exchange.Poll() is { } answer)
             {
                 return answer;
@@ -206,7 +229,11 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         }
     }
 
-    private IReadOnlyList<PersonCandidate> ReadCandidates(FmReference game, IReadOnlyList<InteropValue> page)
+    /// <summary>Reads who the rows of a page are, in three batches; null when the search was overtaken between them.</summary>
+    private IReadOnlyList<PersonCandidate>? ReadCandidates(
+        FmReference game,
+        IReadOnlyList<InteropValue> page,
+        CancellationToken cancellation)
     {
         var rows = page.Select(item => new Row(LiveValue.Reference(item))).ToArray();
 
@@ -225,6 +252,10 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         }
 
         var results = resultStage.Read(_interop);
+        if (cancellation.IsCancellationRequested)
+        {
+            return null;
+        }
 
         // Stage B: who each person is.
         var personStage = new ReadStage();
@@ -240,6 +271,10 @@ internal sealed class PersonSearchService : IPersonSearchPort, IDisposable
         }
 
         var people = personStage.Read(_interop);
+        if (cancellation.IsCancellationRequested)
+        {
+            return null;
+        }
 
         // Stage C: the names of the nations and clubs they point at.
         var nameStage = new ReadStage();

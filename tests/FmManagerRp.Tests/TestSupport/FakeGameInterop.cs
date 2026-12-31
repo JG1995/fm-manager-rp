@@ -38,6 +38,9 @@ internal sealed class FakeGameInterop : IGameInterop
     /// <summary>Called when a watch is opened, so a test can let FM answer the opening itself.</summary>
     public Action<FakeGameWatch>? OnWatch { get; set; }
 
+    /// <summary>Runs when a batch is read, before it is answered, so a test can act while the read is under way.</summary>
+    public Action<IReadOnlyList<ChannelRequest>>? OnRead { get; set; }
+
     /// <summary>Every batch that was read, in order.</summary>
     public IReadOnlyList<IReadOnlyList<ChannelRequest>> Reads => Snapshot(_reads);
 
@@ -68,6 +71,7 @@ internal sealed class FakeGameInterop : IGameInterop
     public IReadOnlyList<ChannelAnswer> Read(IReadOnlyList<ChannelRequest> requests)
     {
         NoteCall(nameof(Read));
+        OnRead?.Invoke(requests);
         lock (_gate)
         {
             _reads.Add(requests.ToArray());

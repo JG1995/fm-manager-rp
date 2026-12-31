@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
 using FmManagerRp.Adapter.Threading;
@@ -322,6 +323,6 @@ internal sealed class ManagerCreationUiHost : IDisposable
             _reason = reason;
         }
 
-        public PersonSearchRead Search(string query) => PersonSearchRead.Failed(_reason);
+        public PersonSearchRead Search(string query, CancellationToken cancellation) => PersonSearchRead.Failed(_reason);
     }
 }

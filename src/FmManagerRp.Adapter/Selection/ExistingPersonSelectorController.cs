@@ -34,6 +34,7 @@ internal sealed class ExistingPersonSelectorController
     private readonly IMainThreadDispatcher _dispatcher;
     private readonly Action<ExistingPersonSelectionResult> _onClosed;
     private int _latestRequestId = NoRequest;
+    private (int RequestId, CancellationTokenSource Cancellation)? _runningSearch;
     private bool _closed;
 
     /// <param name="search">The search of this selector alone; it is disposed with the selector when it is disposable.</param>
@@ -102,23 +103,54 @@ internal sealed class ExistingPersonSelectorController
         {
             // The read is handed over before anything is drawn: a view that fails to draw must not
             // leave the session waiting for an answer nobody reads. A newer request also makes an
-            // older one pointless before the worker gets to it.
+            // older one pointless: before the worker gets to it, and, for a search that already
+            // waits for FM, while it runs.
             Volatile.Write(ref _latestRequestId, request.Id);
-            _worker.Run(() => Fulfil(request));
+            var cancellation = ReplaceRunningSearch(request as SearchRequest);
+            _worker.Run(() => Fulfil(request, cancellation));
         }
         else if (!snapshot.IsBusy)
         {
-            // Nothing is waited for any more, so neither is a read the worker has not started.
+            // Nothing is waited for any more, so neither is a read the worker has not started or a
+            // search it is in the middle of.
             Volatile.Write(ref _latestRequestId, NoRequest);
+            ReplaceRunningSearch(next: null);
         }
 
         _view.Render(snapshot);
+    }
+
+    /// <summary>
+    /// Tells the search that is running, if any, that nobody waits for it any more, and returns the
+    /// token of the search that replaces it, or one that is never cancelled when none does.
+    /// </summary>
+    private CancellationToken ReplaceRunningSearch(SearchRequest? next)
+    {
+        if (_runningSearch is { } overtaken)
+        {
+            overtaken.Cancellation.Cancel();
+            overtaken.Cancellation.Dispose();
+        }
+
+        _runningSearch = next is null ? null : (next.Id, new CancellationTokenSource());
+        return _runningSearch?.Cancellation.Token ?? CancellationToken.None;
+    }
+
+    /// <summary>Lets go of a search that ran to its end: there is nothing left of it to cancel.</summary>
+    private void ReleaseFinishedSearch(SelectorRequest request)
+    {
+        if (_runningSearch is { } finished && finished.RequestId == request.Id)
+        {
+            finished.Cancellation.Dispose();
+            _runningSearch = null;
+        }
     }
 
     private void Close(SelectorOutcome outcome)
     {
         _closed = true;
         Volatile.Write(ref _latestRequestId, NoRequest);
+        ReplaceRunningSearch(next: null);
         try
         {
             _view.Close();
@@ -134,7 +166,7 @@ internal sealed class ExistingPersonSelectorController
     }
 
     /// <summary>Runs on the worker, where a live read may wait across game ticks.</summary>
-    private void Fulfil(SelectorRequest request)
+    private void Fulfil(SelectorRequest request, CancellationToken cancellation)
     {
         if (Volatile.Read(ref _latestRequestId) != request.Id)
         {
@@ -144,11 +176,17 @@ internal sealed class ExistingPersonSelectorController
         Action<PersonSelectorSession> answer;
         try
         {
-            answer = Read(request);
+            answer = Read(request, cancellation);
         }
         catch (Exception exception)
         {
             answer = Failure(request, "The live read failed: " + GameFailure.Reason(exception));
+        }
+
+        if (cancellation.IsCancellationRequested)
+        {
+            // The search was overtaken while it ran; whatever it came back with answers nothing.
+            return;
         }
 
         _dispatcher.Post(() =>
@@ -159,17 +197,18 @@ internal sealed class ExistingPersonSelectorController
             }
 
             // The session ignores an answer to a request it no longer waits for.
+            ReleaseFinishedSearch(request);
             answer(_session);
             Advance();
         });
     }
 
-    private Action<PersonSelectorSession> Read(SelectorRequest request)
+    private Action<PersonSelectorSession> Read(SelectorRequest request, CancellationToken cancellation)
     {
         switch (request)
         {
             case SearchRequest search:
-                var found = _search.Search(search.Query);
+                var found = _search.Search(search.Query, cancellation);
                 return found.Succeeded
                     ? session => session.CompleteSearch(
                         search.Id,
