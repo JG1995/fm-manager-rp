@@ -23,7 +23,6 @@ public sealed class ExistingPersonIdentityCreation
         "Existing-person selection is only available while the first manager of a new career is created.";
 
     private const string NoCareerYet = "Existing-person selection needs the career's database to be loaded first.";
-    private const string NameMismatch = "The new manager's name does not match the selected person.";
 
     private readonly IPersonProfilePort _profiles;
     private readonly IManagerCreationPort _managerCreation;
@@ -338,9 +337,10 @@ public sealed class ExistingPersonIdentityCreation
         }
 
         var unchanged = MatchesCapturedOriginal(original);
-        if (!CarriesNamesOf(original, manager))
+        var verification = Verify(original, manager, current.IsFemale);
+        if (!verification.Matches)
         {
-            var invalidated = _stateMachine.InvalidateIdentity(verified, NameMismatch);
+            var invalidated = _stateMachine.InvalidateIdentity(verified, verification.Error!);
             return invalidated.Succeeded
                 ? Persist(verified, invalidated.Record!, unchanged == true)
                 : Failed(invalidated.Error!, verified, managerUid);
@@ -362,7 +362,7 @@ public sealed class ExistingPersonIdentityCreation
     /// <summary>
     /// Decides the pending operation from the manager FM reports. An operation this run did not apply
     /// may meet a manager it never produced: another career's, or one the user created by hand. Such a
-    /// manager, which does not carry the original's names, abandons the operation instead of failing it.
+    /// manager, which does not carry the original's identity, abandons the operation instead of failing it.
     /// </summary>
     private IdentityCreationOutcome VerifyCreatedManager(
         OperationRecord pending,
@@ -391,7 +391,7 @@ public sealed class ExistingPersonIdentityCreation
                 : Failed(originalError, pending, manager.Uid);
         }
 
-        if (abandonWhenUnmatched && !CarriesNamesOf(original, manager))
+        if (abandonWhenUnmatched && !Verify(original, manager, current.IsFemale).Matches)
         {
             return Abandon(pending, IdentityCreationStatus.Abandoned);
         }
@@ -402,12 +402,18 @@ public sealed class ExistingPersonIdentityCreation
             return PersistFailure(pending, "The original person changed during manager creation.", manager.Uid, false);
         }
 
-        if (!ManagerPersona.TryFromIdentity(original.Identity, out var expectedNames, out _) || expectedNames is null)
+        if (!ManagerPersona.TryFromPerson(original, out var expected, out _) || expected is null)
         {
-            return PersistFailure(pending, NameMismatch, manager.Uid, unchanged == true);
+            return PersistFailure(pending, IdentityVerifier.NameMismatch, manager.Uid, unchanged == true);
         }
 
-        var transition = _stateMachine.VerifyIdentity(pending, original.Identity, expectedNames, manager, current.RecordHint);
+        var transition = _stateMachine.VerifyIdentity(
+            pending,
+            original.Identity,
+            expected,
+            manager,
+            current.IsFemale,
+            current.RecordHint);
         if (!transition.Succeeded)
         {
             return Failed(transition.Error!, pending, manager.Uid, unchanged == true);
@@ -435,10 +441,11 @@ public sealed class ExistingPersonIdentityCreation
         return null;
     }
 
-    private static bool CarriesNamesOf(PersonRecord original, PersonIdentity manager) =>
-        ManagerPersona.TryFromIdentity(original.Identity, out var expectedNames, out _)
-        && expectedNames is not null
-        && IdentityVerifier.VerifyManager(original.Identity, expectedNames, manager).Matches;
+    /// <summary>Says whether the manager FM reports carries the names and pronouns that <paramref name="original"/> yields.</summary>
+    private static IdentityVerificationResult Verify(PersonRecord original, PersonIdentity manager, bool? managerIsFemale) =>
+        ManagerPersona.TryFromPerson(original, out var expected, out _) && expected is not null
+            ? IdentityVerifier.VerifyManager(original.Identity, expected, manager, managerIsFemale)
+            : IdentityVerificationResult.Failure(IdentityVerifier.NameMismatch);
 
     /// <summary>True when this run applied the operation, which is when its original was captured.</summary>
     private bool WasAppliedInThisRun(OperationRecord pending) =>

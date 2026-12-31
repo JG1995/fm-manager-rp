@@ -13,19 +13,25 @@ public sealed record IdentityVerificationResult(bool Matches, string? Error)
 
 /// <summary>
 /// Checks that the manager FM created is a separate person who carries the names derived from the
-/// original. Names are compared trimmed and otherwise exactly as FM supplies them.
+/// original and, where both are known, its pronouns. Names are compared trimmed and otherwise
+/// exactly as FM supplies them.
 /// </summary>
 public static class IdentityVerifier
 {
-    private const string NameMismatch = "The new manager's name does not match the selected person.";
+    internal const string NameMismatch = "The new manager's name does not match the selected person.";
 
+    private const string PronounMismatch = "The new manager's pronouns do not match the selected person.";
+
+    /// <param name="expected">The persona derived from the original: its names, and its pronouns when FM supplied them.</param>
+    /// <param name="managerIsFemale">The manager's pronouns as FM reports them; null when it did not.</param>
     public static IdentityVerificationResult VerifyManager(
         PersonIdentity original,
-        ManagerPersona expectedNames,
-        PersonIdentity manager)
+        ManagerPersona expected,
+        PersonIdentity manager,
+        bool? managerIsFemale)
     {
         ArgumentNullException.ThrowIfNull(original);
-        ArgumentNullException.ThrowIfNull(expectedNames);
+        ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(manager);
 
         if (original.Uid <= 0 || manager.Uid <= 0)
@@ -38,12 +44,18 @@ public static class IdentityVerifier
             return IdentityVerificationResult.Failure("The created manager UID equals the original person UID.");
         }
 
-        if (string.IsNullOrWhiteSpace(expectedNames.FirstName)
-            || string.IsNullOrWhiteSpace(expectedNames.SecondName)
-            || !SameText(manager.Surname, expectedNames.SecondName)
-            || !SameText(manager.Name, expectedNames.DisplayName))
+        if (string.IsNullOrWhiteSpace(expected.FirstName)
+            || string.IsNullOrWhiteSpace(expected.SecondName)
+            || !SameText(manager.Surname, expected.SecondName)
+            || !SameText(manager.Name, expected.DisplayName))
         {
             return IdentityVerificationResult.Failure(NameMismatch);
+        }
+
+        // Pronouns one side does not know are not compared: unknown is no mismatch.
+        if (expected.IsFemale is { } selected && managerIsFemale is { } created && selected != created)
+        {
+            return IdentityVerificationResult.Failure(PronounMismatch);
         }
 
         return IdentityVerificationResult.Success();

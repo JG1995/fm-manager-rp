@@ -71,9 +71,55 @@ public sealed class CurrentManagerReaderTests
         // One read for the manager, one for who they are.
         Assert.Equal(2, Interop.Reads.Count);
         Assert.Equal(
-            new[] { "Name", "Surname", "UniqueId" },
+            new[] { "IsPersonFemale", "Name", "Surname", "UniqueId" },
             Interop.Reads[1].Select(request => request.Property).OrderBy(name => name, StringComparer.Ordinal));
         Assert.All(Interop.Reads[1], request => Assert.Equal(manager, request.Target));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Read_ReturnsTheManagersPronouns_FromFmsFemaleFlag(bool isFemale)
+    {
+        var manager = _career.AddPerson(index: 509_600, uid: 2_000_123_456, "Ádám Kovács", "Kovács");
+        _career.Set(manager, "IsPersonFemale", InteropValue.FromBoolean(isFemale));
+        _career.Set(FakeCareer.Game, "GameCurrentManager", InteropValue.FromReference(manager));
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerStatus.Read, read.Status);
+        Assert.Equal(isFemale, read.IsFemale);
+    }
+
+    [Theory]
+    [InlineData("unanswered")]
+    [InlineData("empty")]
+    [InlineData("failed")]
+    [InlineData("another kind")]
+    public void Read_WhenTheFemaleFlagIsNoYesOrNo_StillReadsTheManager_WithUnknownPronouns(string answer)
+    {
+        var manager = _career.AddPerson(index: 509_600, uid: 2_000_123_456, "Ádám Kovács", "Kovács");
+        switch (answer)
+        {
+            case "empty":
+                _career.Set(manager, "IsPersonFemale", InteropValue.Null);
+                break;
+            case "failed":
+                _career.Set(manager, "IsPersonFemale", ChannelAnswer.Failed("FM did not answer in time."));
+                break;
+            case "another kind":
+                _career.Set(manager, "IsPersonFemale", InteropValue.FromInteger(1));
+                break;
+        }
+
+        _career.Set(FakeCareer.Game, "GameCurrentManager", InteropValue.FromReference(manager));
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerStatus.Read, read.Status);
+        Assert.Equal(2_000_123_456, read.Manager!.Uid);
+        Assert.Null(read.IsFemale);
+        Assert.Null(read.Error);
     }
 
     [Theory]

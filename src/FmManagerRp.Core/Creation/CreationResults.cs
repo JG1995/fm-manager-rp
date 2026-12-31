@@ -41,14 +41,16 @@ public enum CurrentManagerStatus
 }
 
 /// <summary>The career's human manager as FM reports it, or why there is none to report.</summary>
+/// <param name="IsFemale">The manager's pronouns, she/her or he/him; null when FM did not say.</param>
 public sealed record CurrentManagerRead(
     CurrentManagerStatus Status,
     PersonIdentity? Manager,
     int? RecordHint,
-    string? Error)
+    string? Error,
+    bool? IsFemale = null)
 {
-    public static CurrentManagerRead Read(PersonIdentity manager, int? recordHint) =>
-        new(CurrentManagerStatus.Read, manager, recordHint, null);
+    public static CurrentManagerRead Read(PersonIdentity manager, int? recordHint, bool? isFemale = null) =>
+        new(CurrentManagerStatus.Read, manager, recordHint, null, isFemale);
 
     public static CurrentManagerRead NoManager() => new(CurrentManagerStatus.NoManager, null, null, null);
 

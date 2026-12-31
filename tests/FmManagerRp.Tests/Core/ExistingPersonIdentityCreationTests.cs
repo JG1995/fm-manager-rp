@@ -22,6 +22,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     private const string Unchanged = " The original is unchanged." + NotReady;
     private const string Unconfirmed = " The original could not be confirmed unchanged." + NotReady;
     private const string NameMismatch = "The new manager's name does not match the selected person.";
+    private const string PronounMismatch = "The new manager's pronouns do not match the selected person.";
 
     private static readonly PersonRecord Player = TestPeople.Record(
         1001,
@@ -44,6 +45,13 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         recordHint: 48213);
 
     private static readonly PersonRecord OtherPerson = TestPeople.Record(1002, "Mia O'Neil", "O'Neil", recordHint: 48212);
+
+    private static readonly PersonRecord Woman = TestPeople.Record(
+        1004,
+        "Ada Okafor",
+        "Okafor",
+        details: new PersonDetails(DateOfBirth: "12/3/1988", Nationality: "Nigeria", IsFemale: true),
+        recordHint: 48214);
 
     private static readonly PersonRecord Retired = TestPeople.Record(
         1007,
@@ -77,7 +85,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Directory.CreateDirectory(_directory);
         _journalPath = Path.Combine(_directory, "identity-operation.json");
         _journal = new OperationJournal(_journalPath);
-        foreach (var person in new[] { Player, Staff, OtherPerson, Retired, SameNameAsPlayer })
+        foreach (var person in new[] { Player, Staff, OtherPerson, Woman, Retired, SameNameAsPlayer })
         {
             _people.Put(person);
         }
@@ -724,6 +732,60 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
+    public void CompleteCreation_ManagerPronounsDifferFromTheSelectedPerson_MarksTheOperationFailed()
+    {
+        // The user changed the pronouns that were filled in.
+        ApplyAndLetFmCreateTheManager(Woman);
+        _fm.CurrentManager = _fm.CurrentManager with { IsFemale = false };
+
+        var outcome = _creation.CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.Equal(PronounMismatch + Unchanged, outcome.Error);
+        Assert.Equal(ManagerUid, outcome.ManagerUid);
+        var journaled = _journal.Read().Record!;
+        Assert.Equal(OperationState.IdentityVerificationFailed, journaled.State);
+        Assert.Equal(ManagerUid, journaled.NewManagerUid);
+        Assert.Equal(PronounMismatch, journaled.Outcome);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public void CompleteCreation_ManagerPronounsThatAgreeOrAreUnknown_Verify(bool? managerIsFemale)
+    {
+        ApplyAndLetFmCreateTheManager(Woman);
+        _fm.CurrentManager = _fm.CurrentManager with { IsFemale = managerIsFemale };
+
+        var outcome = _creation.CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Verified, outcome.Status);
+    }
+
+    [Fact]
+    public void CompleteCreation_SelectedPersonWhosePronounsAreUnknown_VerifiesWhateverTheManagersAre()
+    {
+        ApplyAndLetFmCreateTheManager(OtherPerson);
+        _fm.CurrentManager = _fm.CurrentManager with { IsFemale = true };
+
+        var outcome = _creation.CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Verified, outcome.Status);
+    }
+
+    [Fact]
+    public void CompleteCreation_PendingFromAnEarlierRun_AndAManagerWithOtherPronouns_AbandonsAndClearsTheJournal()
+    {
+        ApplyAndLetFmCreateTheManager(Woman);
+        _fm.CurrentManager = _fm.CurrentManager with { IsFemale = false };
+
+        var outcome = RestartedService().CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Abandoned, outcome.Status);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
+    }
+
+    [Fact]
     public void CompleteCreation_PendingFromAnEarlierRun_AndAManagerThatIsNotTheSelections_AbandonsAndClearsTheJournal()
     {
         // FM closed before the manager was created; in the next run the user creates a manager by hand.
@@ -1312,6 +1374,20 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Equal(IdentityCreationStatus.Failed, reportedAgain.Status);
         Assert.Equal(outcome.Error, reportedAgain.Error);
         Assert.Equal(journaled, reportedAgain.Record);
+    }
+
+    [Fact]
+    public void Resume_VerifiedButTheManagersPronounsNoLongerMatch_InvalidatesTheOperation()
+    {
+        ApplyAndLetFmCreateTheManager(Woman);
+        Assert.True(_creation.CompleteCreation().Succeeded);
+        _fm.CurrentManager = _fm.CurrentManager with { IsFemale = false };
+
+        var outcome = RestartedService().Resume();
+
+        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
+        Assert.Equal(PronounMismatch + Unconfirmed, outcome.Error);
+        Assert.Equal(PronounMismatch, _journal.Read().Record!.Outcome);
     }
 
     [Fact]

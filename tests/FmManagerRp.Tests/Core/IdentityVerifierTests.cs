@@ -17,7 +17,7 @@ public sealed class IdentityVerifierTests
     [Fact]
     public void VerifyManager_DistinctManagerWithTheExpectedNames_Succeeds()
     {
-        var result = IdentityVerifier.VerifyManager(Original, Expected, new PersonIdentity(200, "Alex Morgan", "Morgan"));
+        var result = Verify(Original, Expected, new PersonIdentity(200, "Alex Morgan", "Morgan"));
 
         Assert.True(result.Matches);
         Assert.Null(result.Error);
@@ -26,7 +26,7 @@ public sealed class IdentityVerifierTests
     [Fact]
     public void VerifyManager_ComparesTrimmedText()
     {
-        var result = IdentityVerifier.VerifyManager(
+        var result = Verify(
             Original,
             TestPeople.Persona(" Alex", "Morgan "),
             new PersonIdentity(200, " Alex Morgan ", "Morgan  "));
@@ -37,7 +37,7 @@ public sealed class IdentityVerifierTests
     [Fact]
     public void VerifyManager_EqualUid_FailsClosed()
     {
-        var result = IdentityVerifier.VerifyManager(Original, Expected, new PersonIdentity(100, "Alex Morgan", "Morgan"));
+        var result = Verify(Original, Expected, new PersonIdentity(100, "Alex Morgan", "Morgan"));
 
         Assert.False(result.Matches);
         Assert.Equal("The created manager UID equals the original person UID.", result.Error);
@@ -53,7 +53,7 @@ public sealed class IdentityVerifierTests
     [InlineData(null, null)]
     public void VerifyManager_ManagerNameOrSurnameDiffers_Fails(string? managerName, string? managerSurname)
     {
-        var result = IdentityVerifier.VerifyManager(
+        var result = Verify(
             Original,
             Expected,
             new PersonIdentity(200, managerName!, managerSurname!));
@@ -72,7 +72,7 @@ public sealed class IdentityVerifierTests
     {
         var expected = TestPeople.Persona(expectedFirstName, expectedSecondName);
 
-        var result = IdentityVerifier.VerifyManager(
+        var result = Verify(
             Original,
             expected,
             new PersonIdentity(200, expected.DisplayName, expectedSecondName));
@@ -87,8 +87,8 @@ public sealed class IdentityVerifierTests
         var original = new PersonIdentity(100, "Pelé", "Nascimento");
         var expected = TestPeople.Persona("Pelé", "Nascimento");
 
-        var composed = IdentityVerifier.VerifyManager(original, expected, new PersonIdentity(200, "Pelé Nascimento", "Nascimento"));
-        var copiedFromOriginal = IdentityVerifier.VerifyManager(original, expected, new PersonIdentity(200, "Pelé", "Nascimento"));
+        var composed = Verify(original, expected, new PersonIdentity(200, "Pelé Nascimento", "Nascimento"));
+        var copiedFromOriginal = Verify(original, expected, new PersonIdentity(200, "Pelé", "Nascimento"));
 
         Assert.True(composed.Matches);
         Assert.False(copiedFromOriginal.Matches);
@@ -100,12 +100,12 @@ public sealed class IdentityVerifierTests
         var original = new PersonIdentity(100, "José Müller", "Müller");
         var expected = TestPeople.Persona("José", "Müller");
 
-        var matching = IdentityVerifier.VerifyManager(original, expected, new PersonIdentity(200, "José Müller", "Müller"));
-        var decomposed = IdentityVerifier.VerifyManager(
+        var matching = Verify(original, expected, new PersonIdentity(200, "José Müller", "Müller"));
+        var decomposed = Verify(
             original,
             expected,
             new PersonIdentity(200, "Jose\u0301 Müller", "Müller"));
-        var transliterated = IdentityVerifier.VerifyManager(original, expected, new PersonIdentity(200, "Jose Muller", "Muller"));
+        var transliterated = Verify(original, expected, new PersonIdentity(200, "Jose Muller", "Muller"));
 
         Assert.True(matching.Matches);
         Assert.False(decomposed.Matches);
@@ -115,8 +115,8 @@ public sealed class IdentityVerifierTests
     [Fact]
     public void VerifyManager_NonPositiveUid_FailsClosed()
     {
-        var nonPositiveManager = IdentityVerifier.VerifyManager(Original, Expected, new PersonIdentity(0, "Alex Morgan", "Morgan"));
-        var nonPositiveOriginal = IdentityVerifier.VerifyManager(
+        var nonPositiveManager = Verify(Original, Expected, new PersonIdentity(0, "Alex Morgan", "Morgan"));
+        var nonPositiveOriginal = Verify(
             Original with { Uid = -1 },
             Expected,
             new PersonIdentity(200, "Alex Morgan", "Morgan"));
@@ -126,13 +126,67 @@ public sealed class IdentityVerifierTests
         Assert.Contains("UID", nonPositiveManager.Error, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void VerifyManager_PronounsThatAreKnownOnBothSidesAndDiffer_Fail(bool selected, bool manager)
+    {
+        var result = Verify(
+            Original,
+            Expected with { IsFemale = selected },
+            new PersonIdentity(200, "Alex Morgan", "Morgan"),
+            manager);
+
+        Assert.False(result.Matches);
+        Assert.Equal("The new manager's pronouns do not match the selected person.", result.Error);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(null, null)]
+    public void VerifyManager_PronounsThatAgreeOrAreUnknownOnEitherSide_DoNotFail(bool? selected, bool? manager)
+    {
+        var result = Verify(
+            Original,
+            Expected with { IsFemale = selected },
+            new PersonIdentity(200, "Alex Morgan", "Morgan"),
+            manager);
+
+        Assert.True(result.Matches);
+    }
+
+    [Fact]
+    public void VerifyManager_NameAndPronounsBothDiffer_SaysTheName()
+    {
+        var result = Verify(
+            Original,
+            Expected with { IsFemale = true },
+            new PersonIdentity(200, "Jo Bloggs", "Bloggs"),
+            managerIsFemale: false);
+
+        Assert.Equal(NameMismatch, result.Error);
+    }
+
     [Fact]
     public void VerifyManager_NullArguments_Throw()
     {
         var manager = new PersonIdentity(200, "Alex Morgan", "Morgan");
 
-        Assert.Throws<ArgumentNullException>(() => IdentityVerifier.VerifyManager(null!, Expected, manager));
-        Assert.Throws<ArgumentNullException>(() => IdentityVerifier.VerifyManager(Original, null!, manager));
-        Assert.Throws<ArgumentNullException>(() => IdentityVerifier.VerifyManager(Original, Expected, null!));
+        Assert.Throws<ArgumentNullException>(() => Verify(null!, Expected, manager));
+        Assert.Throws<ArgumentNullException>(() => Verify(Original, null!, manager));
+        Assert.Throws<ArgumentNullException>(() => Verify(Original, Expected, null!));
     }
+
+    /// <summary>Verifies a manager whose pronouns are unknown unless a test says otherwise.</summary>
+    private static IdentityVerificationResult Verify(
+        PersonIdentity original,
+        ManagerPersona expected,
+        PersonIdentity manager,
+        bool? managerIsFemale = null) =>
+        IdentityVerifier.VerifyManager(original, expected, manager, managerIsFemale);
 }

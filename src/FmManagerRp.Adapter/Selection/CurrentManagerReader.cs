@@ -8,6 +8,7 @@ namespace FmManagerRp.Adapter.Selection;
 /// Reads the career's human manager back from FM: who FM says the manager is, once its own UI has
 /// created one. "No manager yet" is FM's empty answer and nothing else; an answer that cannot be
 /// read is reported as unreadable, so the caller never mistakes it for a manager that is absent.
+/// The manager's pronouns are taken where FM says them and are unknown otherwise.
 /// </summary>
 internal sealed class CurrentManagerReader
 {
@@ -52,6 +53,7 @@ internal sealed class CurrentManagerReader
 
         var identityStage = new ReadStage();
         LivePerson.AskIdentity(identityStage, manager);
+        identityStage.Add(manager, SelectionContract.Person.IsPersonFemale);
         var answers = identityStage.Read(_interop);
         if (!LivePerson.TryReadUid(answers, manager, out var uid, out var problem)
             || !LivePerson.TryReadIdentity(answers, manager, uid, out var identity, out problem))
@@ -61,7 +63,10 @@ internal sealed class CurrentManagerReader
         }
 
         _directory.Remember(uid, manager);
-        return CurrentManagerRead.Read(identity, recordHint);
+        return CurrentManagerRead.Read(
+            identity,
+            recordHint,
+            LiveValue.Boolean(answers.Of(manager, SelectionContract.Person.IsPersonFemale)));
     }
 
     private static CurrentManagerRead NotAPerson(string why) =>

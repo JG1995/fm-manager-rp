@@ -74,7 +74,7 @@ public sealed class OperationStateMachineTests
         var later = _clock.AddMinutes(1);
         var clockMachine = new OperationStateMachine(() => later);
 
-        var transition = clockMachine.VerifyIdentity(started, Original, ExpectedNames, Manager, 509585);
+        var transition = clockMachine.VerifyIdentity(started, Original, ExpectedNames, Manager, null, 509585);
 
         Assert.True(transition.Succeeded);
         Assert.Equal(OperationState.IdentityVerified, transition.Record!.State);
@@ -93,7 +93,7 @@ public sealed class OperationStateMachineTests
     {
         var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
 
-        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames, Manager, newManagerRecordHint);
+        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames, Manager, null, newManagerRecordHint);
 
         Assert.Equal(OperationState.IdentityVerified, transition.Record!.State);
         Assert.Equal(200, transition.Record.NewManagerUid);
@@ -106,7 +106,7 @@ public sealed class OperationStateMachineTests
         var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
         var mismatch = new PersonIdentity(200, "Someone Else", "Else");
 
-        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames, mismatch, 509585);
+        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames, mismatch, null, 509585);
 
         Assert.True(transition.Succeeded);
         Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
@@ -117,11 +117,25 @@ public sealed class OperationStateMachineTests
     }
 
     [Fact]
+    public void VerifyIdentity_MismatchedPronouns_MarksFailedWithoutAdvancing()
+    {
+        var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
+
+        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames with { IsFemale = true }, Manager, false, 509585);
+
+        Assert.True(transition.Succeeded);
+        Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
+        Assert.Equal(200, transition.Record.NewManagerUid);
+        Assert.Equal("The new manager's pronouns do not match the selected person.", transition.Record.Outcome);
+        Assert.False(_machine.BeginHistory(transition.Record).Succeeded);
+    }
+
+    [Fact]
     public void VerifyIdentity_EqualUid_FailsClosedAndDropsAmbiguousUid()
     {
         var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
 
-        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames, Manager with { Uid = Original.Uid }, 48211);
+        var transition = _machine.VerifyIdentity(started, Original, ExpectedNames, Manager with { Uid = Original.Uid }, null, 48211);
 
         Assert.True(transition.Succeeded);
         Assert.Equal(OperationState.IdentityVerificationFailed, transition.Record!.State);
@@ -135,7 +149,7 @@ public sealed class OperationStateMachineTests
     {
         var verified = Verify();
 
-        var transition = _machine.VerifyIdentity(verified, Original, ExpectedNames, Manager, null);
+        var transition = _machine.VerifyIdentity(verified, Original, ExpectedNames, Manager, null, null);
 
         Assert.False(transition.Succeeded);
         Assert.Null(transition.Record);
@@ -147,7 +161,7 @@ public sealed class OperationStateMachineTests
         var started = _machine.StartIdentityOperation("27.1", 100, null).Record!;
         var otherOriginal = Original with { Uid = 101 };
 
-        var transition = _machine.VerifyIdentity(started, otherOriginal, ExpectedNames, Manager, null);
+        var transition = _machine.VerifyIdentity(started, otherOriginal, ExpectedNames, Manager, null, null);
 
         Assert.False(transition.Succeeded);
         Assert.Null(transition.Record);
@@ -208,6 +222,7 @@ public sealed class OperationStateMachineTests
             Original,
             ExpectedNames,
             new PersonIdentity(200, "Someone Else", "Else"),
+            null,
             null).Record!;
 
         Assert.False(_machine.BeginHistory(pending).Succeeded);
@@ -304,5 +319,6 @@ public sealed class OperationStateMachineTests
             Original,
             ExpectedNames,
             Manager,
+            null,
             null).Record!;
 }

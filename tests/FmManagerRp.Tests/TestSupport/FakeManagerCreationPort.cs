@@ -44,12 +44,16 @@ internal sealed class FakeManagerCreationPort : IManagerCreationPort
         return UnsupportedGame;
     }
 
-    /// <summary>Lets FM create the manager from the names that were filled in last, as its own start-game button does.</summary>
+    /// <summary>
+    /// Lets FM create the manager from the names and pronouns that were filled in last, as its own
+    /// start-game button does.
+    /// </summary>
     public void CreateManagerFromAppliedNames(int managerUid, int? recordHint = null)
     {
-        var names = Applied[^1].Plan;
+        var plan = Applied[^1].Plan;
         CurrentManager = CurrentManagerRead.Read(
-            new PersonIdentity(managerUid, names.DisplayName, names.SecondName),
-            recordHint);
+            new PersonIdentity(managerUid, plan.DisplayName, plan.SecondName),
+            recordHint,
+            plan.IsFemale);
     }
 }

@@ -42,18 +42,19 @@ public sealed class OperationStateMachine
 
     /// <summary>
     /// Records whether <paramref name="manager"/>, read back from FM, is a separate person carrying
-    /// <paramref name="expectedNames"/>, the names derived from <paramref name="original"/>.
+    /// <paramref name="expected"/>, the names and pronouns derived from <paramref name="original"/>.
     /// </summary>
     public OperationTransition VerifyIdentity(
         OperationRecord record,
         PersonIdentity original,
-        ManagerPersona expectedNames,
+        ManagerPersona expected,
         PersonIdentity manager,
+        bool? managerIsFemale,
         int? newManagerRecordHint)
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(original);
-        ArgumentNullException.ThrowIfNull(expectedNames);
+        ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(manager);
 
         if (record.State != OperationState.IdentityPending)
@@ -66,7 +67,7 @@ public sealed class OperationStateMachine
             return OperationTransition.Rejected("The expected original identity does not match the captured original UID.");
         }
 
-        var verification = IdentityVerifier.VerifyManager(original, expectedNames, manager);
+        var verification = IdentityVerifier.VerifyManager(original, expected, manager, managerIsFemale);
         var distinctManagerUid = DistinctManagerUid(record, manager.Uid);
         var next = record with
         {
