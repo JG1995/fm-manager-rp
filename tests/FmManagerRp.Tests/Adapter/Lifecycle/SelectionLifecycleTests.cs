@@ -1206,6 +1206,6 @@ public sealed class SelectionLifecycleTests : IDisposable
         public CurrentManagerRead ReadCurrentManager() =>
             _broken() ? throw _failure : _inner.ReadCurrentManager();
 
-        public string? UnsupportedGameReason() => _inner.UnsupportedGameReason();
+        public GameKindRead ReadGameKind() => _inner.ReadGameKind();
     }
 }

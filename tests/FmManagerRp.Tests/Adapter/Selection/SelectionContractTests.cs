@@ -204,9 +204,10 @@ public sealed class SelectionContractTests
         var currentManager = new CurrentManagerReader(career.Interop, directory);
         Assert.NotNull(new PersonProfileReader(career.Interop, directory, personaSources).ReadPerson(9001, 40).Value);
         Assert.Equal(CurrentManagerStatus.Read, currentManager.Read().Status);
-        Assert.Null(
+        Assert.Equal(
+            GameKindRead.Supported(),
             new LiveManagerCreationPort(career.Interop, new NoScreen(), personaSources, new MainThreadDispatcher(), currentManager.Read)
-                .UnsupportedGameReason());
+                .ReadGameKind());
         return career.Interop;
     }
 

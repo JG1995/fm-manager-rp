@@ -306,18 +306,31 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         Assert.Equal("FM build 27.3.0 is not supported.", outcome.Error);
         AssertNothingStarted();
         Assert.Equal(0, _fm.CurrentManagerReads);
-        Assert.Equal(0, _fm.UnsupportedGameChecks);
+        Assert.Equal(0, _fm.GameKindReads);
     }
 
     [Fact]
     public void Apply_InAGameTheSelectionDoesNotSupport_IsRejectedBeforeAnythingIsReadOrWritten()
     {
-        _fm.UnsupportedGame = "Existing-person selection is not available in network games.";
+        _fm.GameKind = GameKindRead.NetworkGame();
 
         var outcome = _creation.Apply(Select(Player));
 
         Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
         Assert.Equal("Existing-person selection is not available in network games.", outcome.Error);
+        AssertNothingStarted();
+        Assert.Equal(0, _fm.CurrentManagerReads);
+    }
+
+    [Fact]
+    public void Apply_InAGameWhoseKindCannotBeRead_IsRejectedWithTheReason()
+    {
+        _fm.GameKind = GameKindRead.Unreadable("FM did not answer in time.");
+
+        var outcome = _creation.Apply(Select(Player));
+
+        Assert.Equal(SelectionApplyStatus.Rejected, outcome.Status);
+        Assert.Equal("The kind of game could not be read: FM did not answer in time.", outcome.Error);
         AssertNothingStarted();
         Assert.Equal(0, _fm.CurrentManagerReads);
     }
@@ -368,7 +381,7 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
         var unreadableJournal = _creation.Apply(Select(Player));
         _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Jo Bloggs", "Bloggs"), ManagerRecordHint);
         var managerExists = _creation.Apply(Select(Player));
-        _fm.UnsupportedGame = "Existing-person selection is not available in fantasy draft games.";
+        _fm.GameKind = GameKindRead.FantasyDraft();
         var unsupportedGame = _creation.Apply(Select(Player));
 
         Assert.StartsWith("Safe continuation is unavailable: ", unreadableJournal.Error, StringComparison.Ordinal);

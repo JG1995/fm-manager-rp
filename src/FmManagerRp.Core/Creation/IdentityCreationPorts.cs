@@ -28,10 +28,10 @@ public interface IManagerCreationPort
     CurrentManagerRead ReadCurrentManager();
 
     /// <summary>
-    /// Says why the running game is of a kind the selection does not support, such as a network
-    /// game; null when it is supported or no game is open. A kind that cannot be read is not supported.
+    /// Reads what kind of game is running. No open game reads as supported, because the manager
+    /// read reports that; a kind that cannot be read is reported as unreadable, never as supported.
     /// </summary>
-    string? UnsupportedGameReason();
+    GameKindRead ReadGameKind();
 }
 
 public interface ICompatibilityGuard

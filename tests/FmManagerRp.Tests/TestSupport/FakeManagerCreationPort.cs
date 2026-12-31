@@ -13,8 +13,8 @@ internal sealed class FakeManagerCreationPort : IManagerCreationPort
 
     public CurrentManagerRead CurrentManager { get; set; } = CurrentManagerRead.NoManager();
 
-    /// <summary>Why the running game is not one the selection supports; null for a single-player career.</summary>
-    public string? UnsupportedGame { get; set; }
+    /// <summary>The kind of game that runs; a single-player career unless a test says otherwise.</summary>
+    public GameKindRead GameKind { get; set; } = GameKindRead.Supported();
 
     /// <summary>Runs when the identity is about to be filled in, so a test can check what was done before.</summary>
     public Action? BeforeApply { get; set; }
@@ -23,7 +23,7 @@ internal sealed class FakeManagerCreationPort : IManagerCreationPort
 
     public int CurrentManagerReads { get; private set; }
 
-    public int UnsupportedGameChecks { get; private set; }
+    public int GameKindReads { get; private set; }
 
     public PersonaApplyResult ApplyIdentity(PersonRecord person, ManagerPersona plan)
     {
@@ -38,10 +38,10 @@ internal sealed class FakeManagerCreationPort : IManagerCreationPort
         return CurrentManager;
     }
 
-    public string? UnsupportedGameReason()
+    public GameKindRead ReadGameKind()
     {
-        UnsupportedGameChecks++;
-        return UnsupportedGame;
+        GameKindReads++;
+        return GameKind;
     }
 
     /// <summary>

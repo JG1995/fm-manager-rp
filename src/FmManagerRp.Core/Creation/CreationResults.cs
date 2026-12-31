@@ -41,6 +41,38 @@ public sealed record PersonaApplyResult(
         new(false, Array.Empty<PersonaField>(), error, formUnchanged);
 }
 
+public enum GameKindStatus
+{
+    Supported = 0,
+    NetworkGame = 1,
+    FantasyDraft = 2,
+    Unreadable = 3,
+}
+
+/// <summary>What kind of game is running, as far as a selection cares, or why that could not be read.</summary>
+public sealed record GameKindRead(GameKindStatus Status, string? Error)
+{
+    public static GameKindRead Supported() => new(GameKindStatus.Supported, null);
+
+    public static GameKindRead NetworkGame() => new(GameKindStatus.NetworkGame, null);
+
+    public static GameKindRead FantasyDraft() => new(GameKindStatus.FantasyDraft, null);
+
+    public static GameKindRead Unreadable(string error) => new(GameKindStatus.Unreadable, error);
+
+    /// <summary>
+    /// Why a selection is not available in this game; null when it is. A kind that could not be read
+    /// is not a supported one.
+    /// </summary>
+    public string? Refusal => Status switch
+    {
+        GameKindStatus.Supported => null,
+        GameKindStatus.NetworkGame => "Existing-person selection is not available in network games.",
+        GameKindStatus.FantasyDraft => "Existing-person selection is not available in fantasy draft games.",
+        _ => "The kind of game could not be read: " + (Error ?? "FM gave no reason."),
+    };
+}
+
 public enum CurrentManagerStatus
 {
     Read = 1,

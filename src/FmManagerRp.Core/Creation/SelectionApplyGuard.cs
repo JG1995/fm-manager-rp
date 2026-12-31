@@ -41,7 +41,7 @@ internal sealed class SelectionApplyGuard
     /// </summary>
     private SelectionApplyOutcome? WrongMoment()
     {
-        var unsupportedGame = _managerCreation.UnsupportedGameReason();
+        var unsupportedGame = _managerCreation.ReadGameKind().Refusal;
         if (unsupportedGame is not null)
         {
             return SelectionApplyOutcome.Rejected(unsupportedGame);

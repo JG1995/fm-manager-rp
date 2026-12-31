@@ -20,9 +20,6 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
     private const string NameStepClosed =
         "Open the name step of manager creation before applying an existing person.";
 
-    private const string NetworkGame = "Existing-person selection is not available in network games.";
-    private const string FantasyDraft = "Existing-person selection is not available in fantasy draft games.";
-    private const string UnknownKindOfGame = "The kind of game could not be read: ";
 
     private readonly IGameInterop _interop;
     private readonly IManagerCreationScreen _screen;
@@ -81,33 +78,36 @@ internal sealed class LiveManagerCreationPort : IManagerCreationPort
 
     public CurrentManagerRead ReadCurrentManager() => _readCurrentManager();
 
-    public string? UnsupportedGameReason()
+    public GameKindRead ReadGameKind()
     {
         var read = _interop.ReadGame();
         if (read.Game is not { } game)
         {
             // That no game is open is the manager read's to report. A game that could not be read
             // is of an unknown kind, and an unknown kind is not a supported one.
-            return read.IsOpen ? UnknownKindOfGame + (read.Error ?? "FM's running game could not be read.") : null;
+            return read.IsOpen
+                ? GameKindRead.Unreadable(read.Error ?? "FM's running game could not be read.")
+                : GameKindRead.Supported();
         }
 
         var stage = new ReadStage();
         stage.Add(game, SelectionContract.Game.IsOnlineGame);
         stage.Add(game, SelectionContract.Game.IsFantasyDraftGame);
         var answers = stage.Read(_interop);
-        return RefusalFor(answers.Of(game, SelectionContract.Game.IsOnlineGame), NetworkGame)
-            ?? RefusalFor(answers.Of(game, SelectionContract.Game.IsFantasyDraftGame), FantasyDraft);
+        return KindFor(answers.Of(game, SelectionContract.Game.IsOnlineGame), GameKindRead.NetworkGame())
+            ?? KindFor(answers.Of(game, SelectionContract.Game.IsFantasyDraftGame), GameKindRead.FantasyDraft())
+            ?? GameKindRead.Supported();
     }
 
-    /// <summary>The refusal when FM says yes, none when it says no or leaves the flag empty, and otherwise that the flag could not be read.</summary>
-    private static string? RefusalFor(ChannelAnswer flag, string refusal)
+    /// <summary>The kind when FM says yes, none when it says no or leaves the flag empty, and otherwise that the flag could not be read.</summary>
+    private static GameKindRead? KindFor(ChannelAnswer flag, GameKindRead kind)
     {
         if (LiveValue.Boolean(flag) is { } yes)
         {
-            return yes ? refusal : null;
+            return yes ? kind : null;
         }
 
-        return LiveValue.IsEmpty(flag) ? null : UnknownKindOfGame + LiveValue.Problem(flag, "a yes/no value");
+        return LiveValue.IsEmpty(flag) ? null : GameKindRead.Unreadable(LiveValue.Problem(flag, "a yes/no value"));
     }
 
     /// <summary>

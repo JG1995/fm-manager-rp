@@ -24,6 +24,18 @@ public sealed class IdentityCreationOutcomesTests
     }
 
     [Fact]
+    public void ManagerFmNeverReported_IsWordedAsStillPending_NotAsAFailure()
+    {
+        var words = IdentityCreationOutcome.DescribeNoManagerReported(TimeSpan.FromMinutes(10));
+
+        Assert.Equal(
+            "FM did not report the new manager within 10 minutes. The existing-person operation stays pending "
+            + "and is checked again when the career is loaded or continued.",
+            words);
+        Assert.DoesNotContain("failed", words, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void SelectionThatWasNotApplied_SaysWhy()
     {
         Assert.Equal(

@@ -16,10 +16,6 @@ namespace FmManagerRp.Adapter.Lifecycle;
 /// </summary>
 internal sealed class SelectionLifecycle
 {
-    private const string GaveUp =
-        "FM did not report the new manager within 10 minutes. The existing-person operation stays pending "
-        + "and is checked again when the career is loaded or continued.";
-
     private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan CompletionPatience = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan UnreadablePatience = TimeSpan.FromSeconds(30);
@@ -183,7 +179,7 @@ internal sealed class SelectionLifecycle
             case IdentityCreationStatus.AwaitingManager when now - since >= CompletionPatience:
                 // The journal is untouched, so a later load or continue still decides the operation.
                 _completion = null;
-                Report(GaveUp);
+                Report(IdentityCreationOutcome.DescribeNoManagerReported(CompletionPatience));
                 break;
             case IdentityCreationStatus.AwaitingManager:
                 _completion = new Completion(since, now + RetryInterval, UnreadableSince: null);

@@ -370,11 +370,11 @@ public sealed class LiveManagerCreationPortTests
     }
 
     [Fact]
-    public void UnsupportedGameReason_InASinglePlayerCareer_IsNone_AndBothFlagsAreReadInOneBatch()
+    public void ReadGameKind_InASinglePlayerCareer_IsSupported_AndBothFlagsAreReadInOneBatch()
     {
         var fixture = new Fixture();
 
-        Assert.Null(fixture.Port.UnsupportedGameReason());
+        Assert.Equal(GameKindRead.Supported(), fixture.Port.ReadGameKind());
 
         var batch = Assert.Single(fixture.Career.Interop.Reads);
         Assert.Equal(new[] { "IsOnlineGame", "IsFantasyDraftGame" }, batch.Select(request => request.Property));
@@ -383,30 +383,30 @@ public sealed class LiveManagerCreationPortTests
     }
 
     [Fact]
-    public void UnsupportedGameReason_FlagsFmLeavesEmpty_CountAsNo()
+    public void ReadGameKind_FlagsFmLeavesEmpty_CountAsNo()
     {
         var fixture = new Fixture();
         fixture.Career.Set(FakeCareer.Game, "IsOnlineGame", InteropValue.Null);
         fixture.Career.Set(FakeCareer.Game, "IsFantasyDraftGame", InteropValue.Null);
 
-        Assert.Null(fixture.Port.UnsupportedGameReason());
+        Assert.Equal(GameKindRead.Supported(), fixture.Port.ReadGameKind());
     }
 
     [Theory]
-    [InlineData("IsOnlineGame", "Existing-person selection is not available in network games.")]
-    [InlineData("IsFantasyDraftGame", "Existing-person selection is not available in fantasy draft games.")]
-    public void UnsupportedGameReason_InANetworkOrFantasyDraftGame_SaysWhich(string flag, string expected)
+    [InlineData("IsOnlineGame", GameKindStatus.NetworkGame)]
+    [InlineData("IsFantasyDraftGame", GameKindStatus.FantasyDraft)]
+    public void ReadGameKind_InANetworkOrFantasyDraftGame_SaysWhich(string flag, GameKindStatus expected)
     {
         var fixture = new Fixture();
         fixture.Career.Set(FakeCareer.Game, flag, InteropValue.FromBoolean(true));
 
-        Assert.Equal(expected, fixture.Port.UnsupportedGameReason());
+        Assert.Equal(expected, fixture.Port.ReadGameKind().Status);
     }
 
     [Theory]
     [InlineData("IsOnlineGame")]
     [InlineData("IsFantasyDraftGame")]
-    public void UnsupportedGameReason_WhenAFlagCannotBeRead_FailsClosed(string flag)
+    public void ReadGameKind_WhenAFlagCannotBeRead_FailsClosed(string flag)
     {
         var unanswered = new Fixture();
         unanswered.Career.Set(FakeCareer.Game, flag, ChannelAnswer.Unanswered(flag));
@@ -416,33 +416,33 @@ public sealed class LiveManagerCreationPortTests
         anotherKind.Career.Set(FakeCareer.Game, flag, InteropValue.FromString("yes"));
 
         Assert.Equal(
-            $"The kind of game could not be read: FM did not answer the read of '{flag}'.",
-            unanswered.Port.UnsupportedGameReason());
-        Assert.Equal("The kind of game could not be read: FM did not answer in time.", failed.Port.UnsupportedGameReason());
+            GameKindRead.Unreadable($"FM did not answer the read of '{flag}'."),
+            unanswered.Port.ReadGameKind());
+        Assert.Equal(GameKindRead.Unreadable("FM did not answer in time."), failed.Port.ReadGameKind());
         Assert.Equal(
-            "The kind of game could not be read: FM supplied text where a yes/no value was expected.",
-            anotherKind.Port.UnsupportedGameReason());
+            GameKindRead.Unreadable("FM supplied text where a yes/no value was expected."),
+            anotherKind.Port.ReadGameKind());
     }
 
     [Fact]
-    public void UnsupportedGameReason_WithoutAGame_IsNone_BecauseTheManagerReadReportsThat()
+    public void ReadGameKind_WithoutAGame_IsSupported_BecauseTheManagerReadReportsThat()
     {
         var fixture = new Fixture();
         fixture.Career.Interop.Game = GameRead.NoGame();
 
-        Assert.Null(fixture.Port.UnsupportedGameReason());
+        Assert.Equal(GameKindRead.Supported(), fixture.Port.ReadGameKind());
         Assert.Empty(fixture.Career.Interop.Reads);
     }
 
     [Fact]
-    public void UnsupportedGameReason_WhenTheGameItselfCannotBeRead_FailsClosed()
+    public void ReadGameKind_WhenTheGameItselfCannotBeRead_FailsClosed()
     {
         var fixture = new Fixture();
         fixture.Career.Interop.Game = GameRead.Failed("FM's running game could not be read: boom");
 
         Assert.Equal(
-            "The kind of game could not be read: FM's running game could not be read: boom",
-            fixture.Port.UnsupportedGameReason());
+            GameKindRead.Unreadable("FM's running game could not be read: boom"),
+            fixture.Port.ReadGameKind());
     }
 
     private sealed class Fixture

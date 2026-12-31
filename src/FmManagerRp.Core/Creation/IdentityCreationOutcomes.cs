@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using FmManagerRp.Core.ManagerCreation;
 using FmManagerRp.Core.Operations;
@@ -94,6 +95,15 @@ public sealed record IdentityCreationOutcome(
 
     public static IdentityCreationOutcome None() =>
         new(IdentityCreationStatus.None, null, null, true, null);
+
+    /// <summary>
+    /// The words for a manager FM has not reported for as long as <paramref name="waited"/>: nothing
+    /// was decided, and the operation waits for the next load or continue.
+    /// </summary>
+    public static string DescribeNoManagerReported(TimeSpan waited) =>
+        "FM did not report the new manager within "
+        + Math.Round(waited.TotalMinutes).ToString(CultureInfo.InvariantCulture)
+        + " minutes. The existing-person operation stays pending and is checked again when the career is loaded or continued.";
 
     /// <summary>The words for this outcome, or null when there is nothing to tell.</summary>
     public string? Describe() => Status switch
