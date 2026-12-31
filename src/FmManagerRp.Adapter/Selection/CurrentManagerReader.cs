@@ -6,8 +6,10 @@ namespace FmManagerRp.Adapter.Selection;
 
 /// <summary>
 /// Reads the career's human manager back from FM: who FM says the manager is, once its own UI has
-/// created one. "No manager yet" is FM's empty answer and nothing else; an answer that cannot be
-/// read is reported as unreadable, so the caller never mistakes it for a manager that is absent.
+/// created one. "No manager yet" is FM's empty answer, or the record FM reserves for the manager
+/// when manager creation opens, which has a unique id and no names until the manager is added. An
+/// answer that cannot be read is reported as unreadable, so the caller never mistakes it for a
+/// manager that is absent.
 /// The manager's pronouns are taken where FM says them and are unknown otherwise.
 /// </summary>
 internal sealed class CurrentManagerReader
@@ -60,6 +62,12 @@ internal sealed class CurrentManagerReader
         {
             return CurrentManagerRead.Unreadable(
                 $"The manager FM names in '{SelectionContract.Game.GameCurrentManager}' could not be read. {problem}");
+        }
+
+        if (string.IsNullOrWhiteSpace(identity.Name) && string.IsNullOrWhiteSpace(identity.Surname))
+        {
+            // FM has reserved the record and not created the manager: nobody manages this career yet.
+            return CurrentManagerRead.NoManager();
         }
 
         _directory.Remember(uid, manager);

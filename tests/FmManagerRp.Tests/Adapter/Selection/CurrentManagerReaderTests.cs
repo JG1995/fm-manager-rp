@@ -53,6 +53,35 @@ public sealed class CurrentManagerReaderTests
             Interop.Reads.Single().Select(request => (request.Target, request.Property)));
     }
 
+    [Theory]
+    [InlineData("", "")]
+    [InlineData(" ", "")]
+    public void Read_WhenFmHasOnlyReservedTheManagersRecord_IsNoManager(string name, string surname)
+    {
+        // As FM answers while the first manager of a new career is created: the record is there,
+        // with its unique id, and has no names until the manager is added.
+        var reserved = _career.AddPerson(index: 174_448, uid: 2_002_116_145, name, surname);
+        _career.Set(FakeCareer.Game, "GameCurrentManager", InteropValue.FromReference(reserved));
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerRead.NoManager(), read);
+    }
+
+    [Theory]
+    [InlineData("Pochettino", "")]
+    [InlineData("", "Pochettino")]
+    public void Read_WhenTheManagerHasOneOfItsNames_IsAManager(string name, string surname)
+    {
+        var manager = _career.AddPerson(index: 174_448, uid: 2_002_116_145, name, surname);
+        _career.Set(FakeCareer.Game, "GameCurrentManager", InteropValue.FromReference(manager));
+
+        var read = NewReader().Read();
+
+        Assert.Equal(CurrentManagerStatus.Read, read.Status);
+        Assert.Equal(new PersonIdentity(2_002_116_145, name, surname), read.Manager);
+    }
+
     [Fact]
     public void Read_ReturnsTheManagersIdentityAndRecordHint_AndRemembersWhereTheyAre()
     {
