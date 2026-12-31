@@ -175,8 +175,8 @@ internal sealed class PersonProfileReader : IPersonProfilePort
     // The second batch: the name of every object the first one pointed at, each asked for once.
     private static ReadStage AskNames(
         ProfilePointers pointers,
-        IReadOnlyList<PlayingRow> playing,
-        IReadOnlyList<NonPlayingRow> nonPlaying)
+        IReadOnlyList<PlayingHistoryRow> playing,
+        IReadOnlyList<NonPlayingHistoryRow> nonPlaying)
     {
         var stage = new ReadStage();
         var named = new[] { pointers.Nation, pointers.SecondNation, pointers.CityOfBirth, pointers.Club }

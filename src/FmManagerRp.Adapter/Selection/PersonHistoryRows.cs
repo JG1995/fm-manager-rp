@@ -8,10 +8,10 @@ namespace FmManagerRp.Adapter.Selection;
 
 /// <summary>A season of a playing history, before the names of its team and division are read.</summary>
 /// <param name="RowName">The row's own text for the club, for a row whose team has no name to read.</param>
-internal sealed record PlayingRow(string Season, FmReference? Team, string RowName, FmReference? Division, int Appearances, int Goals);
+internal sealed record PlayingHistoryRow(string Season, FmReference? Team, string RowName, FmReference? Division, int Appearances, int Goals);
 
 /// <summary>A job of a non-playing history, before the names of its team and job are read.</summary>
-internal sealed record NonPlayingRow(string Period, FmReference? Team, FmReference? Job);
+internal sealed record NonPlayingHistoryRow(string Period, FmReference? Team, FmReference? Job);
 
 /// <summary>
 /// Takes a person's two history lists apart. An empty answer is an empty history, which is valid.
@@ -22,7 +22,7 @@ internal static class PersonHistoryRows
 {
     public static bool TryReadPlaying(
         ChannelAnswer answer,
-        [NotNullWhen(true)] out IReadOnlyList<PlayingRow>? rows,
+        [NotNullWhen(true)] out IReadOnlyList<PlayingHistoryRow>? rows,
         [NotNullWhen(false)] out string? problem)
     {
         rows = null;
@@ -31,7 +31,7 @@ internal static class PersonHistoryRows
             return false;
         }
 
-        var read = new List<PlayingRow>(records.Count);
+        var read = new List<PlayingHistoryRow>(records.Count);
         for (var index = 0; index < records.Count; index++)
         {
             var row = records[index];
@@ -52,7 +52,7 @@ internal static class PersonHistoryRows
                 return false;
             }
 
-            read.Add(new PlayingRow(
+            read.Add(new PlayingHistoryRow(
                 season,
                 LiveValue.Reference(Member(row, SelectionContract.PlayingRow.Team)),
                 LiveValue.Text(Member(row, SelectionContract.PlayingRow.Name)) ?? string.Empty,
@@ -67,7 +67,7 @@ internal static class PersonHistoryRows
 
     public static bool TryReadNonPlaying(
         ChannelAnswer answer,
-        [NotNullWhen(true)] out IReadOnlyList<NonPlayingRow>? rows,
+        [NotNullWhen(true)] out IReadOnlyList<NonPlayingHistoryRow>? rows,
         [NotNullWhen(false)] out string? problem)
     {
         rows = null;
@@ -76,7 +76,7 @@ internal static class PersonHistoryRows
             return false;
         }
 
-        var read = new List<NonPlayingRow>(records.Count);
+        var read = new List<NonPlayingHistoryRow>(records.Count);
         for (var index = 0; index < records.Count; index++)
         {
             var row = records[index];
@@ -87,7 +87,7 @@ internal static class PersonHistoryRows
                 return false;
             }
 
-            read.Add(new NonPlayingRow(
+            read.Add(new NonPlayingHistoryRow(
                 period,
                 LiveValue.Reference(Member(row, SelectionContract.NonPlayingRow.Team)),
                 LiveValue.Reference(Member(row, SelectionContract.NonPlayingRow.ContextJob))));
