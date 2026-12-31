@@ -105,15 +105,16 @@ internal sealed class ManagerCreationUiHost : IDisposable
             return;
         }
 
+        // Told before it is written: the line may be gone with its step, and the telling is what is logged.
         _status = status ?? string.Empty;
-        if (_statusText is not null)
-        {
-            _ui.SetText(_statusText, _status);
-        }
-
         if (_status.Length > 0)
         {
             StatusShown?.Invoke(_status);
+        }
+
+        if (_statusText is not null)
+        {
+            _ui.SetText(_statusText, _status);
         }
     }
 
@@ -187,10 +188,20 @@ internal sealed class ManagerCreationUiHost : IDisposable
         }
         catch (Exception exception)
         {
-            // A selector that could not be drawn must not stay "open" and block the next attempt.
-            _selector?.Execute(SelectorCommand.Cancel);
+            // A selector that could not be drawn must not stay "open" and block the next attempt,
+            // whatever closing it runs into.
+            var broken = _selector;
             _selector = null;
-            view.Close();
+            try
+            {
+                broken?.Execute(SelectorCommand.Cancel);
+                view.Close();
+            }
+            catch (Exception)
+            {
+                // What could not be drawn may not let itself be removed either.
+            }
+
             ShowStatus("The existing-person selector could not be opened: " + GameFailure.Reason(exception));
         }
     }
@@ -204,8 +215,9 @@ internal sealed class ManagerCreationUiHost : IDisposable
             return;
         }
 
+        // The apply is handed over before anything is shown: the selection the user confirmed must
+        // not depend on a status line that can be written.
         var name = selection.SelectedPerson.Identity.Name;
-        ShowStatus("Applying " + name + "…");
         _worker.Run(() =>
         {
             if (_disposed)
@@ -225,6 +237,7 @@ internal sealed class ManagerCreationUiHost : IDisposable
 
             _dispatcher.Post(() => ShowStatus(status));
         });
+        ShowStatus("Applying " + name + "…");
     }
 
     private static string Describe(SelectionApplyOutcome outcome, string name)

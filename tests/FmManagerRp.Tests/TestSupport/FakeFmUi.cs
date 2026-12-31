@@ -21,8 +21,11 @@ internal sealed class FakeFmUi : IFmUi
 
     public List<FakeElement> ScrolledTo { get; } = new();
 
-    /// <summary>Thrown by every search of the tree while it is set, as when a game update moved a member.</summary>
-    public Exception? FindFailure { get; set; }
+    /// <summary>
+    /// What a call throws instead of doing its work, by the name of the <see cref="IFmUi"/> member:
+    /// Find, Remove, SetText or SetDisplayed. Every call into the game can fail this way.
+    /// </summary>
+    public Dictionary<string, Exception> Failures { get; } = new();
 
     public IReadOnlyList<object> FindDocumentRoots() =>
         Root is null ? OtherDocuments : OtherDocuments.Append(Root).ToArray();
@@ -45,28 +48,30 @@ internal sealed class FakeFmUi : IFmUi
     public void Insert(object parent, int index, object child)
     {
         var element = (FakeElement)child;
-        Remove(element);
+        Detach(element);
         element.Parent = (FakeElement)parent;
         element.Parent.Children.Insert(index, element);
     }
 
     public void Remove(object element)
     {
-        var fake = (FakeElement)element;
-        fake.Parent?.Children.Remove(fake);
-        fake.Parent = null;
+        FailIfAsked(nameof(Remove));
+        Detach((FakeElement)element);
     }
 
     public void Clear(object element)
     {
         foreach (var child in ((FakeElement)element).Children.ToArray())
         {
-            Remove(child);
+            Detach(child);
         }
     }
 
-    public object? Find(object element, string name) =>
-        FindFailure is null ? ((FakeElement)element).Find(name) : throw FindFailure;
+    public object? Find(object element, string name)
+    {
+        FailIfAsked(nameof(Find));
+        return ((FakeElement)element).Find(name);
+    }
 
     public object? Parent(object element) => ((FakeElement)element).Parent;
 
@@ -92,6 +97,7 @@ internal sealed class FakeFmUi : IFmUi
 
     public void SetText(object text, string value)
     {
+        FailIfAsked(nameof(SetText));
         var element = (FakeElement)text;
         if (element.Kind != FakeKind.Text)
         {
@@ -103,7 +109,11 @@ internal sealed class FakeFmUi : IFmUi
 
     public void SetEnabled(object element, bool enabled) => ((FakeElement)element).Enabled = enabled;
 
-    public void SetDisplayed(object element, bool displayed) => ((FakeElement)element).Displayed = displayed;
+    public void SetDisplayed(object element, bool displayed)
+    {
+        FailIfAsked(nameof(SetDisplayed));
+        ((FakeElement)element).Displayed = displayed;
+    }
 
     public void Fill(object element) => ((FakeElement)element).FillsParent = true;
 
@@ -130,6 +140,20 @@ internal sealed class FakeFmUi : IFmUi
     }
 
     public void OnKeyDown(object element, Func<string, bool> onKey) => ((FakeElement)element).KeyDown = onKey;
+
+    private static void Detach(FakeElement element)
+    {
+        element.Parent?.Children.Remove(element);
+        element.Parent = null;
+    }
+
+    private void FailIfAsked(string member)
+    {
+        if (Failures.TryGetValue(member, out var failure))
+        {
+            throw failure;
+        }
+    }
 
     /// <summary>
     /// Presses a key while <paramref name="focused"/> has the focus: the handlers on the way down to

@@ -76,11 +76,13 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
             return;
         }
 
-        _closed = true;
+        // Closed only once the dialog is gone: a removal that failed can be tried again.
         if (_backdrop is not null)
         {
             _ui.Remove(_backdrop);
         }
+
+        _closed = true;
     }
 
     private static string? MessageFor(SelectorSnapshot snapshot) => snapshot.Mode switch

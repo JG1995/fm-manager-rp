@@ -545,6 +545,21 @@ public sealed class NativeExistingPersonSelectorViewTests
         Assert.Empty(dialog.ModalLayer.Children);
     }
 
+    [Fact]
+    public void Close_ThatFmRefuses_CanBeTriedAgain()
+    {
+        var dialog = new Dialog();
+        dialog.Ui.Failures["Remove"] = new InvalidOperationException("The game refused the removal.");
+
+        Assert.Throws<InvalidOperationException>(() => dialog.View.Close());
+        Assert.Single(dialog.ModalLayer.Children);
+
+        dialog.Ui.Failures.Clear();
+        dialog.View.Close();
+
+        Assert.Empty(dialog.ModalLayer.Children);
+    }
+
     private static Dialog DialogWithResults(params PersonRecord[] people)
     {
         var dialog = new Dialog();

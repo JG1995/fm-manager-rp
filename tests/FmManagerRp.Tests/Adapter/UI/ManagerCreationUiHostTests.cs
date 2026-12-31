@@ -36,6 +36,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     private readonly FakeCompatibilityGuard _compatibility = new();
     private readonly List<FakePersonSearchPort> _searches = new();
     private readonly FakeElement _modalLayer = new(FakeKind.Element) { Name = "ModalDialog" };
+    private readonly List<string> _shown = new();
     private Exception? _searchFailure;
 
     public ManagerCreationUiHostTests()
@@ -90,6 +91,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         host.Tick();
 
         Assert.Null(_ui.Root.Find(ActionRow));
+        Assert.Empty(_shown);
     }
 
     [Fact]
@@ -102,10 +104,11 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         host.Tick();
 
         Assert.Null(_ui.Root.Find(ActionRow));
+        Assert.Empty(_shown);
     }
 
     [Fact]
-    public void Tick_WithoutAUiDocument_DoesNothing()
+    public void Tick_WithoutAUiDocument_DoesNothing_AndIsNoFailure()
     {
         _ui.Root = null;
         using var host = Host();
@@ -113,6 +116,8 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         host.Tick();
         _clock.Advance(TimeSpan.FromSeconds(1));
         host.Tick();
+
+        Assert.Empty(_shown);
     }
 
     [Fact]
@@ -137,10 +142,8 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     public void Tick_WhenLookingAtTheScreenFails_SaysSoOnce_AndTriesAgain()
     {
         var content = OpenNameStep();
-        var shown = new List<string>();
         using var host = Host();
-        host.StatusShown += shown.Add;
-        _ui.FindFailure = new InvalidOperationException("FM interop member 'UQueryExtensions.Q' is unavailable.\nat native");
+        _ui.Failures["Find"] = new InvalidOperationException("FM interop member 'UQueryExtensions.Q' is unavailable.\nat native");
 
         for (var tick = 0; tick < 5; tick++)
         {
@@ -154,9 +157,9 @@ public sealed class ManagerCreationUiHostTests : IDisposable
                 "The existing-person action could not be added to manager creation: "
                 + "FM interop member 'UQueryExtensions.Q' is unavailable.",
             },
-            shown);
+            _shown);
 
-        _ui.FindFailure = null;
+        _ui.Failures.Clear();
         host.Tick();
 
         Assert.NotNull(content.Find(ActionRow));
@@ -269,6 +272,43 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         content.Button("Use Existing Person").Press();
 
         Assert.Single(_modalLayer.Children);
+    }
+
+    [Fact]
+    public void ClickingTheAction_WhenTheSelectorCanBeNeitherDrawnNorRemoved_StillLetsTheNextClickOpenOne()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        _ui.Failures["SetDisplayed"] = new InvalidOperationException("The game refused the draw.");
+        _ui.Failures["Remove"] = new InvalidOperationException("The game refused the removal.");
+
+        content.Button("Use Existing Person").Press();
+
+        Assert.Equal("The existing-person selector could not be opened: The game refused the draw.", StatusOf(content));
+
+        _ui.Failures.Clear();
+        content.Button("Use Existing Person").Press();
+
+        Assert.Equal(2, _searches.Count);
+        Assert.Contains(_modalLayer.Children, dialog => dialog.ShownButtons().Any(button => button.Label == "Cancel"));
+    }
+
+    [Fact]
+    public void ConfirmingAPerson_WhenTheStatusLineCannotBeWritten_StillAppliesThem_AndTellsIt()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        content.Button("Use Existing Person").Press();
+        var dialog = OpenPreviewOfAlex();
+
+        dialog.Button("Confirm").Press();
+        _ui.Failures["SetText"] = new InvalidOperationException("The game refused the text.");
+        Assert.Throws<InvalidOperationException>(() => _dispatcher.Pump());
+
+        Assert.Single(_fm.Applied);
+        Assert.Equal("Applying Álex Sørensen…", _shown[0]);
     }
 
     [Fact]
@@ -407,9 +447,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     public void StatusShown_TellsEveryStatusThatSaysSomething_SoItCanBeLogged()
     {
         var content = OpenNameStep();
-        var shown = new List<string>();
         using var host = Host();
-        host.StatusShown += shown.Add;
         host.Tick();
 
         SelectAlex(content);
@@ -424,7 +462,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
                 "Filled from Álex Sørensen. Review the fields and continue as usual.",
                 "Manager identity verified. The operation is ready for history transfer.",
             },
-            shown);
+            _shown);
     }
 
     [Fact]
@@ -464,7 +502,14 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
     }
 
-    private ManagerCreationUiHost Host(IBackgroundRunner? worker = null) =>
+    private ManagerCreationUiHost Host(IBackgroundRunner? worker = null)
+    {
+        var host = NewHost(worker);
+        host.StatusShown += _shown.Add;
+        return host;
+    }
+
+    private ManagerCreationUiHost NewHost(IBackgroundRunner? worker) =>
         new(
             _ui,
             _profiles,
