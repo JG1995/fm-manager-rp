@@ -38,10 +38,14 @@ internal static class FmClasses
 
     // Layout and spacing.
     public const string Row = "row-direction-normal";
+    public const string CentredItems = "align-items-center";
     public const string Stretch = "align-self-stretch-class";
     public const string Centred = "align-self-center-class";
     public const string CardPadding = "padding-global-padding-huge";
     public const string GapAbove = "margin-top-global-gap-regular";
     public const string GapBelow = "margin-bottom-global-gap-regular";
     public const string GapAfter = "margin-right-global-gap-regular";
+
+    /// <summary>The gap FM leaves below each block of the manager-creation Name step.</summary>
+    public const string StepBlockGap = "margin-bottom-16";
 }

@@ -127,9 +127,9 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
         _ui.Add(card, Styled(_preview, FmClasses.Stretch, FmClasses.GapBelow));
 
         var actions = Styled(_ui.CreateElement(), FmClasses.ModalActions, FmClasses.Row, FmClasses.Centred);
-        _cancel = Button("Cancel", FmClasses.SecondaryButton, () => _controller?.Execute(SelectorCommand.Cancel));
-        _back = Button("Back", FmClasses.SecondaryButton, () => _controller?.Execute(SelectorCommand.Back));
-        _confirm = Button("Confirm", FmClasses.PrimaryButton, () => _controller?.Execute(SelectorCommand.Confirm));
+        _cancel = _ui.CreateButton("Cancel", FmClasses.SecondaryButton, () => _controller?.Execute(SelectorCommand.Cancel));
+        _back = _ui.CreateButton("Back", FmClasses.SecondaryButton, () => _controller?.Execute(SelectorCommand.Back));
+        _confirm = _ui.CreateButton("Confirm", FmClasses.PrimaryButton, () => _controller?.Execute(SelectorCommand.Confirm));
         _ui.Add(actions, Styled(_cancel, FmClasses.GapAfter));
         _ui.Add(actions, Styled(_back, FmClasses.GapAfter));
         _ui.Add(actions, _confirm);
@@ -151,7 +151,7 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
             {
                 var result = snapshot.Results[index];
                 var row = index;
-                var button = Button(
+                var button = _ui.CreateButton(
                     result.DisplayName + " — " + result.RoleContext,
                     FmClasses.ListRow,
                     () => _controller?.ChooseResult(row),
@@ -322,31 +322,11 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
         _ui.SetDisplayed(text, !string.IsNullOrEmpty(value));
     }
 
-    /// <summary>A button as FM builds its own: the control, and its label as a child text.</summary>
-    private object Button(string label, string buttonClass, Action onClick, params string[] labelClasses)
-    {
-        var button = Styled(_ui.CreateButton(onClick), buttonClass);
-        _ui.Add(
-            button,
-            Styled(
-                _ui.CreateText(label),
-                labelClasses.Length > 0 ? labelClasses : new[] { FmClasses.ButtonLabel, FmClasses.PrimaryText }));
-        return button;
-    }
-
     private object Named(string name, object element)
     {
         _ui.SetName(element, name);
         return element;
     }
 
-    private object Styled(object element, params string[] classes)
-    {
-        foreach (var className in classes)
-        {
-            _ui.AddClass(element, className);
-        }
-
-        return element;
-    }
+    private object Styled(object element, params string[] classes) => _ui.Styled(element, classes);
 }

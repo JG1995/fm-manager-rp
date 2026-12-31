@@ -1,0 +1,458 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FmManagerRp.Adapter.Threading;
+using FmManagerRp.Adapter.UI;
+using FmManagerRp.Core.Creation;
+using FmManagerRp.Core.Journal;
+using FmManagerRp.Core.Operations;
+using FmManagerRp.Core.People;
+using FmManagerRp.Core.Selection;
+using FmManagerRp.Tests.TestSupport;
+using Xunit;
+
+namespace FmManagerRp.Tests.Adapter.UI;
+
+public sealed class ManagerCreationUiHostTests : IDisposable
+{
+    private const string ActionRow = "fmrp-existing-person-action";
+
+    private static readonly PersonRecord Alex = TestPeople.Record(
+        1001,
+        "Álex Sørensen",
+        "Sørensen",
+        new PersonHistory(
+            new[] { new PlayingHistoryEntry("2025/26", "Synthetic Athletic", "Fictional Premier", 20, 5) },
+            Array.Empty<NonPlayingHistoryEntry>()),
+        details: new PersonDetails(Nationality: "Danmark", Job: "Player", Club: "Synthetic Athletic"),
+        recordHint: 11);
+
+    private readonly TemporaryJournal _journal = new();
+    private readonly FakeFmUi _ui = new();
+    private readonly ManualClock _clock = new();
+    private readonly MainThreadDispatcher _dispatcher = new();
+    private readonly FakePersonProfilePort _profiles = new();
+    private readonly FakeManagerCreationPort _fm = new();
+    private readonly FakeCompatibilityGuard _compatibility = new();
+    private readonly List<FakePersonSearchPort> _searches = new();
+    private readonly FakeElement _modalLayer = new(FakeKind.Element) { Name = "ModalDialog" };
+    private Exception? _searchFailure;
+
+    public ManagerCreationUiHostTests()
+    {
+        _ui.Root!.Add(_modalLayer);
+        _profiles.Put(Alex);
+    }
+
+    public void Dispose() => _journal.Dispose();
+
+    [Fact]
+    public void Tick_WithTheNameStepOpen_PutsTheActionRightAfterTheStepsHeader()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+
+        host.Tick();
+
+        Assert.Equal(new[] { "Header", ActionRow, "step1-frame" }, content.Children.Select(child => child.Name));
+        var row = content.Children[1];
+        Assert.Contains("row-direction-normal", row.Classes);
+        var button = Assert.Single(row.ShownButtons());
+        Assert.Equal("Use Existing Person", button.Label);
+        Assert.Contains("buttons-button-secondary-default", button.Classes);
+        Assert.Equal(new[] { "label-md", "global-text-primary" }, Assert.Single(button.Children).Classes);
+        var status = row.Children[1];
+        Assert.Equal(FakeKind.Text, status.Kind);
+        Assert.Equal(new[] { "body-md", "global-text-secondary" }, status.Classes);
+        Assert.Equal(string.Empty, status.Text);
+    }
+
+    [Fact]
+    public void Tick_WhenTheStepHasNoHeaderChild_PutsTheActionFirst()
+    {
+        var content = OpenNameStep(header: false);
+        content.Find("first-name")!.Add(new FakeElement(FakeKind.Element) { Name = "Header" });
+        using var host = Host();
+
+        host.Tick();
+
+        Assert.Equal(new[] { ActionRow, "step1-frame" }, content.Children.Select(child => child.Name));
+    }
+
+    [Fact]
+    public void Tick_WithoutTheNameStep_AttachesNothing()
+    {
+        var other = new FakeElement(FakeKind.Element) { Name = "Content" }
+            .Add(new FakeElement(FakeKind.Element) { Name = "Header" });
+        _ui.Root!.Add(other);
+        using var host = Host();
+
+        host.Tick();
+
+        Assert.Null(_ui.Root.Find(ActionRow));
+    }
+
+    [Fact]
+    public void Tick_WhenTheNameFieldsAreNotInsideAContentElement_AttachesNothing()
+    {
+        _ui.Root!.Add(new FakeElement(FakeKind.Element) { Name = "NameStep" }
+            .Add(new FakeElement(FakeKind.Element) { Name = "first-name-template" }));
+        using var host = Host();
+
+        host.Tick();
+
+        Assert.Null(_ui.Root.Find(ActionRow));
+    }
+
+    [Fact]
+    public void Tick_WithoutAUiDocument_DoesNothing()
+    {
+        _ui.Root = null;
+        using var host = Host();
+
+        host.Tick();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+    }
+
+    [Fact]
+    public void Tick_WhileTheActionIsThere_AddsNoSecondOne()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+
+        for (var tick = 0; tick < 5; tick++)
+        {
+            host.Tick();
+            _clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.Single(content.Children, child => child.Name == ActionRow);
+    }
+
+    [Fact]
+    public void Tick_AfterFmRebuiltTheStep_PutsTheActionBack_WithItsStatus()
+    {
+        var first = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        host.ShowStatus("Filled from Álex Sørensen.");
+
+        _ui.Remove(first.Parent!);
+        var rebuilt = OpenNameStep();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+
+        var row = rebuilt.Children[1];
+        Assert.Equal(ActionRow, row.Name);
+        Assert.Equal("Filled from Álex Sørensen.", row.Children[1].Text);
+        Assert.False(first.Find(ActionRow)!.IsAttached);
+    }
+
+    [Fact]
+    public void Tick_LooksAtTheScreenAboutFourTimesASecond()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        _ui.Remove(content.Find(ActionRow)!);
+
+        _clock.Advance(TimeSpan.FromMilliseconds(249));
+        host.Tick();
+        Assert.Null(content.Find(ActionRow));
+
+        _clock.Advance(TimeSpan.FromMilliseconds(1));
+        host.Tick();
+        Assert.NotNull(content.Find(ActionRow));
+    }
+
+    [Fact]
+    public void ClickingTheAction_OpensOneSelector()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        var action = content.Button("Use Existing Person");
+
+        action.Press();
+        action.Press();
+
+        var dialog = Assert.Single(_modalLayer.Children);
+        Assert.Equal("fmrp-selector", dialog.Name);
+        Assert.Single(_searches);
+        Assert.Contains("Type at least two letters of a name to search the people in this career.", dialog.ShownTexts());
+    }
+
+    [Fact]
+    public void ClickingTheAction_OnAnUnsupportedGame_ShowsWhy_AndSearchesNothing()
+    {
+        var content = OpenNameStep();
+        _compatibility.Error = "Unsupported game build '27.3.0'.";
+        using var host = Host();
+        host.Tick();
+
+        content.Button("Use Existing Person").Press();
+
+        var dialog = Assert.Single(_modalLayer.Children);
+        Assert.Equal(new[] { "Use Existing Person", "Unsupported game build '27.3.0'.", "Cancel" }, dialog.ShownTexts());
+        Assert.Empty(_searches);
+
+        dialog.Button("Cancel").Press();
+
+        Assert.Empty(_modalLayer.Children);
+        Assert.Equal(string.Empty, StatusOf(content));
+    }
+
+    [Fact]
+    public void ClickingTheAction_WhenTheSelectorCannotBeOpened_SaysSo_AndTheNextClickWorks()
+    {
+        var content = OpenNameStep();
+        _searchFailure = new InvalidOperationException("FM's search reference is unavailable.");
+        using var host = Host();
+        host.Tick();
+
+        content.Button("Use Existing Person").Press();
+
+        Assert.Empty(_modalLayer.Children);
+        Assert.Equal(
+            "The existing-person selector could not be opened: FM's search reference is unavailable.",
+            StatusOf(content));
+
+        _searchFailure = null;
+        content.Button("Use Existing Person").Press();
+
+        Assert.Single(_modalLayer.Children);
+    }
+
+    [Fact]
+    public void ConfirmingAPerson_AppliesThem_AndSaysWhatIsLeftToTheUser()
+    {
+        var worker = new QueuedRunner();
+        var content = OpenNameStep();
+        _fm.ApplyResult = PersonaApplyResult.Applied(new[] { "Nationality", "Second nationality", "City of birth" });
+        using var host = Host(worker);
+        host.Tick();
+
+        SelectAlex(content, worker);
+
+        Assert.Empty(_modalLayer.Children);
+        Assert.Equal("Applying Álex Sørensen…", StatusOf(content));
+        Assert.Empty(_fm.Applied);
+
+        worker.RunAll();
+        _dispatcher.Pump();
+
+        Assert.Equal(
+            "Filled from Álex Sørensen. Pick Nationality, Second nationality and City of birth yourself, "
+            + "review the rest, and continue as usual.",
+            StatusOf(content));
+        var applied = Assert.Single(_fm.Applied);
+        Assert.Equal(1001, applied.Person.Identity.Uid);
+        Assert.Equal("Álex", applied.Names.FirstName);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+        Assert.True(_searches[0].Disposed);
+    }
+
+    [Theory]
+    [InlineData(new string[0], "Filled from Álex Sørensen. Review the fields and continue as usual.")]
+    [InlineData(
+        new[] { "Pronouns" },
+        "Filled from Álex Sørensen. Pick Pronouns yourself, review the rest, and continue as usual.")]
+    [InlineData(
+        new[] { "Nationality", "City of birth" },
+        "Filled from Álex Sørensen. Pick Nationality and City of birth yourself, review the rest, and continue as usual.")]
+    public void ConfirmingAPerson_NamesEachUnfilledField(string[] unfilled, string expected)
+    {
+        var content = OpenNameStep();
+        _fm.ApplyResult = PersonaApplyResult.Applied(unfilled);
+        using var host = Host();
+        host.Tick();
+
+        SelectAlex(content);
+
+        Assert.Equal(expected, StatusOf(content));
+    }
+
+    [Fact]
+    public void ApplyThatFmRefuses_ShowsTheError_AndLeavesNothingPending()
+    {
+        var content = OpenNameStep();
+        _fm.ApplyResult = PersonaApplyResult.Failed(
+            "FM did not take the selected names: The second-name box was not found. The name fields hold what they held before.");
+        using var host = Host();
+        host.Tick();
+
+        SelectAlex(content);
+
+        Assert.Equal(
+            "FM did not take the selected names: The second-name box was not found. The name fields hold what they held before.",
+            StatusOf(content));
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void ApplyThatIsRejected_ShowsWhy()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        content.Button("Use Existing Person").Press();
+        var dialog = OpenPreviewOfAlex();
+        _compatibility.Error = "Unsupported game build '27.3.0'.";
+
+        dialog.Button("Confirm").Press();
+        _dispatcher.Pump();
+
+        Assert.Equal("Unsupported game build '27.3.0'.", StatusOf(content));
+        Assert.Empty(_fm.Applied);
+    }
+
+    [Fact]
+    public void ApplyThatThrows_ShowsTheError()
+    {
+        var content = OpenNameStep();
+        _fm.BeforeApply = () => throw new TimeoutException("The main-thread dispatch did not complete before the timeout.");
+        using var host = Host();
+        host.Tick();
+
+        SelectAlex(content);
+
+        Assert.Equal(
+            "The selection could not be applied: The main-thread dispatch did not complete before the timeout.",
+            StatusOf(content));
+    }
+
+    [Fact]
+    public void CancellingTheSelector_ClearsTheStatus_AndAppliesNothing()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+        host.ShowStatus("Filled from Mia O'Neil.");
+
+        content.Button("Use Existing Person").Press();
+        Assert.Single(_modalLayer.Children).Button("Cancel").Press();
+        _dispatcher.Pump();
+
+        Assert.Equal(string.Empty, StatusOf(content));
+        Assert.Empty(_fm.Applied);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+
+        content.Button("Use Existing Person").Press();
+
+        Assert.Single(_modalLayer.Children);
+        Assert.Equal(2, _searches.Count);
+    }
+
+    [Fact]
+    public void ShowStatus_ShowsWhatTheLifecycleReports()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        host.Tick();
+
+        host.ShowStatus("Manager creation was cancelled; the original person is unchanged.");
+
+        Assert.Equal("Manager creation was cancelled; the original person is unchanged.", StatusOf(content));
+    }
+
+    [Fact]
+    public void Dispose_RemovesTheActionAndAnOpenSelector_AndAttachesNothingAgain()
+    {
+        var content = OpenNameStep();
+        var host = Host();
+        host.Tick();
+        content.Button("Use Existing Person").Press();
+
+        host.Dispose();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+        host.ShowStatus("Too late.");
+
+        Assert.Null(content.Find(ActionRow));
+        Assert.Empty(_modalLayer.Children);
+        Assert.True(_searches[0].Disposed);
+    }
+
+    [Fact]
+    public void Dispose_WhileASelectionIsBeingApplied_ShowsNothingAfterwards()
+    {
+        var worker = new QueuedRunner();
+        var content = OpenNameStep();
+        var host = Host(worker);
+        host.Tick();
+        SelectAlex(content, worker);
+        var status = content.Find(ActionRow)!.Children[1];
+
+        host.Dispose();
+        worker.RunAll();
+        _dispatcher.Pump();
+
+        Assert.Equal("Applying Álex Sørensen…", status.Text);
+        Assert.Empty(_fm.Applied);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    private ManagerCreationUiHost Host(IBackgroundRunner? worker = null) =>
+        new(
+            _ui,
+            _profiles,
+            () =>
+            {
+                if (_searchFailure is not null)
+                {
+                    throw _searchFailure;
+                }
+
+                var search = new FakePersonSearchPort();
+                search.Answer("al", Alex);
+                _searches.Add(search);
+                return search;
+            },
+            new ExistingPersonIdentityCreation(_profiles, _fm, _journal.Journal, compatibility: _compatibility),
+            _compatibility,
+            worker ?? new InlineRunner(),
+            _dispatcher,
+            _clock.Read);
+
+    /// <summary>Builds the Name step as FM lays it out and returns its Content element.</summary>
+    private FakeElement OpenNameStep(bool header = true)
+    {
+        var content = new FakeElement(FakeKind.Element) { Name = "Content" };
+        if (header)
+        {
+            content.Add(new FakeElement(FakeKind.Element) { Name = "Header" });
+        }
+
+        content.Add(new FakeElement(FakeKind.Element) { Name = "step1-frame" }
+            .Add(new FakeElement(FakeKind.Element) { Name = "first-name" }
+                .Add(new FakeElement(FakeKind.Element) { Name = "first-name-template" }
+                    .Add(new FakeElement(FakeKind.Element) { Name = "Box" }))));
+        _ui.Root!.Add(new FakeElement(FakeKind.Element) { Name = "NameStep" }.Add(content));
+        return content;
+    }
+
+    /// <summary>Opens the selector and takes Álex through search, preview and confirmation.</summary>
+    private void SelectAlex(FakeElement content, QueuedRunner? worker = null)
+    {
+        content.Button("Use Existing Person").Press();
+        var dialog = OpenPreviewOfAlex(worker);
+        dialog.Button("Confirm").Press();
+        worker?.RunNext();
+        _dispatcher.Pump();
+    }
+
+    private FakeElement OpenPreviewOfAlex(QueuedRunner? worker = null)
+    {
+        var dialog = Assert.Single(_modalLayer.Children);
+        dialog.Find("fmrp-selector-search")!.Type("al");
+        worker?.RunAll();
+        _dispatcher.Pump();
+        dialog.Find("fmrp-selector-results")!.Children[0].Press();
+        worker?.RunAll();
+        _dispatcher.Pump();
+        return dialog;
+    }
+
+    private static string StatusOf(FakeElement content) => content.Find(ActionRow)!.Children[1].Text;
+}
