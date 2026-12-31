@@ -125,6 +125,44 @@ public sealed class NativeExistingPersonSelectorViewTests
     }
 
     [Fact]
+    public void PeopleWhoMatchedButCannotBeSelected_AreToldUnderTheSearchField_WithTheirReasons()
+    {
+        var dialog = new Dialog();
+        dialog.SearchPort.AnswerRows(
+            "sø",
+            PersonCandidate.Readable(TestPeople.SummaryOf(Alex)),
+            PersonCandidate.Readable(TestPeople.Summary(1004, "Genny Generated", "Generated", new PersonTraits(true, false, false, false))),
+            PersonCandidate.Unreadable(1009, "Person 1009 did not answer 'Surname'."));
+
+        dialog.Search.Type("sø");
+        dialog.Dispatcher.Pump();
+
+        Assert.True(dialog.Message.IsShown);
+        Assert.Equal(
+            "2 more matched but cannot be selected: Generated people cannot be selected; Person 1009 did not answer 'Surname'.",
+            dialog.Message.Text);
+        Assert.Single(dialog.Rows);
+        Assert.False(dialog.Error.IsShown);
+    }
+
+    [Fact]
+    public void PeopleFmFoundButCouldNotBeRead_AreAnError_NotAnEmptyResult()
+    {
+        var dialog = new Dialog();
+        dialog.SearchPort.AnswerRows("sø", PersonCandidate.Unreadable(1009, "Person 1009 did not answer 'Surname'."));
+
+        dialog.Search.Type("sø");
+        dialog.Dispatcher.Pump();
+
+        Assert.True(dialog.Error.IsShown);
+        Assert.Equal(
+            "FM found people for this search, but they could not be read: Person 1009 did not answer 'Surname'.",
+            dialog.Error.Text);
+        Assert.False(dialog.Message.IsShown);
+        Assert.False(dialog.Results.IsShown);
+    }
+
+    [Fact]
     public void ResultRows_AreFmListItems_AndTheHighlightedOneIsMarked()
     {
         var dialog = DialogWithResults(Alex, Mia);

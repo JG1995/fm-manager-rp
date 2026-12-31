@@ -133,10 +133,132 @@ public sealed class PersonSelectorSessionTests
         Assert.Equal(SelectorFocus.SearchInput, snapshot.Focus);
         Assert.False(snapshot.IsBusy);
         Assert.False(snapshot.Truncated);
-        Assert.Null(snapshot.Message);
+        Assert.Equal("1 more matched but cannot be selected: Person 1009 did not answer 'Surname'.", snapshot.Message);
         Assert.Null(snapshot.Error);
-        Assert.Equal(new[] { new ExcludedPerson(1009, "Person 1009 did not answer 'Surname'.") }, snapshot.Excluded);
+        Assert.Equal(
+            new[] { new ExcludedPerson(1009, "Person 1009 did not answer 'Surname'.", Unreadable: true) },
+            snapshot.Excluded);
         Assert.Null(session.TakeRequest());
+    }
+
+    [Fact]
+    public void CompleteSearch_WithOnlyEligiblePeople_SaysNothingBesidesTheRows()
+    {
+        var session = new PersonSelectorSession();
+        session.SetSearchText("sø");
+
+        session.CompleteSearch(session.TakeRequest()!.Id, Found(false, Alex, OtherAlex));
+
+        Assert.Equal(SelectorMode.Results, session.Snapshot.Mode);
+        Assert.Null(session.Snapshot.Message);
+    }
+
+    [Fact]
+    public void CompleteSearch_WhenEveryPersonFmFoundIsUnreadable_IsASearchFailure_NotNoResults()
+    {
+        var session = new PersonSelectorSession();
+        session.SetSearchText("sø");
+        var request = session.TakeRequest()!;
+
+        session.CompleteSearch(
+            request.Id,
+            PersonSearchQuery.Evaluate(
+                new[]
+                {
+                    PersonCandidate.Unreadable(1009, "Person 1009 did not answer 'Surname'."),
+                    PersonCandidate.Unreadable(0, "FM's people list holds an item that is not a search result."),
+                },
+                truncated: false));
+
+        var snapshot = session.Snapshot;
+        Assert.Equal(SelectorMode.SearchFailed, snapshot.Mode);
+        Assert.Equal(
+            "FM found people for this search, but they could not be read: Person 1009 did not answer 'Surname'.",
+            snapshot.Error);
+        Assert.Null(snapshot.Message);
+        Assert.Empty(snapshot.Results);
+        Assert.False(snapshot.IsBusy);
+
+        // As after any failed search, the same text can be tried again and typing on starts over.
+        session.Execute(SelectorCommand.Activate);
+        Assert.Equal(SelectorMode.Searching, session.Snapshot.Mode);
+        Assert.Null(session.Snapshot.Error);
+    }
+
+    [Fact]
+    public void CompleteSearch_WithoutResults_OneUnreadablePersonAmongIneligibleOnes_IsStillASearchFailure()
+    {
+        var session = new PersonSelectorSession();
+        session.SetSearchText("ge");
+        var request = session.TakeRequest()!;
+        var generated = TestPeople.Summary(1004, "Genny Generated", "Generated", new PersonTraits(true, false, false, false));
+
+        session.CompleteSearch(
+            request.Id,
+            PersonSearchQuery.Evaluate(
+                new[]
+                {
+                    PersonCandidate.Readable(generated),
+                    PersonCandidate.Unreadable(1009, "Person 1009 did not answer 'Surname'."),
+                },
+                truncated: false));
+
+        Assert.Equal(SelectorMode.SearchFailed, session.Snapshot.Mode);
+        Assert.Equal(
+            "FM found people for this search, but they could not be read: Person 1009 did not answer 'Surname'.",
+            session.Snapshot.Error);
+    }
+
+    [Fact]
+    public void CompleteSearch_WhenEveryPersonFmFoundIsIneligible_IsNoResults_AndSaysWhyTheyCannotBeSelected()
+    {
+        var session = new PersonSelectorSession();
+        session.SetSearchText("ge");
+        var request = session.TakeRequest()!;
+        var generated = new PersonTraits(true, false, false, false);
+        var newgen = new PersonTraits(false, true, false, false);
+
+        session.CompleteSearch(
+            request.Id,
+            PersonSearchQuery.Evaluate(
+                new[]
+                {
+                    PersonCandidate.Readable(TestPeople.Summary(1004, "Genny Generated", "Generated", generated)),
+                    PersonCandidate.Readable(TestPeople.Summary(1005, "Neo Newgen", "Newgen", newgen)),
+                    PersonCandidate.Readable(TestPeople.Summary(1006, "Gina Generated", "Generated", generated)),
+                },
+                truncated: false));
+
+        var snapshot = session.Snapshot;
+        Assert.Equal(SelectorMode.NoResults, snapshot.Mode);
+        Assert.Null(snapshot.Error);
+        Assert.Equal(
+            NoResults + " 3 more matched but cannot be selected: Generated people cannot be selected; Newgens cannot be selected.",
+            snapshot.Message);
+    }
+
+    [Fact]
+    public void CompleteSearch_TruncatedWithExclusions_SaysBoth()
+    {
+        var session = new PersonSelectorSession();
+        session.SetSearchText("sø");
+        var request = session.TakeRequest()!;
+
+        session.CompleteSearch(
+            request.Id,
+            PersonSearchQuery.Evaluate(
+                new[]
+                {
+                    PersonCandidate.Readable(TestPeople.SummaryOf(Alex)),
+                    PersonCandidate.Readable(TestPeople.Summary(1004, "Genny Generated", "Generated", new PersonTraits(true, false, false, false))),
+                    PersonCandidate.Readable(TestPeople.SummaryOf(OtherAlex)),
+                },
+                truncated: true));
+
+        Assert.Equal(
+            "Showing the first 2 matches. Refine the search to narrow them. "
+            + "1 more matched but cannot be selected: Generated people cannot be selected.",
+            session.Snapshot.Message);
     }
 
     [Fact]
@@ -189,7 +311,8 @@ public sealed class PersonSelectorSessionTests
         Assert.Equal(SelectorMode.NoResults, snapshot.Mode);
         Assert.True(snapshot.Truncated);
         Assert.Equal(
-            "None of the first matches is an eligible real person. Refine the search to narrow them.",
+            "None of the first matches is an eligible real person. Refine the search to narrow them. "
+            + "1 more matched but cannot be selected: Generated people cannot be selected.",
             snapshot.Message);
         Assert.Null(snapshot.Error);
     }

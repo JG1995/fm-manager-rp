@@ -26,6 +26,10 @@ internal sealed class FakePersonSearchPort : IPersonSearchPort, IDisposable
             people.Select(person => PersonCandidate.Readable(TestPeople.SummaryOf(person))).ToArray(),
             truncated);
 
+    /// <summary>Answers a query with rows as the live search supplies them, readable or not.</summary>
+    public void AnswerRows(string query, params PersonCandidate[] rows) =>
+        _answers[query] = PersonSearchRead.Found(rows, truncated: false);
+
     public void Fail(string query, string error) => _answers[query] = PersonSearchRead.Failed(error);
 
     public PersonSearchRead Search(string query)

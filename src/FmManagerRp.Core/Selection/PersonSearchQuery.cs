@@ -6,7 +6,11 @@ namespace FmManagerRp.Core.Selection;
 
 public sealed record PersonSearchResult(int Uid, PersonSummary Person, string DisplayName, string RoleContext);
 
-public sealed record ExcludedPerson(int Uid, string Reason);
+/// <summary>
+/// A person FM found who is not offered. <see cref="Unreadable"/> tells a person who could not be
+/// read, of whom nothing is known, from one who was read and is not eligible.
+/// </summary>
+public sealed record ExcludedPerson(int Uid, string Reason, bool Unreadable);
 
 public sealed record PersonSearchOutcome(
     IReadOnlyList<PersonSearchResult> Results,
@@ -39,10 +43,10 @@ public static class PersonSearchQuery
                 continue;
             }
 
-            var exclusion = ExclusionReason(candidate);
+            var exclusion = Exclusion(candidate);
             if (exclusion is not null)
             {
-                excluded.Add(new ExcludedPerson(candidate.Uid, exclusion));
+                excluded.Add(exclusion);
                 continue;
             }
 
@@ -84,20 +88,26 @@ public static class PersonSearchQuery
         return string.Join(" · ", parts);
     }
 
-    private static string? ExclusionReason(PersonCandidate candidate)
+    private static ExcludedPerson? Exclusion(PersonCandidate candidate)
     {
+        // A row without a person, or with the reason its read failed, could not be read.
         if (!string.IsNullOrWhiteSpace(candidate.ReadError))
         {
-            return candidate.ReadError;
+            return new ExcludedPerson(candidate.Uid, candidate.ReadError, Unreadable: true);
         }
 
         var person = candidate.Person;
-        if (person?.Identity is not null && person.Identity.Uid != candidate.Uid)
+        if (person is null)
         {
-            return "The person record does not match the selected UID.";
+            return new ExcludedPerson(candidate.Uid, PersonEligibility.Unreadable, Unreadable: true);
+        }
+
+        if (person.Identity is not null && person.Identity.Uid != candidate.Uid)
+        {
+            return new ExcludedPerson(candidate.Uid, "The person record does not match the selected UID.", Unreadable: false);
         }
 
         var eligibility = PersonEligibility.EvaluateSummary(person);
-        return eligibility.IsEligible ? null : eligibility.Reason;
+        return eligibility.IsEligible ? null : new ExcludedPerson(candidate.Uid, eligibility.Reason!, Unreadable: false);
     }
 }

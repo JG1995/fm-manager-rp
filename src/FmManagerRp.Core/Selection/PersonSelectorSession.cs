@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using FmManagerRp.Core.People;
 
 namespace FmManagerRp.Core.Selection;
@@ -172,7 +173,23 @@ public sealed class PersonSelectorSession
         _results = outcome.Results;
         _excluded = outcome.Excluded;
         _truncated = outcome.Truncated;
-        _mode = _results.Count > 0 ? SelectorMode.Results : SelectorMode.NoResults;
+        if (_results.Count > 0)
+        {
+            _mode = SelectorMode.Results;
+            return;
+        }
+
+        // People FM found who could not be read are unknown, not ineligible: with nobody to show,
+        // saying that no eligible person matches would pass a failed read off as an empty result.
+        var unreadable = _excluded.FirstOrDefault(person => person.Unreadable);
+        if (unreadable is null)
+        {
+            _mode = SelectorMode.NoResults;
+            return;
+        }
+
+        _mode = SelectorMode.SearchFailed;
+        _error = "FM found people for this search, but they could not be read: " + unreadable.Reason;
     }
 
     public void FailSearch(int requestId, string error)
@@ -256,13 +273,30 @@ public sealed class PersonSelectorSession
     private string? Message() => _mode switch
     {
         SelectorMode.Browse => BrowseHint,
-        SelectorMode.NoResults => _truncated ? NoEligibleAmongFirstMatchesMessage : NoResultsMessage,
-        SelectorMode.Results or SelectorMode.LoadingPreview when _truncated =>
-            "Showing the first "
-            + _results.Count.ToString(CultureInfo.InvariantCulture)
-            + " matches. Refine the search to narrow them.",
+        SelectorMode.NoResults => Sentences(
+            _truncated ? NoEligibleAmongFirstMatchesMessage : NoResultsMessage,
+            ExcludedPeople()),
+        SelectorMode.Results or SelectorMode.LoadingPreview => Sentences(
+            _truncated
+                ? "Showing the first "
+                    + _results.Count.ToString(CultureInfo.InvariantCulture)
+                    + " matches. Refine the search to narrow them."
+                : null,
+            ExcludedPeople()),
         _ => null,
     };
+
+    /// <summary>How many people FM found that are not offered, and each different reason once; null when there are none.</summary>
+    private string? ExcludedPeople() =>
+        _excluded.Count == 0
+            ? null
+            : _excluded.Count.ToString(CultureInfo.InvariantCulture)
+                + " more matched but cannot be selected: "
+                + string.Join("; ", _excluded.Select(person => person.Reason.TrimEnd('.', ' ')).Distinct(StringComparer.Ordinal))
+                + ".";
+
+    private static string? Sentences(string? first, string? second) =>
+        first is null || second is null ? first ?? second : first + " " + second;
 
     private void StartSearch()
     {

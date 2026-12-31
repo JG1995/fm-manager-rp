@@ -32,13 +32,14 @@ public sealed class PersonSearchQueryTests
         Assert.Equal(
             new[]
             {
-                new ExcludedPerson(11, "Generated people cannot be selected."),
-                new ExcludedPerson(12, "Newgens cannot be selected."),
-                new ExcludedPerson(13, "Human-managed people cannot be selected."),
-                new ExcludedPerson(14, "Person 14 did not answer 'Name'."),
+                new ExcludedPerson(11, "Generated people cannot be selected.", Unreadable: false),
+                new ExcludedPerson(12, "Newgens cannot be selected.", Unreadable: false),
+                new ExcludedPerson(13, "Human-managed people cannot be selected.", Unreadable: false),
+                new ExcludedPerson(14, "Person 14 did not answer 'Name'.", Unreadable: true),
                 new ExcludedPerson(
                     16,
-                    "FM supplies only a single name for this person, so the first and second name cannot be filled."),
+                    "FM supplies only a single name for this person, so the first and second name cannot be filled.",
+                    Unreadable: false),
             },
             outcome.Excluded);
         Assert.False(outcome.Truncated);
@@ -68,7 +69,7 @@ public sealed class PersonSearchQueryTests
         var outcome = PersonSearchQuery.Evaluate(candidates, truncated: false);
 
         Assert.Equal(new[] { 10 }, outcome.Results.Select(result => result.Uid));
-        Assert.Equal(new[] { new ExcludedPerson(20, "Person 20 did not answer 'Surname'.") }, outcome.Excluded);
+        Assert.Equal(new[] { new ExcludedPerson(20, "Person 20 did not answer 'Surname'.", Unreadable: true) }, outcome.Excluded);
     }
 
     [Fact]
@@ -87,9 +88,9 @@ public sealed class PersonSearchQueryTests
         Assert.Equal(
             new[]
             {
-                new ExcludedPerson(0, "The first row did not answer 'UniqueId'."),
-                new ExcludedPerson(0, "The second row did not answer 'UniqueId'."),
-                new ExcludedPerson(0, "The person's data is unreadable."),
+                new ExcludedPerson(0, "The first row did not answer 'UniqueId'.", Unreadable: true),
+                new ExcludedPerson(0, "The second row did not answer 'UniqueId'.", Unreadable: true),
+                new ExcludedPerson(0, "The person's data is unreadable.", Unreadable: true),
             },
             outcome.Excluded);
     }
@@ -111,9 +112,9 @@ public sealed class PersonSearchQueryTests
         Assert.Equal(
             new[]
             {
-                new ExcludedPerson(0, "The person identifier is invalid."),
-                new ExcludedPerson(60, "The person's data is unreadable."),
-                new ExcludedPerson(61, "The person record does not match the selected UID."),
+                new ExcludedPerson(0, "The person identifier is invalid.", Unreadable: false),
+                new ExcludedPerson(60, "The person's data is unreadable.", Unreadable: true),
+                new ExcludedPerson(61, "The person record does not match the selected UID.", Unreadable: false),
             },
             outcome.Excluded);
     }
