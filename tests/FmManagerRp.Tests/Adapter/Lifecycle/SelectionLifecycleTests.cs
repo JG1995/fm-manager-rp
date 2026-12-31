@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FmManagerRp.Adapter.Lifecycle;
 using FmManagerRp.Adapter.Threading;
 using FmManagerRp.Core.Creation;
@@ -454,7 +455,10 @@ public sealed class SelectionLifecycleTests : IDisposable
         var creation = CreationWithPendingAlex();
         _fm.CreateManagerFromAppliedNames(ManagerUid);
         Assert.Equal(IdentityCreationStatus.Verified, creation.CompleteCreation().Status);
-        _people.Put(Alex with { Details = new PersonDetails(Job: "Player", Club: "Fictional United") });
+        var playedOn = (Alex.History ?? PersonHistory.Empty).Playing
+            .Append(new PlayingHistoryEntry("2027/28", "Fictional United", "Fictional League", 3, 1))
+            .ToArray();
+        _people.Put(Alex with { History = (Alex.History ?? PersonHistory.Empty) with { Playing = playedOn } });
         var lifecycle = Lifecycle(creation);
 
         lifecycle.OnEvent(ContinueGame);
