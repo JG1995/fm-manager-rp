@@ -21,7 +21,7 @@ internal sealed class FmGateway : IChannelGateway
     private readonly FmValueConverter _converter;
     private readonly Dictionary<string, Dictionary<string, uint>> _propertiesByType = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyCollection<string>> _declaredPropertiesByType = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ConstructorInfo> _referenceConstructors = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ReferenceSource> _referenceSources = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, int> _slotByKey = new();
     private readonly HashSet<int> _slotsInUse = new();
     private int _nextSlot;
@@ -127,13 +127,21 @@ internal sealed class FmGateway : IChannelGateway
 
     public object CreateReference(FmReference reference)
     {
-        if (!_referenceConstructors.TryGetValue(reference.TypeName, out var constructor))
+        if (!_referenceSources.TryGetValue(reference.TypeName, out var source))
         {
             var type = FmAssemblies.TryFindByName(reference.TypeName)
                 ?? throw new InvalidOperationException($"FM has no reference class '{reference.TypeName}' in this game build.");
-            constructor = type.GetConstructor(new[] { _types.PairList })
-                ?? throw new InvalidOperationException($"'{reference.TypeName}' cannot be built from pairs in this game build.");
-            _referenceConstructors[reference.TypeName] = constructor;
+            source = FindReferenceSource(type, _types.PairList)
+                ?? throw new InvalidOperationException(
+                    $"'{reference.TypeName}' can neither be built from pairs nor taken from an Instance of its own in this game build.");
+            _referenceSources[reference.TypeName] = source;
+        }
+
+        if (source.FromPairs is not { } constructor)
+        {
+            // A class FM keeps one object of, such as the game itself: that object is the reference.
+            return source.Instance!.Invoke(null, null)
+                ?? throw new InvalidOperationException($"FM holds no '{reference.TypeName}' at the moment.");
         }
 
         var pairs = Activator.CreateInstance(_types.PairList)!;
@@ -146,6 +154,28 @@ internal sealed class FmGateway : IChannelGateway
         }
 
         return constructor.Invoke(new[] { pairs });
+    }
+
+    /// <summary>
+    /// How an object of a reference class is obtained: built from the pairs that name it where the
+    /// class has that constructor, otherwise FM's own single object of the class, its static
+    /// <c>Instance</c>. Null when the class offers neither. Resolving it calls nothing in the game.
+    /// </summary>
+    public static ReferenceSource? FindReferenceSource(Type referenceType, Type pairList)
+    {
+        ArgumentNullException.ThrowIfNull(referenceType);
+        ArgumentNullException.ThrowIfNull(pairList);
+        if (referenceType.GetConstructor(new[] { pairList }) is { } fromPairs)
+        {
+            return new ReferenceSource(fromPairs, null);
+        }
+
+        var instance = referenceType
+            .GetProperty("Instance", BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)?
+            .GetGetMethod();
+        return instance is not null && instance.ReturnType == referenceType
+            ? new ReferenceSource(null, instance)
+            : null;
     }
 
     /// <summary>
@@ -264,3 +294,8 @@ internal sealed class FmGateway : IChannelGateway
         }
     }
 }
+
+/// <summary>Where an object of one of FM's reference classes comes from: exactly one of the two is set.</summary>
+/// <param name="FromPairs">The constructor that takes the pairs naming the object.</param>
+/// <param name="Instance">The static getter of FM's own single object of the class.</param>
+internal sealed record ReferenceSource(ConstructorInfo? FromPairs, MethodInfo? Instance);

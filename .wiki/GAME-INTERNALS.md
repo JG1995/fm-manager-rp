@@ -38,6 +38,8 @@ Every fact states how it was established. **Live** means observed in a running g
 - `GetPropertyDescriptionInternal` is stripped and returns an empty string. (Static.)
 - `FM.UI.GameReference.Instance` is the running game's reference. (Static.)
 
+- **Not every reference class is built from pairs.** Of the 162 reference classes in `FM.UI`, 153 have a constructor that takes the list of pairs. Five are FM's own single objects with only a parameterless constructor and a static `Instance`: `GameReference`, `ApplicationReference`, `MultiplayerReference`, `StaticStringReference` and `StoreReference`. A channel on one of them is opened on that instance. `GameReference.Instance` exists from the main menu on, before any career. (Static, scan of the interop assembly. Live on 2026-12-31: building a `GameReference` from its pairs failed, and with it every read of the game.)
+
 ### The record index is not the unique id
 
 - `dref`'s index is a person's position in the career's people table. It is **not** the database unique id, and it is **not** the index in the base database files: careers re-index people. Measured on three saves: 0 of 97,447, 266,308 and 219,991 shared people keep their base index. (Static, save files.)

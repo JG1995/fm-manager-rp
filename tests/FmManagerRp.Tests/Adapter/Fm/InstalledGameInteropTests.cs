@@ -134,6 +134,46 @@ public sealed class InstalledGameInteropTests
             Assert.Equal(new[] { types.PropertyIdList }, table.GetParameters().Select(parameter => parameter.ParameterType));
         }
     }
+
+    [GameInteropFact]
+    public void EveryReferenceClassOfTheSelectionContract_CanBeAddressed_FromItsPairsOrAsFmsOwnSingleObject()
+    {
+        GameInstall.UseInteropAssemblies();
+        var types = FmInteropTypes.Resolve();
+
+        var interopReference = types.ReferenceGetProperties.DeclaringType!;
+        var addressed = 0;
+        foreach (var typeName in FmManagerRp.Adapter.Selection.SelectionContract.RequiredTypes)
+        {
+            var type = FmAssemblies.TryFindByName(typeName)!;
+            if (!interopReference.IsAssignableFrom(type))
+            {
+                // A record FM hands over as a value, such as a job: it is read, never asked.
+                continue;
+            }
+
+            // Every read opens a channel on an object of the class; without one nothing can be read.
+            addressed++;
+            var source = FmGateway.FindReferenceSource(type, types.PairList);
+            Assert.True(source is not null, $"{typeName} can neither be built from pairs nor taken from a static Instance.");
+        }
+
+        Assert.True(addressed >= 4, "The game, the search, a search result and a person are all asked.");
+
+        // The game itself is FM's own single object: its class has no constructor that takes pairs.
+        var game = FmGateway.FindReferenceSource(
+            FmAssemblies.TryFindByName(FmManagerRp.Adapter.Selection.SelectionContract.Game.Type)!,
+            types.PairList)!;
+        Assert.Null(game.FromPairs);
+        Assert.Equal("get_Instance", game.Instance!.Name);
+        Assert.True(game.Instance.IsStatic);
+
+        // A person is one of many and is built from the pairs that name it.
+        var person = FmGateway.FindReferenceSource(
+            FmAssemblies.TryFindByName(FmManagerRp.Adapter.Selection.SelectionContract.Person.Type)!,
+            types.PairList)!;
+        Assert.NotNull(person.FromPairs);
+    }
 }
 
 /// <summary>Tests that load the installed game's interop assemblies share one collection.</summary>
