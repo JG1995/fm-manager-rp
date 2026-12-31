@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
+using FmManagerRp.Core.Creation;
+using FmManagerRp.Tests.TestSupport;
 using Xunit;
 
 namespace FmManagerRp.Tests.Adapter.Selection;
@@ -76,6 +78,37 @@ public sealed class SelectionContractTests
     }
 
     [Fact]
+    public void EveryPropertyTheLiveReadsAskFor_IsOneTheCompatibilityGuardRequires()
+    {
+        var interop = RunEveryLiveRead();
+
+        var asked = interop.Reads.SelectMany(batch => batch)
+            .Concat(interop.Watches.SelectMany(watch => watch.Requests))
+            .Select(request => new RequiredMember(request.Target.TypeName, request.Property))
+            .Distinct()
+            .ToArray();
+
+        Assert.NotEmpty(asked);
+        Assert.All(asked, member => Assert.Contains(member, SelectionContract.RequiredMembers));
+
+        // And the other way round, but for the one property the contract names and no read takes.
+        Assert.Equal(
+            new[] { "FM.UI.SearchResultReference.Age" },
+            SelectionContract.RequiredMembers.Except(asked).Select(member => member.ToString()));
+    }
+
+    [Fact]
+    public void TheLiveReads_WriteOnlyTheSearchText_AndSendOnlyTheSearchReset()
+    {
+        var interop = RunEveryLiveRead();
+
+        Assert.All(interop.Watches.SelectMany(watch => watch.Writes), write => Assert.Equal("Name", write.Property));
+        Assert.All(interop.Watches, watch => Assert.Equal("FM.UI.SearchReference", watch.Target.TypeName));
+        Assert.Equal(new[] { (SelectionContract.Search.ResetEvent, FakeCareer.Search) }, interop.Events);
+        Assert.Empty(interop.CallsFromWatchCallbacks);
+    }
+
+    [Fact]
     public void SearchResetEvent_IsFmsOwnNumber()
     {
         Assert.Equal(1634760547u, SelectionContract.Search.ResetEvent);
@@ -89,5 +122,46 @@ public sealed class SelectionContractTests
         Assert.Equal(FourCharacterCode.Of("dref"), SelectionContract.Record.DatabaseRecordKey);
         Assert.Equal(28, SelectionContract.Record.DatabaseRecordKind);
         Assert.Equal(1, SelectionContract.Record.PersonTable);
+    }
+
+    /// <summary>A search, a profile read and a manager read over a person who has every kind of detail and history.</summary>
+    private static FakeGameInterop RunEveryLiveRead()
+    {
+        var career = new FakeCareer();
+        var person = career.AddPerson(40, 9001, "Ada Okafor", "Okafor", career.Club(10, "Ashby Rovers"));
+        career.AddEmptyProfile(person);
+        career.Set(person, "Nation", InteropValue.FromReference(career.Nation(1, "Nigeria")));
+        career.Set(person, "SecondNationalityReference", InteropValue.FromReference(career.Nation(2, "England")));
+        career.Set(person, "CityOfBirth", InteropValue.FromReference(career.City(5, "Lagos")));
+        career.Set(person, "ContextJob", InteropValue.FromReference(career.Job("Coach")));
+        career.Set(person, "CareerStatsPerSeason", new InteropListValue(new InteropValue[]
+        {
+            FakeCareer.Row(
+                ("SeasonYearLong", InteropValue.FromString("2009/10")),
+                ("Team", InteropValue.FromReference(career.Team(100, "Ashby Rovers"))),
+                ("Division", InteropValue.FromReference(career.Competition(200, "Northern League"))),
+                ("Appearances", InteropValue.FromInteger(31)),
+                ("Goals", InteropValue.FromInteger(7))),
+        }));
+        career.Set(person, "StaffHistory", new InteropListValue(new InteropValue[]
+        {
+            FakeCareer.Row(
+                ("DateYearsRange", InteropValue.FromString("2019 - 2022")),
+                ("Team", InteropValue.FromReference(career.Team(100, "Ashby Rovers"))),
+                ("ContextJob", InteropValue.FromReference(career.Job("Coach")))),
+        }));
+        career.Set(FakeCareer.Game, "GameCurrentManager", InteropValue.FromReference(person));
+        career.SearchFinds("ada", career.AddSearchResult(1, person, "Ada Okafor", "Coach", career.Nation(1, "Nigeria")));
+
+        var directory = new PersonDirectory();
+        var clock = new ManualClock();
+        using (var search = new PersonSearchService(career.Interop, directory, clock.Read, clock.Advance))
+        {
+            Assert.Equal(9001, Assert.Single(search.Search("ada").Candidates).Uid);
+        }
+
+        Assert.NotNull(new PersonProfileReader(career.Interop, directory, new PersonaSourceCache()).ReadPerson(9001, 40).Value);
+        Assert.Equal(CurrentManagerStatus.Read, new CurrentManagerReader(career.Interop, directory).Read().Status);
+        return career.Interop;
     }
 }
