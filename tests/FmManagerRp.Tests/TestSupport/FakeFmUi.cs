@@ -81,6 +81,13 @@ internal sealed class FakeFmUi : IFmUi
 
     public bool IsAttached(object element) => ((FakeElement)element).IsAttached;
 
+    /// <summary>The whole screen for an element the user sees, nothing for one that is not displayed.</summary>
+    public (float Width, float Height) SizeOnScreen(object element)
+    {
+        FailIfAsked(nameof(SizeOnScreen));
+        return ((FakeElement)element).IsShown ? (1920, 1080) : (0, 0);
+    }
+
     public string Name(object element) => ((FakeElement)element).Name;
 
     public void SetName(object element, string name) => ((FakeElement)element).Name = name;

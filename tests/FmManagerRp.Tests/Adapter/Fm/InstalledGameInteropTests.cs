@@ -36,6 +36,11 @@ public sealed class InstalledGameInteropTests
             typeof(Action<>).MakeGenericType(types.ClickArgument!),
             FmUi.ClickHandler(types.ClickArgument, () => { }).GetType());
 
+        // An element's size on screen is read as two floats of Unity's rectangle.
+        Assert.Equal("UnityEngine.Rect", types.WorldBound.ReturnType.FullName);
+        Assert.Equal(typeof(float), types.RectWidth.ReturnType);
+        Assert.Equal(typeof(float), types.RectHeight.ReturnType);
+
         // The members are called with exactly these arguments.
         Assert.Equal(
             new[] { "UnityEngine.UIElements.VisualElement", "System.String", "System.String" },

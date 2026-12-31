@@ -45,6 +45,12 @@ internal interface IFmUi
     /// <summary>Whether the element is still part of a tree FM draws.</summary>
     bool IsAttached(object element);
 
+    /// <summary>
+    /// The width and height the element takes on screen, in pixels: zero while it is not laid out
+    /// yet, and for an element that is not displayed.
+    /// </summary>
+    (float Width, float Height) SizeOnScreen(object element);
+
     string Name(object element);
 
     void SetName(object element, string name);

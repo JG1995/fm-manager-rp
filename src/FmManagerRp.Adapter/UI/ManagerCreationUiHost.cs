@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Threading;
 using FmManagerRp.Adapter.Interop;
 using FmManagerRp.Adapter.Selection;
@@ -36,6 +37,9 @@ internal sealed class ManagerCreationUiHost : IDisposable
     private object? _statusText;
     private string _status = string.Empty;
     private string? _lookFailure;
+
+    // A selector that was opened and is still to be measured and told: where it was put, and when.
+    private (bool OnModalLayer, TimeSpan At)? _opened;
     private ExistingPersonSelectorController? _selector;
     private NativeExistingPersonSelectorView? _selectorView;
     private bool _disposed;
@@ -70,7 +74,11 @@ internal sealed class ManagerCreationUiHost : IDisposable
     /// <summary>Raised on the main thread for every status that says something, so it can be logged as well.</summary>
     public event Action<string>? StatusShown;
 
-    /// <summary>Raised when a selector was put on screen, with where it was put; for the log.</summary>
+    /// <summary>
+    /// Raised once for every selector that was opened, at the look after FM has laid it out: where
+    /// it was put and how large it is on screen. For the log; a dialog that covers nothing is one
+    /// nobody sees.
+    /// </summary>
     public event Action<string>? SelectorOpened;
 
     /// <summary>Called every game tick; looks at the screen about four times a second.</summary>
@@ -83,6 +91,12 @@ internal sealed class ManagerCreationUiHost : IDisposable
         }
 
         _lastLook = now;
+        if (_opened is { } opened && now - opened.At >= LookInterval)
+        {
+            _opened = null;
+            TellOpened(opened.OnModalLayer);
+        }
+
         try
         {
             if (_selector is not null && _selectorView is { IsOnScreen: false })
@@ -265,10 +279,44 @@ internal sealed class ManagerCreationUiHost : IDisposable
             return;
         }
 
-        // Told outside the guarded part: a listener that fails must not take the selector down.
-        SelectorOpened?.Invoke(_ui.FindModalLayer(root) is null
-            ? "The existing-person selector was opened on the document itself, which has no modal layer."
-            : "The existing-person selector was opened on FM's modal layer.");
+        _opened = (_ui.FindModalLayer(root) is not null, _clock());
+    }
+
+    /// <summary>Tells where the selector was put and what it covers on screen. Never fails the tick.</summary>
+    private void TellOpened(bool onModalLayer)
+    {
+        var opened = "The existing-person selector was opened "
+            + (onModalLayer ? "on FM's modal layer" : "on the document itself, which has no modal layer");
+        var and = onModalLayer ? " and " : ", and ";
+        string told;
+        if (_selectorView is not { } view)
+        {
+            told = opened + and + "closed before it was measured.";
+        }
+        else
+        {
+            try
+            {
+                var (width, height) = view.SizeOnScreen;
+                told = opened + and + "covers "
+                    + width.ToString("0", CultureInfo.InvariantCulture) + "×"
+                    + height.ToString("0", CultureInfo.InvariantCulture) + " pixels"
+                    + (width < 1 || height < 1 ? ": it is not visible." : ".");
+            }
+            catch (Exception exception)
+            {
+                told = opened + "; its size could not be read: " + GameFailure.Reason(exception);
+            }
+        }
+
+        try
+        {
+            SelectorOpened?.Invoke(told);
+        }
+        catch (Exception)
+        {
+            // What is told here is for the log only; a listener that fails must not stop the tick.
+        }
     }
 
     private void OnSelectorClosed(ExistingPersonSelectionResult selection)

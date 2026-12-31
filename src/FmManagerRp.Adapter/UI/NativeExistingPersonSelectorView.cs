@@ -46,6 +46,10 @@ internal sealed class NativeExistingPersonSelectorView : IExistingPersonSelector
     /// <summary>Whether the dialog is still in FM's tree; FM can take down what is on its modal layer.</summary>
     public bool IsOnScreen => !_closed && _backdrop is not null && _ui.IsAttached(_backdrop);
 
+    /// <summary>The size the dialog takes on screen, in pixels; zero when it is not drawn.</summary>
+    public (float Width, float Height) SizeOnScreen =>
+        _closed || _backdrop is null ? (0, 0) : _ui.SizeOnScreen(_backdrop);
+
     /// <summary>Names the controller the user's input goes to.</summary>
     public void Bind(ExistingPersonSelectorController controller) =>
         _controller = controller ?? throw new ArgumentNullException(nameof(controller));

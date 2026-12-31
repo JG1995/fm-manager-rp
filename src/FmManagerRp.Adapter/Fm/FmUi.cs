@@ -102,6 +102,12 @@ internal sealed class FmUi : IFmUi
 
     public bool IsAttached(object element) => _types.Panel.Invoke(element, null) is not null;
 
+    public (float Width, float Height) SizeOnScreen(object element)
+    {
+        var bound = _types.WorldBound.Invoke(element, null)!;
+        return ((float)_types.RectWidth.Invoke(bound, null)!, (float)_types.RectHeight.Invoke(bound, null)!);
+    }
+
     public string Name(object element) => _types.GetName.Invoke(element, null) as string ?? string.Empty;
 
     public void SetName(object element, string name) => _types.SetName.Invoke(element, new object[] { name });

@@ -44,6 +44,13 @@ internal sealed class FmUiTypes
     /// <summary>VisualElement.panel: null for an element that is in no tree that is drawn.</summary>
     public MethodInfo Panel { get; private set; } = null!;
 
+    /// <summary>VisualElement.worldBound: the rectangle the element takes on screen.</summary>
+    public MethodInfo WorldBound { get; private set; } = null!;
+
+    public MethodInfo RectWidth { get; private set; } = null!;
+
+    public MethodInfo RectHeight { get; private set; } = null!;
+
     public MethodInfo GetName { get; private set; } = null!;
 
     public MethodInfo SetName { get; private set; } = null!;
@@ -197,6 +204,7 @@ internal sealed class FmUiTypes
         var textChanged = Ui("ChangeEvent`1").MakeGenericType(typeof(string));
         var document = Ui("UIDocument");
         var unityObject = FmAssemblies.Find("UnityEngine.CoreModule", "UnityEngine.Object");
+        var rect = FmAssemblies.Find("UnityEngine.CoreModule", "UnityEngine.Rect");
         var il2CppType = FmAssemblies.Find("Il2Cppmscorlib", "Il2CppSystem.Type");
         var objectBase = ObjectBaseOf(element);
         var interop = objectBase.Assembly;
@@ -250,6 +258,9 @@ internal sealed class FmUiTypes
             ChildCount = Getter(element, "childCount"),
             ChildAt = Method(element, "get_Item", typeof(int)),
             Panel = Getter(element, "panel"),
+            WorldBound = Returning(rect, Getter(element, "worldBound")),
+            RectWidth = Returning(typeof(float), Getter(rect, "width")),
+            RectHeight = Returning(typeof(float), Getter(rect, "height")),
             GetName = Getter(element, "name"),
             SetName = Setter(element, "name"),
             Query = Method(Ui("UQueryExtensions"), "Q", element, typeof(string), typeof(string)),

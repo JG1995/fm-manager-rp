@@ -698,7 +698,7 @@ public sealed class ManagerCreationUiHostTests : IDisposable
     }
 
     [Fact]
-    public void SelectorOpened_TellsWhereTheSelectorWasPut_SoALiveRunCanBeReadFromTheLog()
+    public void SelectorOpened_TellsWhereTheSelectorWasPut_AndHowLargeItIsOnScreen_SoALiveRunCanBeReadFromTheLog()
     {
         var content = OpenNameStep();
         using var host = Host();
@@ -709,7 +709,16 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         content.Button("Use Existing Person").Press();
         content.Button("Use Existing Person").Press();
 
-        Assert.Equal(new[] { "The existing-person selector was opened on FM's modal layer." }, opened);
+        // Measured at the next look, once FM has laid the dialog out.
+        Assert.Empty(opened);
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+
+        Assert.Equal(
+            new[] { "The existing-person selector was opened on FM's modal layer and covers 1920×1080 pixels." },
+            opened);
     }
 
     [Fact]
@@ -723,10 +732,81 @@ public sealed class ManagerCreationUiHostTests : IDisposable
         host.Tick();
 
         content.Button("Use Existing Person").Press();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
 
         Assert.Equal(
-            new[] { "The existing-person selector was opened on the document itself, which has no modal layer." },
+            new[]
+            {
+                "The existing-person selector was opened on the document itself, which has no modal layer, "
+                + "and covers 1920×1080 pixels.",
+            },
             opened);
+    }
+
+    [Fact]
+    public void SelectorOpened_SaysWhenTheDialogTakesNoSpaceOnScreen_BecauseThenNobodySeesIt()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        var opened = new List<string>();
+        host.SelectorOpened += opened.Add;
+        host.Tick();
+        content.Button("Use Existing Person").Press();
+
+        // Something of FM's takes the layer out of the layout again.
+        _modalLayer.Displayed = false;
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+
+        Assert.Equal(
+            new[]
+            {
+                "The existing-person selector was opened on FM's modal layer and covers 0×0 pixels: "
+                + "it is not visible.",
+            },
+            opened);
+    }
+
+    [Fact]
+    public void SelectorOpened_WhenTheSizeCannotBeRead_StillTellsWhereItWasPut()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        var opened = new List<string>();
+        host.SelectorOpened += opened.Add;
+        host.Tick();
+        content.Button("Use Existing Person").Press();
+
+        _ui.Failures["SizeOnScreen"] = new InvalidOperationException("The game refused the measurement.");
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+
+        Assert.Equal(
+            new[]
+            {
+                "The existing-person selector was opened on FM's modal layer; "
+                + "its size could not be read: The game refused the measurement.",
+            },
+            opened);
+        Assert.Empty(_shown);
+    }
+
+    [Fact]
+    public void SelectorOpened_IsNotToldForASelectorThatWasClosedBeforeItWasMeasured()
+    {
+        var content = OpenNameStep();
+        using var host = Host();
+        var opened = new List<string>();
+        host.SelectorOpened += opened.Add;
+        host.Tick();
+        content.Button("Use Existing Person").Press();
+
+        Assert.Single(Assert.Single(_modalLayer.Children).Children).Button("Cancel").Press();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        host.Tick();
+
+        Assert.Equal(new[] { "The existing-person selector was opened on FM's modal layer and closed before it was measured." }, opened);
     }
 
     [Fact]
