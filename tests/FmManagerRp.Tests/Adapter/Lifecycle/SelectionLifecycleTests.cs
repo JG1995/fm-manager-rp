@@ -310,20 +310,142 @@ public sealed class SelectionLifecycleTests : IDisposable
     }
 
     [Fact]
-    public void AbortAddManager_WhenTheManagerCannotBeRead_SaysSo_AndChangesNothing()
+    public void AbortAddManager_WhenAReadDoesNotAnswer_AsksAgain_AndCancelsOnceFmAnswers()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        var readsBefore = _fm.CurrentManagerReads;
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+        for (var second = 0; second < 5; second++)
+        {
+            _clock.Advance(Second);
+            Run(lifecycle);
+        }
+
+        Assert.Empty(_reports);
+        Assert.Equal(readsBefore + 6, _fm.CurrentManagerReads);
+        Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+
+        _fm.CurrentManager = CurrentManagerRead.NoManager();
+        _clock.Advance(Second);
+        Run(lifecycle);
+
+        // The abort ended this run's claim at once, so "unchanged" is no longer said of the original.
+        Assert.Equal(new[] { CancelledNothingPending }, _reports);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void AbortAddManager_WhenEveryReadForThirtySecondsDoesNotAnswer_SaysSoOnce_AndLeavesTheJournalPending()
     {
         var lifecycle = Lifecycle(CreationWithPendingAlex());
         _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
 
         lifecycle.OnEvent(AbortAddManager);
         Run(lifecycle);
-        var reads = _fm.CurrentManagerReads;
-        _clock.Advance(TimeSpan.FromSeconds(5));
+        for (var second = 0; second < 29; second++)
+        {
+            _clock.Advance(Second);
+            Run(lifecycle);
+        }
+
+        Assert.Empty(_reports);
+
+        _clock.Advance(Second);
         Run(lifecycle);
 
         Assert.Equal(new[] { NotCheckedYet }, _reports);
-        Assert.Equal(reads, _fm.CurrentManagerReads);
         Assert.Equal(OperationState.IdentityPending, _journal.Journal.Read().Record!.State);
+        var reads = _fm.CurrentManagerReads;
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        Run(lifecycle);
+
+        Assert.Equal(reads, _fm.CurrentManagerReads);
+        Assert.Single(_reports);
+
+        // The next load or continue finds an operation whose creation was aborted: an earlier one.
+        _fm.CurrentManager = CurrentManagerRead.NoManager();
+        lifecycle.OnEvent(ContinueGame);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        Run(lifecycle);
+
+        Assert.Equal(new[] { NotCheckedYet, Abandoned }, _reports);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void AbortThatCouldNotBeRead_ThenAManagerMadeByHandInTheSameRun_AbandonsTheSelection_AndDoesNotFailIt()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        Run(lifecycle);
+
+        // The user starts another career in the same run and creates a manager by hand.
+        lifecycle.OnEvent(CreateGame);
+        Run(lifecycle);
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Mia O'Neil", "O'Neil"), 3);
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { NotCheckedYet, Abandoned }, _reports);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void AddManager_SeenWhileAnAbortIsAskedAgain_WaitsForTheCancelToDecide()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+
+        // A manager made by hand right away; FM answers again from the next second on.
+        lifecycle.OnEvent(AddManager);
+        Run(lifecycle);
+        Assert.Empty(_reports);
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Mia O'Neil", "O'Neil"), 3);
+        _clock.Advance(Second);
+        Run(lifecycle);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { Abandoned }, _reports);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Journal.Read().Status);
+    }
+
+    [Fact]
+    public void AbortAddManager_SeenAgainWhileItsCancelIsAskedAgain_StartsItsThirtySecondsAfresh()
+    {
+        var lifecycle = Lifecycle(CreationWithPendingAlex());
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer the read of 'GameCurrentManager'.");
+        lifecycle.OnEvent(AbortAddManager);
+        Run(lifecycle);
+        for (var second = 0; second < 20; second++)
+        {
+            _clock.Advance(Second);
+            Run(lifecycle);
+        }
+
+        lifecycle.OnEvent(AbortAddManager);
+        for (var second = 0; second < 29; second++)
+        {
+            _clock.Advance(Second);
+            Run(lifecycle);
+        }
+
+        Assert.Empty(_reports);
+
+        _clock.Advance(Second);
+        Run(lifecycle);
+        _clock.Advance(Second);
+        Run(lifecycle);
+
+        Assert.Equal(new[] { NotCheckedYet }, _reports);
     }
 
     [Fact]

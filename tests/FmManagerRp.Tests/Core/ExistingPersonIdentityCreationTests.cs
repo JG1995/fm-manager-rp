@@ -1178,16 +1178,70 @@ public sealed class ExistingPersonIdentityCreationTests : IDisposable
     }
 
     [Fact]
-    public void CancelCreation_ManagerThatDoesNotCarryTheIdentity_MarksAnOperationOfThisRunFailed()
+    public void CancelCreation_ManagerThatDoesNotCarryTheIdentity_AbandonsTheOperation_AlsoWhenThisRunAppliedIt()
     {
+        // FM's abort says that the creation the selection was applied to is over. A manager FM
+        // has all the same was not made from it, which is no failure of the selection.
         ApplyAndLetFmCreateTheManager(Player);
         _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Jo Bloggs", "Bloggs"), ManagerRecordHint);
 
         var outcome = _creation.CancelCreation();
 
-        Assert.Equal(IdentityCreationStatus.Failed, outcome.Status);
-        Assert.Equal(NameMismatch + Unchanged, outcome.Error);
-        Assert.Equal(OperationState.IdentityVerificationFailed, _journal.Read().Record!.State);
+        Assert.Equal(IdentityCreationStatus.Abandoned, outcome.Status);
+        Assert.Null(outcome.Error);
+        Assert.True(outcome.OriginalUnchanged);
+        Assert.Equal(OperationState.Abandoned, outcome.Record!.State);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
+    }
+
+    [Fact]
+    public void CancelCreation_ThatCouldNotReadTheManager_StillEndsThisRunsClaimOnTheOperation()
+    {
+        Assert.True(_creation.Apply(Select(Player)).Succeeded);
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer 'GameCurrentManager'.");
+        Assert.Equal(IdentityCreationStatus.Unreadable, _creation.CancelCreation().Status);
+
+        // A manager the user then makes by hand, in another new career of the same run, is not
+        // held against the selection they cancelled.
+        _fm.CurrentManager = CurrentManagerRead.Read(new PersonIdentity(ManagerUid, "Jo Bloggs", "Bloggs"), ManagerRecordHint);
+        var completed = _creation.CompleteCreation();
+
+        Assert.Equal(IdentityCreationStatus.Abandoned, completed.Status);
+        Assert.Null(completed.Error);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
+    }
+
+    [Fact]
+    public void CancelCreation_ThatCouldNotReadTheManager_LeavesAResumeToAbandonTheOperation_WhenThereIsNoManager()
+    {
+        Assert.True(_creation.Apply(Select(Player)).Succeeded);
+        _fm.CurrentManager = CurrentManagerRead.Unreadable("FM did not answer 'GameCurrentManager'.");
+        Assert.Equal(IdentityCreationStatus.Unreadable, _creation.CancelCreation().Status);
+
+        // Before the abort the resume left the operation to its completion or cancel; that is over.
+        _fm.CurrentManager = CurrentManagerRead.NoManager();
+        var resumed = _creation.Resume();
+
+        Assert.Equal(IdentityCreationStatus.Abandoned, resumed.Status);
+        Assert.Equal(JournalReadStatus.Missing, _journal.Read().Status);
+    }
+
+    [Fact]
+    public void CancelCreation_WithoutAPendingOperation_LeavesAVerifiedOperationsOriginalCaptured()
+    {
+        // FM also aborts manager creations this feature has no part in, such as a second manager's.
+        var played = new[] { new PlayingHistoryEntry("2025/26", "Synthetic Athletic", "Fictional Premier", 20, 5) };
+        ApplyAndLetFmCreateTheManager(Player);
+        Assert.True(_creation.CompleteCreation().Succeeded);
+
+        Assert.Equal(IdentityCreationStatus.None, _creation.CancelCreation().Status);
+        _people.Put(Player with { History = PersonHistory.Empty });
+        var resumed = _creation.Resume();
+
+        // The capture of this run still shows that the original has lost its history since.
+        Assert.Equal(played, Player.History!.Playing);
+        Assert.Equal(IdentityCreationStatus.Verified, resumed.Status);
+        Assert.False(resumed.OriginalUnchanged);
     }
 
     [Fact]

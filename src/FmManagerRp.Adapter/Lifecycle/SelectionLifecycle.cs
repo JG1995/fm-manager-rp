@@ -37,6 +37,7 @@ internal sealed class SelectionLifecycle
     private bool _abortSeen;
     private TimeSpan? _resumeDue;
     private Completion? _completion;
+    private Cancel? _cancel;
     private string? _lastTold;
 
     /// <param name="worker">The worker every identity operation runs on.</param>
@@ -130,7 +131,16 @@ internal sealed class SelectionLifecycle
         {
             _abortSeen = false;
             _completion = null;
-            Run(_creation.CancelCreation, Tell);
+            _cancel = null;
+            Run(_creation.CancelCreation, outcome => OnCancelAttempt(outcome, unreadableSince: null));
+        }
+        else if (_cancel is { } cancel)
+        {
+            // The abort came first: until its cancel is decided, nothing else decides the operation.
+            if (now >= cancel.NextAttempt)
+            {
+                Run(_creation.CancelCreation, outcome => OnCancelAttempt(outcome, cancel.UnreadableSince));
+            }
         }
         else if (_addManagerSeen && _completion is null)
         {
@@ -188,6 +198,21 @@ internal sealed class SelectionLifecycle
                 Tell(outcome);
                 break;
         }
+    }
+
+    /// <param name="unreadableSince">Since when every attempt found FM unreadable; null at the first.</param>
+    private void OnCancelAttempt(IdentityCreationOutcome outcome, TimeSpan? unreadableSince)
+    {
+        var now = _clock();
+        if (outcome.Status == IdentityCreationStatus.Unreadable && now - (unreadableSince ?? now) < UnreadablePatience)
+        {
+            // As for a completion: a read FM did not answer decides nothing, so it is asked again.
+            _cancel = new Cancel(now + RetryInterval, unreadableSince ?? now);
+            return;
+        }
+
+        _cancel = null;
+        Tell(outcome);
     }
 
     /// <summary>
@@ -262,4 +287,8 @@ internal sealed class SelectionLifecycle
     /// <summary>A completion that waits for FM to say who the manager is.</summary>
     /// <param name="UnreadableSince">Since when every attempt found FM unreadable; null when the last one was answered.</param>
     private readonly record struct Completion(TimeSpan Since, TimeSpan NextAttempt, TimeSpan? UnreadableSince);
+
+    /// <summary>A cancel that found FM unreadable and is asked again.</summary>
+    /// <param name="UnreadableSince">Since when every attempt found FM unreadable.</param>
+    private readonly record struct Cancel(TimeSpan NextAttempt, TimeSpan UnreadableSince);
 }

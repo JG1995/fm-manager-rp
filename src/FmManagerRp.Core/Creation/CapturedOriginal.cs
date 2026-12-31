@@ -7,7 +7,7 @@ namespace FmManagerRp.Core.Creation;
 /// The original person of the operation this run applied, as read when the selection was applied,
 /// and the live reads that are held against it. Only a capture of this run can say that the
 /// original is unchanged, and only an operation with a capture was applied in this run: a journal
-/// left by an earlier run has none.
+/// left by an earlier run has none, and neither has an operation whose manager creation FM aborted.
 /// </summary>
 internal sealed class CapturedOriginal
 {
@@ -21,6 +21,9 @@ internal sealed class CapturedOriginal
 
     /// <summary>Keeps the original of the operation that was just applied.</summary>
     public void Capture(PersonRecord original) => _captured = original;
+
+    /// <summary>Lets go of the capture: the operation it was made for no longer counts as applied in this run.</summary>
+    public void Forget() => _captured = null;
 
     /// <summary>True when this run applied the operation, which is when its original was captured.</summary>
     public bool WasCapturedFor(OperationRecord record) => CapturedFor(record) is not null;

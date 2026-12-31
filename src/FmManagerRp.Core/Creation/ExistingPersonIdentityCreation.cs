@@ -155,7 +155,10 @@ public sealed class ExistingPersonIdentityCreation
 
     /// <summary>
     /// Ends the pending operation after FM aborted manager creation or its screens closed without a
-    /// manager. A manager that exists after all is verified instead.
+    /// manager. A manager that exists after all is verified when it carries the selection's identity,
+    /// and abandons the operation when it does not. FM's abort says that the creation this run
+    /// applied the selection to is over, so whatever FM answers, and also when it cannot be read,
+    /// the operation is from then on treated like one an earlier run left.
     /// </summary>
     public IdentityCreationOutcome CancelCreation()
     {
@@ -165,15 +168,23 @@ public sealed class ExistingPersonIdentityCreation
             return nothingPending!;
         }
 
-        var current = _managerCreation.ReadCurrentManager();
-        return current.Status switch
+        try
         {
-            CurrentManagerStatus.Read =>
-                VerifyCreatedManager(pending, current, abandonWhenUnmatched: !_original.WasCapturedFor(pending)),
-            CurrentManagerStatus.NoManager or CurrentManagerStatus.NoGame =>
-                Abandon(pending, IdentityCreationStatus.Cancelled),
-            _ => Unreadable(current.UnreadableReason, pending, null),
-        };
+            var current = _managerCreation.ReadCurrentManager();
+            return current.Status switch
+            {
+                CurrentManagerStatus.Read => VerifyCreatedManager(pending, current, abandonWhenUnmatched: true),
+                CurrentManagerStatus.NoManager or CurrentManagerStatus.NoGame =>
+                    Abandon(pending, IdentityCreationStatus.Cancelled),
+                _ => Unreadable(current.UnreadableReason, pending, null),
+            };
+        }
+        finally
+        {
+            // Only after the decision: the capture is what lets this outcome say that the
+            // original is unchanged.
+            _original.Forget();
+        }
     }
 
     /// <summary>
