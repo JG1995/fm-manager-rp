@@ -219,7 +219,7 @@ internal sealed class PersonProfileReader : IPersonProfilePort
     // never an error. One it points at and did not name is recorded as the names' problem.
     private static PersonDetails ReadDetails(ProfilePointers pointers, NameAnswers names) =>
         new(
-            DateOfBirth: NonEmpty(LiveValue.DisplayText(LiveValue.ValueOf(pointers.DateOfBirth))),
+            DateOfBirth: NonEmpty(GameDateText.Format(LiveValue.ValueOf(pointers.DateOfBirth))),
             Nationality: names.NameOf(pointers.Nation),
             SecondNationality: names.NameOf(pointers.SecondNation),
             CityOfBirth: names.NameOf(pointers.CityOfBirth),

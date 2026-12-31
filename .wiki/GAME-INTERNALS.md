@@ -88,6 +88,8 @@ Row shapes, and which list carries which row class (Static, from each list's tab
 - `StaffHistory` → `StaffHistoryReference`: `Team`, `StartDate`, `EndDate`, `DateYearsRange`, `DateYearsRangeShort`, `ContextJob` (a `JobReference`: `JobString`, `JobType`, `SortValue`, `Team`).
 - `JobHistory` → `JobHistoryReference`: `ManagerHistoryYear`, `ManagerHistoryTeam`, `ManagerHistoryLeague`, `ManagerHistoryPosition`, `ManagerHistoryAwards`, `ManagerHistoryTrophies`, `SortValue`.
 
+Live on 2026-12-31, for a manager who used to play: `CareerStatsPerSeason` (20 rows), `StaffHistory` (13), `HistorySummaryByTeam` (5) and `JobHistory` (30) each arrive as a list of records with the members above, references for team, division and nation, and FM's date value for `StartDate` and `EndDate`; `ManagerHistory` was an empty list. `DateOfBirth` and those dates arrive as `FM.GamePlugin.GameDate`, which FM prints as `GameDate { Data1 = N, Type = FmdateSiDate }`: the year is `N >> 17` and the day of the year, counted from one, the nine bits above bit 8 (258489856 is 2 March 1972, the person's date of birth). A day of zero is a date with only a year, as on the start of a job.
+
 The rows carry less than FM stores: a stored playing-history row also has on-loan, youth-team, joined and left dates, which no row class exposes. Which of the lists a given kind of person answers is not established (see the open points).
 
 ## Manager creation
@@ -128,7 +130,7 @@ Established by a static study of the managed assemblies, the UI bundles, `game_p
 ## Not yet confirmed in a running game
 
 1. (Settled live on 2026-12-31: `game.Search` answers during a new career's manager creation, before a manager exists.) Whether the search needs a minimum text length; two letters work.
-2. The value types of `DateOfBirth`, `Gender` and the history lists, and which history list a pure player or pure staff member answers.
+2. (Settled live for a manager who used to play, see "People".) Which history lists a pure player and a staff member who never played answer.
 3. How FM composes a manager's display `Name` from the persona's name fields, and what `Name`/`Surname` hold for a person with a common name.
 4. What FM's nationality and city dropdowns store in the persona (reference class and pairs), so the plugin can fill them too.
 5. The event order from the last persona screen to `GameCurrentManager` answering.
